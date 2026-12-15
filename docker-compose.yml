@@ -1,0 +1,30 @@
+services:
+  buddy:
+    build: .
+    container_name: buddy-companion
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./data:/app/data
+
+  # 可选：在公网 VPS 绑定域名时取消下方注释，自动签发 Let's Encrypt HTTPS 证书（iPad 麦克风必需 HTTPS）
+  # caddy:
+  #   image: caddy:2-alpine
+  #   container_name: buddy-caddy
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./Caddyfile:/etc/caddy/Caddyfile:ro
+  #     - caddy_data:/data
+  #     - caddy_config:/config
+  #   depends_on:
+  #     - buddy
+
+# volumes:
+#   caddy_data:
+#   caddy_config:

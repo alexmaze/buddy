@@ -1,0 +1,257 @@
+import crypto from 'node:crypto';
+import WebSocket from 'ws';
+import type { AppConfig } from '../../config.js';
+import type {
+  TtsAudioChunk,
+  TTSProvider,
+  TTSStreamSession,
+  TtsStreamSessionOptions,
+} from '../interfaces.js';
+
+interface Tts3WsMessage {
+  event?: string;
+  audio?: string | null;
+  reason?: string;
+  is_final?: boolean;
+  error?: { code?: string; message?: string };
+}
+
+function toWssBaseUrl(baseUrl: string): string {
+  return baseUrl.replace(/\/+$/, '').replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
+}
+
+/**
+ * Persistent bidirectional WebSocket session for Volcengine Doubao Seed-TTS 3.0.
+ * Endpoint: wss://voice.cn-beijing.volces.com/api/v3/text-to-speech/{voice_id}/streaming-input
+ *
+ * Streams raw 24kHz 16-bit mono PCM chunks immediately as they arrive (zero waiting
+ * for sentence `final`), enabling sub-second first-audio playback and sample-accurate
+ * gapless Web Audio scheduling on the client.
+ */
+class VolcengineSeedTts3WsSession implements TTSStreamSession {
+  private readonly ws: WebSocket;
+  private readonly pendingQueue: Array<Record<string, unknown>> = [];
+  private isReady = false;
+  private isClosed = false;
+  private isAborted = false;
+  private hasSentText = false;
+  private finishRequested = false;
+  private pcmRemainder: Buffer = Buffer.alloc(0);
+  private emitChain = Promise.resolve();
+  private resolveDone!: () => void;
+  private rejectDone!: (err: Error) => void;
+  private readonly donePromise: Promise<void>;
+
+  constructor(
+    config: AppConfig,
+    options: TtsStreamSessionOptions,
+    private readonly onChunk: (chunk: TtsAudioChunk) => void | Promise<void>,
+  ) {
+    this.donePromise = new Promise<void>((resolve, reject) => {
+      this.resolveDone = resolve;
+      this.rejectDone = reject;
+    });
+
+    const wssBase = toWssBaseUrl(config.volcTtsBaseUrl);
+    const url = `${wssBase}/text-to-speech/${encodeURIComponent(options.voiceId)}/streaming-input`;
+
+    this.ws = new WebSocket(url, {
+      headers: {
+        'X-Api-Key': config.volcSpeechApiKey,
+      },
+    });
+
+    if (options.signal) {
+      if (options.signal.aborted) {
+        this.abort();
+      } else {
+        options.signal.addEventListener('abort', () => this.abort(), { once: true });
+      }
+    }
+
+    this.ws.on('open', () => {
+      if (this.isAborted || this.isClosed) {
+        this.safeCloseWs();
+        return;
+      }
+      this.ws.send(
+        JSON.stringify({
+          event: 'init',
+          session_id: crypto.randomUUID(),
+          model_id: config.volcTtsModelId,
+          language_code: 'zh',
+          output_format: {
+            format: 'pcm',
+            sample_rate: 24000,
+          },
+          voice_settings: {
+            speed: options.speedRatio ?? 1.0,
+            volume: options.volumeRatio ?? 1.0,
+            pitch: options.pitch ?? 0,
+          },
+          text_normalization: true,
+          enable_subtitle: false,
+        }),
+      );
+    });
+
+    this.ws.on('message', (raw: Buffer) => {
+      if (this.isAborted) return;
+      let parsed: Tts3WsMessage;
+      try {
+        parsed = JSON.parse(raw.toString('utf-8')) as Tts3WsMessage;
+      } catch {
+        return;
+      }
+
+      if (parsed.event === 'ready') {
+        this.isReady = true;
+        this.drainPendingQueue();
+        return;
+      }
+
+      if (parsed.event === 'audio' && parsed.audio) {
+        const rawPcm = Buffer.from(parsed.audio, 'base64');
+        const merged =
+          this.pcmRemainder.length > 0 ? Buffer.concat([this.pcmRemainder, rawPcm]) : rawPcm;
+        const evenLen = merged.length - (merged.length % 2);
+        this.pcmRemainder = merged.length > evenLen ? merged.subarray(evenLen) : Buffer.alloc(0);
+        if (evenLen === 0) return;
+        const alignedPcm = merged.subarray(0, evenLen);
+        this.emitChain = this.emitChain.then(async () => {
+          if (this.isAborted) return;
+          await this.onChunk({
+            data: alignedPcm,
+            mimeType: 'audio/pcm;rate=24000',
+          });
+        });
+        return;
+      }
+
+      if (parsed.event === 'final') {
+        if (parsed.reason === 'TTS_STREAM_FINAL_REASON_CLOSED') {
+          this.completeNormally();
+        }
+        return;
+      }
+
+      if (parsed.event === 'error') {
+        const err = new Error(
+          `Volcengine Seed-TTS 3.0 WS error ${parsed.error?.code ?? ''}: ${parsed.error?.message ?? ''}`,
+        );
+        this.failWithError(err);
+      }
+    });
+
+    this.ws.on('unexpected-response', (_req, res) => {
+      let body = '';
+      res.on('data', (c: Buffer) => {
+        body += c.toString('utf-8');
+      });
+      res.on('end', () => {
+        this.failWithError(
+          new Error(`Volcengine Seed-TTS 3.0 WS HTTP ${res.statusCode}: ${body.slice(0, 200)}`),
+        );
+      });
+    });
+
+    this.ws.on('error', (err) => {
+      this.failWithError(err instanceof Error ? err : new Error(String(err)));
+    });
+
+    this.ws.on('close', () => {
+      if (!this.isClosed && !this.isAborted) {
+        this.completeNormally();
+      }
+    });
+  }
+
+  pushText(text: string, flush = false): void {
+    const cleaned = text.trim();
+    if (!cleaned || this.isAborted || this.isClosed || this.finishRequested) return;
+    this.hasSentText = true;
+    this.sendOrQueue({ event: 'text', content: cleaned });
+    if (flush) {
+      this.sendOrQueue({ event: 'flush' });
+    }
+  }
+
+  async finish(): Promise<void> {
+    if (this.isAborted || this.isClosed) {
+      await this.emitChain;
+      return;
+    }
+    this.finishRequested = true;
+    if (!this.hasSentText) {
+      this.completeNormally();
+      return;
+    }
+    this.sendOrQueue({ event: 'close' });
+    await this.donePromise;
+    await this.emitChain;
+  }
+
+  abort(): void {
+    if (this.isAborted) return;
+    this.isAborted = true;
+    this.isClosed = true;
+    this.pendingQueue.length = 0;
+    this.safeCloseWs();
+    this.resolveDone();
+  }
+
+  private sendOrQueue(payload: Record<string, unknown>): void {
+    if (this.isReady && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(payload));
+    } else {
+      this.pendingQueue.push(payload);
+    }
+  }
+
+  private drainPendingQueue(): void {
+    while (this.pendingQueue.length > 0 && this.ws.readyState === WebSocket.OPEN) {
+      const next = this.pendingQueue.shift()!;
+      this.ws.send(JSON.stringify(next));
+    }
+  }
+
+  private completeNormally(): void {
+    if (this.isClosed) return;
+    this.isClosed = true;
+    this.safeCloseWs();
+    this.resolveDone();
+  }
+
+  private failWithError(err: Error): void {
+    if (this.isClosed || this.isAborted) return;
+    this.isClosed = true;
+    this.safeCloseWs();
+    this.rejectDone(err);
+  }
+
+  private safeCloseWs(): void {
+    try {
+      if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) {
+        this.ws.close();
+      }
+    } catch {
+      // ignore close errors
+    }
+  }
+}
+
+/**
+ * Volcengine Doubao Seed-TTS 3.0 Bidirectional WebSocket Provider.
+ */
+export class VolcengineBigTtsProvider implements TTSProvider {
+  readonly mode = 'volcengine' as const;
+
+  constructor(private readonly config: AppConfig) {}
+
+  openStream(
+    options: TtsStreamSessionOptions,
+    onChunk: (chunk: TtsAudioChunk) => void | Promise<void>,
+  ): TTSStreamSession {
+    return new VolcengineSeedTts3WsSession(this.config, options, onChunk);
+  }
+}

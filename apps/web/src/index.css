@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@keyframes buddy-breathe {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-6px) scale(1.02);
+  }
+}
+
+@keyframes buddy-speak {
+  0%, 100% {
+    transform: scale(1) rotate(0deg);
+  }
+  25% {
+    transform: scale(1.035) rotate(-1.2deg);
+  }
+  75% {
+    transform: scale(1.035) rotate(1.2deg);
+  }
+}
+
+@keyframes buddy-pulse-ring {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.18);
+    opacity: 0;
+  }
+}
+
+.animate-buddy-breathe {
+  animation: buddy-breathe 3.6s ease-in-out infinite;
+}
+
+.animate-buddy-speak {
+  animation: buddy-speak 0.65s ease-in-out infinite;
+}
+
+.animate-buddy-ring {
+  animation: buddy-pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+ruby rt {
+  font-size: 0.46em;
+  color: #64748b;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}

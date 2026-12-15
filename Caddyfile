@@ -1,0 +1,4 @@
+# 将下方域名替换为你在 VPS 上解析好的域名
+buddy.example.com {
+    reverse_proxy buddy:3001
+}

@@ -1,0 +1,394 @@
+import { useEffect, useState } from 'react';
+import type { CharacterPublicDTO, ChildProfileDTO, SubtitleMode } from '@buddy/shared';
+import {
+  BookOpen,
+  Hand,
+  Keyboard,
+  Mic,
+  MicOff,
+  Moon,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Subtitles,
+} from 'lucide-react';
+import { CharacterAvatar } from '@/components/CharacterAvatar';
+import { PinInputDialog } from '@/components/PinInputDialog';
+import { PinyinSubtitle } from '@/components/PinyinSubtitle';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { useVoiceSession } from '@/hooks/useVoiceSession';
+import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
+
+interface ChildHomePageProps {
+  onOpenParentConsole: (pinToken: string) => void;
+}
+
+const SUBTITLE_LABELS: Record<SubtitleMode, string> = {
+  pinyin: '带拼音',
+  hanzi: '纯汉字',
+  hidden: '隐字幕',
+};
+
+const NEXT_SUBTITLE_MODE: Record<SubtitleMode, SubtitleMode> = {
+  pinyin: 'hanzi',
+  hanzi: 'hidden',
+  hidden: 'pinyin',
+};
+
+export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
+  const [child, setChild] = useState<ChildProfileDTO | null>(null);
+  const [characters, setCharacters] = useState<CharacterPublicDTO[]>([]);
+  const [selectedCharId, setSelectedCharId] = useState<string | null>(null);
+  const [subtitleMode, setSubtitleMode] = useState<SubtitleMode>('pinyin');
+  const [showTextBar, setShowTextBar] = useState(false);
+  const [draftText, setDraftText] = useState('');
+  const [memoriesOpen, setMemoriesOpen] = useState(false);
+  const [pinDialogMode, setPinDialogMode] = useState<'parent' | 'extend' | null>(null);
+
+  const loadData = async () => {
+    const { children } = await api.getChildren();
+    const firstChild = children[0];
+    if (!firstChild) return;
+    setChild(firstChild);
+    setSubtitleMode(firstChild.subtitleMode);
+
+    const { characters: chars } = await api.getChildCharacters(firstChild.id);
+    setCharacters(chars);
+    if (!selectedCharId && chars[0]) {
+      setSelectedCharId(chars[0].id);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const activeChar = characters.find((c) => c.id === selectedCharId) ?? characters[0] ?? null;
+
+  const session = useVoiceSession({
+    childId: child?.id ?? null,
+    characterId: activeChar?.id ?? null,
+  });
+
+  const handleCycleSubtitle = async () => {
+    if (!child) return;
+    const next = NEXT_SUBTITLE_MODE[subtitleMode];
+    setSubtitleMode(next);
+    await api.updateSubtitleMode(child.id, next).catch(() => {});
+  };
+
+  const handleSendText = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draftText.trim()) return;
+    session.sendTextInput(draftText);
+    setDraftText('');
+  };
+
+  const handlePinVerified = async (pinToken: string) => {
+    const mode = pinDialogMode;
+    setPinDialogMode(null);
+    if (mode === 'parent') {
+      onOpenParentConsole(pinToken);
+    } else if (mode === 'extend' && child) {
+      await api.extendChildTime(pinToken, child.id, 15);
+      await loadData();
+      window.location.reload();
+    }
+  };
+
+  const isBusySpeaking = session.phase === 'speaking' || session.phase === 'thinking';
+
+  return (
+    <div
+      className="flex min-h-screen flex-col justify-between transition-colors duration-500"
+      style={{
+        background: activeChar
+          ? `linear-gradient(160deg, #FFFDF7 0%, ${activeChar.lore.themeColor}14 100%)`
+          : '#FFFDF7',
+      }}
+    >
+      {/* Top Bar: Character Switcher + Subtle Utility Controls */}
+      <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="flex items-center gap-2 overflow-x-auto py-1">
+          {characters.map((ch) => {
+            const isSelected = ch.id === activeChar?.id;
+            return (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => setSelectedCharId(ch.id)}
+                className={cn(
+                  'flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-bold transition-all cursor-pointer',
+                  isSelected
+                    ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+                    : 'border-slate-200/80 bg-white/90 text-slate-700 hover:bg-white',
+                )}
+              >
+                <span
+                  className="h-3 w-3 rounded-full"
+                  style={{ backgroundColor: ch.lore.themeColor }}
+                />
+                <span>{ch.name}</span>
+                {!ch.hasMet && (
+                  <span className="rounded-full bg-amber-300 px-1.5 py-0.5 text-[10px] font-bold text-slate-900">
+                    初见
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={handleCycleSubtitle}>
+            <Subtitles className="h-4 w-4" />
+            {SUBTITLE_LABELS[subtitleMode]}
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => setMemoriesOpen(true)}>
+            <BookOpen className="h-4 w-4" />
+            回忆墙
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setPinDialogMode('parent')}
+            className="text-slate-500"
+          >
+            <ShieldCheck className="h-4 w-4" />
+            家长
+          </Button>
+        </div>
+      </header>
+
+      {/* Main Stage */}
+      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-6 px-6 py-4">
+        {session.guardrailNotice && (
+          <div className="flex items-center gap-2 rounded-full bg-amber-100 px-4 py-2 text-sm font-semibold text-amber-900 shadow-xs">
+            <Moon className="h-4 w-4 text-amber-600" />
+            {session.guardrailNotice}
+          </div>
+        )}
+
+        {activeChar && (
+          <div className="flex flex-col items-center gap-3">
+            <CharacterAvatar
+              slug={activeChar.slug}
+              name={activeChar.name}
+              expression={session.expression}
+              phase={session.phase}
+              themeColor={activeChar.lore.themeColor}
+              onTap={isBusySpeaking ? session.triggerBargeIn : session.toggleListening}
+            />
+
+            <div className="flex items-center gap-2">
+              <Badge variant="secondary" className="px-3 py-1 text-xs">
+                {session.phase === 'listening' && '正在认真听你说...'}
+                {session.phase === 'thinking' && `${activeChar.name} 正在想点子...（轻触可打断）`}
+                {session.phase === 'speaking' && `${activeChar.name} 正在说话（轻触角色即可打断）`}
+                {session.phase === 'idle' &&
+                  (session.connected ? `点击下方麦克风和 ${activeChar.name} 聊天` : '正在连接伙伴...')}
+              </Badge>
+              {session.voiceMode === 'browser_fallback' && (
+                <Badge variant="outline" className="text-[11px]">
+                  本地语音模式
+                </Badge>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Subtitles Area */}
+        <div className="min-h-[104px] w-full max-w-3xl rounded-3xl border border-white/80 bg-white/85 px-6 py-5 shadow-sm backdrop-blur-xs">
+          {session.lastUserText && (
+            <p className="mb-2 text-center text-sm font-medium text-slate-400">
+              你说：「{session.lastUserText}」
+            </p>
+          )}
+          <PinyinSubtitle
+            text={session.subtitleText || '点击下面的大按钮，跟我打个招呼吧！'}
+            mode={subtitleMode}
+          />
+        </div>
+
+        {session.errorMessage && (
+          <p className="text-center text-sm font-medium text-rose-500">{session.errorMessage}</p>
+        )}
+
+        {/* Bedtime / Limit Soft Gate */}
+        {(session.bedtimeActive || session.dailyLimitReached) && (
+          <div className="flex flex-col items-center gap-3 rounded-3xl border border-indigo-200 bg-indigo-50/90 px-6 py-4 text-center">
+            <p className="text-sm font-semibold text-indigo-900">
+              {session.bedtimeActive
+                ? '现在是夜间休息时间，伙伴已经打哈欠准备睡觉啦。'
+                : '今天的聊天时长已经达成护眼目标啦，让眼睛休息一下吧！'}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => setPinDialogMode('extend')}>
+              家长输入 PIN 临时续时 15 分钟
+            </Button>
+          </div>
+        )}
+      </main>
+
+      {/* Bottom Voice Controls */}
+      <footer className="mx-auto w-full max-w-3xl px-6 pb-6 pt-2">
+        <div className="flex flex-col items-center gap-3">
+          <div className="flex w-full items-center justify-center gap-3">
+            {/* Dual-mode toggle: Continuous + Tap-to-Barge-In vs Hold-to-Talk */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                session.setInputMode(
+                  session.inputMode === 'continuous' ? 'hold_to_talk' : 'continuous',
+                )
+              }
+            >
+              <Sparkles className="h-4 w-4 text-amber-500" />
+              {session.inputMode === 'continuous' ? '连续对话' : '按住说话'}
+            </Button>
+
+            {/* Primary Big Tactile Voice / Barge-In Button */}
+            {session.inputMode === 'hold_to_talk' ? (
+              <button
+                type="button"
+                onMouseDown={session.startHoldToTalk}
+                onMouseUp={session.stopHoldToTalk}
+                onTouchStart={session.startHoldToTalk}
+                onTouchEnd={session.stopHoldToTalk}
+                className={cn(
+                  'flex h-16 min-w-[220px] items-center justify-center gap-2.5 rounded-full px-8 text-lg font-bold shadow-md transition-all active:scale-95 cursor-pointer select-none',
+                  session.micActive
+                    ? 'bg-emerald-500 text-white'
+                    : 'bg-amber-400 text-slate-900 hover:bg-amber-500',
+                )}
+              >
+                <Mic className="h-6 w-6" />
+                {session.micActive ? '松开发送' : '按住说话'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={session.toggleListening}
+                className={cn(
+                  'flex h-16 min-w-[220px] items-center justify-center gap-2.5 rounded-full px-8 text-lg font-bold shadow-md transition-all active:scale-95 cursor-pointer',
+                  isBusySpeaking
+                    ? 'bg-rose-500 text-white hover:bg-rose-600'
+                    : session.micActive
+                      ? 'bg-emerald-500 text-white hover:bg-emerald-600'
+                      : 'bg-amber-400 text-slate-900 hover:bg-amber-500',
+                )}
+              >
+                {isBusySpeaking ? (
+                  <>
+                    <Hand className="h-6 w-6" />
+                    轻触打断
+                  </>
+                ) : session.micActive ? (
+                  <>
+                    <MicOff className="h-6 w-6" />
+                    说完点我发送
+                  </>
+                ) : (
+                  <>
+                    <Mic className="h-6 w-6" />
+                    开始聊天
+                  </>
+                )}
+              </button>
+            )}
+
+            <Button
+              variant={showTextBar ? 'secondary' : 'outline'}
+              size="icon"
+              onClick={() => setShowTextBar((v) => !v)}
+              title="文字输入"
+            >
+              <Keyboard className="h-4 w-4" />
+            </Button>
+          </div>
+
+          {showTextBar && (
+            <form onSubmit={handleSendText} className="flex w-full max-w-xl gap-2 pt-1">
+              <Input
+                placeholder={`给 ${activeChar?.name ?? '伙伴'} 发一句话...`}
+                value={draftText}
+                onChange={(e) => setDraftText(e.target.value)}
+              />
+              <Button type="submit" variant="default" disabled={!draftText.trim()}>
+                <Send className="h-4 w-4" />
+                发送
+              </Button>
+            </form>
+          )}
+        </div>
+      </footer>
+
+      {/* Lightweight Character Memories Dialog (No gamified XP bars) */}
+      <Dialog open={memoriesOpen} onOpenChange={setMemoriesOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>和 {activeChar?.name} 的小回忆</DialogTitle>
+            <DialogDescription>
+              每个伙伴的回忆都是彼此专属的，绝不会串台哦。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4">
+            {activeChar && activeChar.recentHighlights.length > 0 ? (
+              <ul className="space-y-2">
+                {activeChar.recentHighlights.map((h, i) => (
+                  <li
+                    key={i}
+                    className="rounded-2xl bg-amber-50 px-4 py-2.5 text-sm font-medium text-slate-700"
+                  >
+                    ✨ {h}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-2xl bg-slate-50 p-4 text-center text-sm text-slate-500">
+                你们还没有留下专属回忆，多聊几次就会在这里出现啦！
+              </p>
+            )}
+            {activeChar && activeChar.exploredTopics.length > 0 && (
+              <div>
+                <p className="mb-2 text-xs font-semibold text-slate-400">一起探索过的话题</p>
+                <div className="flex flex-wrap gap-2">
+                  {activeChar.exploredTopics.map((t, i) => (
+                    <Badge key={i} variant="warm">
+                      {t}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <PinInputDialog
+        open={pinDialogMode !== null}
+        onOpenChange={(open) => {
+          if (!open) setPinDialogMode(null);
+        }}
+        title={pinDialogMode === 'extend' ? '家长临时续时验证' : '进入家长控制台'}
+        description={
+          pinDialogMode === 'extend'
+            ? '输入家长 PIN 码即可为孩子临时续时 15 分钟。'
+            : '请输入家长 PIN 码（默认 1234）。'
+        }
+        onVerified={handlePinVerified}
+      />
+    </div>
+  );
+}

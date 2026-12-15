@@ -1,0 +1,98 @@
+import { z } from 'zod';
+import { CharacterExpressionSchema } from './types.js';
+
+export const ClientCapabilitySchema = z.enum([
+  'audio_pcm16',
+  'audio_mp3',
+  'pinyin_subtitle',
+  'svg_canvas',
+]);
+export type ClientCapability = z.infer<typeof ClientCapabilitySchema>;
+
+export const WsClientEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('client.hello'),
+    clientType: z.enum(['web', 'esp32']),
+    capabilities: z.array(ClientCapabilitySchema),
+  }),
+  z.object({
+    type: z.literal('session.start'),
+    childId: z.string().min(1),
+    characterId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal('audio.chunk'),
+    data: z.string(), // base64 encoded audio chunk
+    mimeType: z.string().default('audio/pcm;rate=16000'),
+  }),
+  z.object({
+    type: z.literal('audio.commit'),
+    fallbackText: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('text.input'),
+    text: z.string().min(1).max(2000),
+  }),
+  z.object({
+    type: z.literal('barge_in'),
+  }),
+  z.object({
+    type: z.literal('session.end'),
+  }),
+]);
+
+export type WsClientEvent = z.infer<typeof WsClientEventSchema>;
+
+export const WsServerEventSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('session.ready'),
+    sessionId: z.string(),
+    hasMet: z.boolean(),
+    expression: CharacterExpressionSchema,
+    greeting: z.string().optional(),
+    bedtimeActive: z.boolean(),
+    dailyLimitReached: z.boolean(),
+    remainingSeconds: z.number(),
+    voiceMode: z.enum(['volcengine', 'browser_fallback']),
+  }),
+  z.object({
+    type: z.literal('asr.final'),
+    text: z.string(),
+  }),
+  z.object({
+    type: z.literal('assistant.state'),
+    state: z.enum(['thinking', 'speaking', 'idle']),
+  }),
+  z.object({
+    type: z.literal('assistant.expression'),
+    expression: CharacterExpressionSchema,
+  }),
+  z.object({
+    type: z.literal('assistant.text.delta'),
+    delta: z.string(),
+  }),
+  z.object({
+    type: z.literal('assistant.audio.chunk'),
+    seq: z.number().int().nonnegative(),
+    data: z.string(), // base64 audio
+    mimeType: z.string(),
+    sentenceText: z.string(),
+  }),
+  z.object({
+    type: z.literal('assistant.done'),
+    fullText: z.string(),
+    expression: CharacterExpressionSchema,
+  }),
+  z.object({
+    type: z.literal('guardrail.notice'),
+    kind: z.enum(['session_reminder', 'bedtime_wrapup', 'daily_limit_reached']),
+    message: z.string(),
+  }),
+  z.object({
+    type: z.literal('error'),
+    code: z.string(),
+    message: z.string(),
+  }),
+]);
+
+export type WsServerEvent = z.infer<typeof WsServerEventSchema>;
