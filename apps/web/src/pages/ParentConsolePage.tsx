@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   AuditMessageDTO,
   EmotionLabel,
+  ParentCharacterDTO,
   ParentDashboardDTO,
   SafetyAlertDTO,
   SubtitleMode,
@@ -9,13 +10,19 @@ import type {
 import {
   AlertTriangle,
   ArrowLeft,
+  Bot,
   CheckCircle2,
   Clock,
   Eye,
   HeartPulse,
+  MessageCircleHeart,
+  Palette,
   Settings,
   ShieldAlert,
 } from 'lucide-react';
+import { CharacterWorkshopTab } from '@/components/parent/CharacterWorkshopTab';
+import { ManagerChatTab } from '@/components/parent/ManagerChatTab';
+import { WhispersTab } from '@/components/parent/WhispersTab';
 import {
   Bar,
   BarChart,
@@ -56,6 +63,8 @@ const EMOTION_LABELS: Record<EmotionLabel, string> = {
 export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) {
   const [dashboard, setDashboard] = useState<ParentDashboardDTO | null>(null);
   const [alerts, setAlerts] = useState<SafetyAlertDTO[]>([]);
+  const [characters, setCharacters] = useState<ParentCharacterDTO[]>([]);
+  const [whispersRefreshTick, setWhispersRefreshTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -75,12 +84,14 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [dash, alertRes] = await Promise.all([
+      const [dash, alertRes, charRes] = await Promise.all([
         api.getParentDashboard(pinToken),
         api.getParentAlerts(pinToken),
+        api.getParentCharacters(pinToken),
       ]);
       setDashboard(dash);
       setAlerts(alertRes.alerts);
+      setCharacters(charRes.characters);
       setChildName(dash.child.name);
       setSubtitleMode(dash.child.subtitleMode);
       setDailyLimitMin(dash.child.dailyLimitMin);
@@ -180,10 +191,22 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
         </header>
 
         <Tabs defaultValue="overview" className="space-y-4">
-          <TabsList>
+          <TabsList className="flex flex-wrap h-auto gap-1">
             <TabsTrigger value="overview">
               <HeartPulse className="mr-1.5 h-4 w-4" />
-              情绪晴雨表与摘要
+              概览与情绪
+            </TabsTrigger>
+            <TabsTrigger value="manager">
+              <Bot className="mr-1.5 h-4 w-4" />
+              管理者 AI
+            </TabsTrigger>
+            <TabsTrigger value="whispers">
+              <MessageCircleHeart className="mr-1.5 h-4 w-4" />
+              悄悄话
+            </TabsTrigger>
+            <TabsTrigger value="workshop">
+              <Palette className="mr-1.5 h-4 w-4" />
+              角色工坊
             </TabsTrigger>
             <TabsTrigger value="alerts">
               <ShieldAlert className="mr-1.5 h-4 w-4" />
@@ -191,9 +214,41 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
             </TabsTrigger>
             <TabsTrigger value="settings">
               <Settings className="mr-1.5 h-4 w-4" />
-              档案、防沉迷与质检
+              防沉迷与质检
             </TabsTrigger>
           </TabsList>
+
+          {/* Tab: Character Manager AI */}
+          <TabsContent value="manager">
+            <ManagerChatTab
+              pinToken={pinToken}
+              childId={dashboard.child.id}
+              childName={dashboard.child.name}
+              onWhispersChanged={() => setWhispersRefreshTick((t) => t + 1)}
+            />
+          </TabsContent>
+
+          {/* Tab: Whispers Board */}
+          <TabsContent value="whispers">
+            <WhispersTab
+              pinToken={pinToken}
+              childId={dashboard.child.id}
+              characters={characters}
+              refreshTrigger={whispersRefreshTick}
+            />
+          </TabsContent>
+
+          {/* Tab: Character Workshop */}
+          <TabsContent value="workshop">
+            <CharacterWorkshopTab
+              pinToken={pinToken}
+              characters={characters}
+              onRefresh={async () => {
+                const res = await api.getParentCharacters(pinToken);
+                setCharacters(res.characters);
+              }}
+            />
+          </TabsContent>
 
           {/* Tab 1: Overview (strictly NO raw transcripts) */}
           <TabsContent value="overview" className="space-y-4">

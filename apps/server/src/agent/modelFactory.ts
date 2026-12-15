@@ -30,7 +30,7 @@ export function createVolcArkModel(config: AppConfig): Model<'openai-completions
       cacheWrite: 0,
     },
     contextWindow: 128000,
-    maxTokens: 2048,
+    maxTokens: 8192,
   };
 }
 

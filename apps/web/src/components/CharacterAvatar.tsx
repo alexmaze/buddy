@@ -8,6 +8,7 @@ interface CharacterAvatarProps {
   expression: CharacterExpression;
   phase: AssistantPhase;
   themeColor: string;
+  imageUrl?: string;
   size?: 'sm' | 'lg';
   onTap?: () => void;
 }
@@ -88,6 +89,7 @@ export function CharacterAvatar({
   expression,
   phase,
   themeColor,
+  imageUrl,
   size = 'lg',
   onTap,
 }: CharacterAvatarProps) {
@@ -130,6 +132,13 @@ export function CharacterAvatar({
           border: `4px solid ${themeColor}55`,
         }}
       >
+        {imageUrl && imageUrl.startsWith('/uploads/') ? (
+          <img
+            src={imageUrl}
+            alt={`${name}-${expression}`}
+            className="h-[92%] w-[92%] rounded-full object-cover"
+          />
+        ) : (
         <svg viewBox="0 0 220 220" className="h-[92%] w-[92%]">
           {slug === 'doraemon' && (
             <>
@@ -197,6 +206,7 @@ export function CharacterAvatar({
             </>
           )}
         </svg>
+        )}
       </div>
     </div>
   );

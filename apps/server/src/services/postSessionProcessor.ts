@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { BuddyModelRuntime } from '../agent/modelFactory.js';
 import type { BuddyDB } from '../db/client.js';
 import {
+  charactersTable,
   childCharacterRelationsTable,
   messagesTable,
   safetyAlertsTable,
@@ -21,6 +22,16 @@ import {
   mergeUnique,
   parseMemory,
 } from './memoryService.js';
+import {
+  appendWhisperProgress,
+  getActiveWhispersForCharacter,
+} from './whisperService.js';
+
+const WhisperProgressItemSchema = z.object({
+  whisperId: z.string(),
+  mentioned: z.boolean(),
+  childReaction: z.string().default(''),
+});
 
 const AnalysisResultSchema = z.object({
   childPreferredName: z.string().nullable().optional(),
@@ -35,6 +46,7 @@ const AnalysisResultSchema = z.object({
   safetyLevel: SafetyLevelSchema.default('normal'),
   safetyCategory: SafetyCategorySchema.default('other'),
   safetySummary: z.string().default(''),
+  whisperProgress: z.array(WhisperProgressItemSchema).default([]),
 });
 
 const ANALYZER_SYSTEM_PROMPT = `POST_SESSION_ANALYZER
@@ -52,7 +64,8 @@ const ANALYZER_SYSTEM_PROMPT = `POST_SESSION_ANALYZER
   "summaryText": "给家长看的1~2句宏观成长与情绪摘要（保护树洞信任感，概括主题与情绪，不逐字转述隐私细节）",
   "safetyLevel": "normal | attention | high_risk（仅在出现校园霸凌、持续严重焦虑、自我否定、极端伤害倾向时标记 high_risk）",
   "safetyCategory": "bullying | severe_anxiety | self_deprecation | extreme_emotion | other",
-  "safetySummary": "若 safetyLevel 非 normal，说明需要家长关注的原因；否则空字符串"
+  "safetySummary": "若 safetyLevel 非 normal，说明需要家长关注的原因；否则空字符串",
+  "whisperProgress": [{"whisperId": "对应悄悄话ID", "mentioned": true, "childReaction": "孩子对该引导的自然反应简述"}]
 }`;
 
 function extractJsonObject(raw: string): string {
@@ -112,6 +125,18 @@ export async function processCompletedSession(
     .map((m) => `${m.role === 'user' ? '孩子' : '伙伴'}: ${m.content}`)
     .join('\n');
 
+  const activeWhispers = getActiveWhispersForCharacter(
+    db,
+    session.childId,
+    session.characterId,
+  );
+  const whisperHint =
+    activeWhispers.length > 0
+      ? `\n\n当前活跃的家长悄悄话列表（仅在对话中确实自然涉及时才在 whisperProgress 里标记 mentioned: true）：\n${activeWhispers
+          .map((w) => `- [${w.id}] ${w.goal}`)
+          .join('\n')}`
+      : '';
+
   let rawResponse = '';
   const analyzer = new Agent({
     sessionId: `post_${sessionId}`,
@@ -133,7 +158,7 @@ export async function processCompletedSession(
   });
 
   try {
-    await analyzer.prompt(`请分析以下对话并输出 JSON：\n\n${transcript}`);
+    await analyzer.prompt(`请分析以下对话并输出 JSON：\n\n${transcript}${whisperHint}`);
   } finally {
     unsub();
   }
@@ -216,5 +241,28 @@ export async function processCompletedSession(
         createdAt: now,
       })
       .run();
+  }
+
+  // 5. Track whisper progress (never auto-complete; parent confirms or expiry ends it)
+  if (activeWhispers.length > 0 && parsed.whisperProgress.length > 0) {
+    const charRow = db
+      .select({ name: charactersTable.name })
+      .from(charactersTable)
+      .where(eq(charactersTable.id, session.characterId))
+      .get();
+    const charName = charRow?.name ?? '成长伙伴';
+    const validIds = new Set(activeWhispers.map((w) => w.id));
+
+    for (const item of parsed.whisperProgress) {
+      if (item.mentioned && validIds.has(item.whisperId)) {
+        appendWhisperProgress(db, item.whisperId, {
+          date: now.slice(0, 10),
+          sessionId: session.id,
+          characterId: session.characterId,
+          characterName: charName,
+          reaction: item.childReaction || '对话中自然提及并进行了互动。',
+        });
+      }
+    }
   }
 }

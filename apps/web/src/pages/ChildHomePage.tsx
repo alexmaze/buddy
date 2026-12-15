@@ -7,23 +7,19 @@ import {
   Mic,
   MicOff,
   Moon,
+  Palette,
   Send,
   ShieldCheck,
   Sparkles,
   Subtitles,
 } from 'lucide-react';
 import { CharacterAvatar } from '@/components/CharacterAvatar';
+import { ExplorationArchiveDrawer } from '@/components/ExplorationArchiveDrawer';
 import { PinInputDialog } from '@/components/PinInputDialog';
 import { PinyinSubtitle } from '@/components/PinyinSubtitle';
+import { ScienceCanvas } from '@/components/ScienceCanvas';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { useVoiceSession } from '@/hooks/useVoiceSession';
 import { api } from '@/lib/api';
@@ -157,7 +153,7 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
           </Button>
           <Button variant="outline" size="sm" onClick={() => setMemoriesOpen(true)}>
             <BookOpen className="h-4 w-4" />
-            回忆墙
+            探索档案
           </Button>
           <Button
             variant="ghost"
@@ -172,7 +168,12 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
       </header>
 
       {/* Main Stage */}
-      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-6 px-6 py-4">
+      <main
+        className={cn(
+          'mx-auto flex w-full flex-1 flex-col items-center justify-center gap-4 px-6 py-4',
+          session.canvas ? 'max-w-6xl' : 'max-w-4xl gap-6',
+        )}
+      >
         {session.guardrailNotice && (
           <div className="flex items-center gap-2 rounded-full bg-amber-100 px-4 py-2 text-sm font-semibold text-amber-900 shadow-xs">
             <Moon className="h-4 w-4 text-amber-600" />
@@ -180,46 +181,90 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
           </div>
         )}
 
-        {activeChar && (
-          <div className="flex flex-col items-center gap-3">
-            <CharacterAvatar
-              slug={activeChar.slug}
-              name={activeChar.name}
-              expression={session.expression}
-              phase={session.phase}
-              themeColor={activeChar.lore.themeColor}
-              onTap={isBusySpeaking ? session.triggerBargeIn : session.toggleListening}
-            />
-
-            <div className="flex items-center gap-2">
-              <Badge variant="secondary" className="px-3 py-1 text-xs">
-                {session.phase === 'listening' && '正在认真听你说...'}
-                {session.phase === 'thinking' && `${activeChar.name} 正在想点子...（轻触可打断）`}
-                {session.phase === 'speaking' && `${activeChar.name} 正在说话（轻触角色即可打断）`}
-                {session.phase === 'idle' &&
-                  (session.connected ? `点击下方麦克风和 ${activeChar.name} 聊天` : '正在连接伙伴...')}
-              </Badge>
-              {session.voiceMode === 'browser_fallback' && (
-                <Badge variant="outline" className="text-[11px]">
-                  本地语音模式
+        {session.canvas && activeChar ? (
+          <div className="grid w-full flex-1 grid-cols-1 items-stretch gap-5 lg:grid-cols-[240px_1fr]">
+            {/* Corner Companion Column */}
+            <div className="flex flex-col items-center justify-between gap-4 rounded-3xl border border-white/80 bg-white/75 p-4 shadow-sm backdrop-blur-xs">
+              <div className="flex flex-col items-center gap-2">
+                <CharacterAvatar
+                  slug={activeChar.slug}
+                  name={activeChar.name}
+                  expression={session.expression}
+                  phase={session.phase}
+                  themeColor={activeChar.lore.themeColor}
+                  imageUrl={activeChar.expressions[session.expression]}
+                  size="sm"
+                  onTap={isBusySpeaking ? session.triggerBargeIn : session.toggleListening}
+                />
+                <span className="text-sm font-bold text-slate-700">{activeChar.name}</span>
+                <Badge variant="secondary" className="text-[11px]">
+                  {session.phase === 'listening' && '正在听你说...'}
+                  {session.phase === 'thinking' && '正在思考...'}
+                  {session.phase === 'speaking' && '正在讲解（轻触打断）'}
+                  {session.phase === 'idle' && '随时可以追问哦'}
                 </Badge>
-              )}
+              </div>
+              <div className="w-full rounded-2xl bg-amber-50/70 p-3 text-sm leading-relaxed text-slate-700 max-h-56 overflow-y-auto">
+                <PinyinSubtitle
+                  text={session.subtitleText || '看右边的画布，点一点试试看！'}
+                  mode={subtitleMode}
+                />
+              </div>
             </div>
-          </div>
-        )}
 
-        {/* Subtitles Area */}
-        <div className="min-h-[104px] w-full max-w-3xl rounded-3xl border border-white/80 bg-white/85 px-6 py-5 shadow-sm backdrop-blur-xs">
-          {session.lastUserText && (
-            <p className="mb-2 text-center text-sm font-medium text-slate-400">
-              你说：「{session.lastUserText}」
-            </p>
-          )}
-          <PinyinSubtitle
-            text={session.subtitleText || '点击下面的大按钮，跟我打个招呼吧！'}
-            mode={subtitleMode}
-          />
-        </div>
+            {/* Interactive Sandboxed HTML+SVG Canvas */}
+            <ScienceCanvas
+              canvas={session.canvas}
+              onSaveCard={session.saveCurrentCard}
+              onDismiss={session.dismissCanvas}
+              onRetryDraw={() => session.requestDraw(session.canvas?.title)}
+            />
+          </div>
+        ) : (
+          <>
+            {activeChar && (
+              <div className="flex flex-col items-center gap-3">
+                <CharacterAvatar
+                  slug={activeChar.slug}
+                  name={activeChar.name}
+                  expression={session.expression}
+                  phase={session.phase}
+                  themeColor={activeChar.lore.themeColor}
+                  imageUrl={activeChar.expressions[session.expression]}
+                  onTap={isBusySpeaking ? session.triggerBargeIn : session.toggleListening}
+                />
+
+                <div className="flex items-center gap-2">
+                  <Badge variant="secondary" className="px-3 py-1 text-xs">
+                    {session.phase === 'listening' && '正在认真听你说...'}
+                    {session.phase === 'thinking' && `${activeChar.name} 正在想点子...（轻触可打断）`}
+                    {session.phase === 'speaking' && `${activeChar.name} 正在说话（轻触角色即可打断）`}
+                    {session.phase === 'idle' &&
+                      (session.connected ? `点击下方麦克风和 ${activeChar.name} 聊天` : '正在连接伙伴...')}
+                  </Badge>
+                  {session.voiceMode === 'browser_fallback' && (
+                    <Badge variant="outline" className="text-[11px]">
+                      本地语音模式
+                    </Badge>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Subtitles Area */}
+            <div className="min-h-[104px] w-full max-w-3xl rounded-3xl border border-white/80 bg-white/85 px-6 py-5 shadow-sm backdrop-blur-xs">
+              {session.lastUserText && (
+                <p className="mb-2 text-center text-sm font-medium text-slate-400">
+                  你说：「{session.lastUserText}」
+                </p>
+              )}
+              <PinyinSubtitle
+                text={session.subtitleText || '点击下面的大按钮，跟我打个招呼吧！'}
+                mode={subtitleMode}
+              />
+            </div>
+          </>
+        )}
 
         {session.errorMessage && (
           <p className="text-center text-sm font-medium text-rose-500">{session.errorMessage}</p>
@@ -309,6 +354,17 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
             )}
 
             <Button
+              variant="outline"
+              size="sm"
+              onClick={() => session.requestDraw()}
+              disabled={!session.connected}
+              title="让伙伴把刚才的内容画成互动科普图"
+            >
+              <Palette className="h-4 w-4 text-sky-500" />
+              画给我看
+            </Button>
+
+            <Button
               variant={showTextBar ? 'secondary' : 'outline'}
               size="icon"
               onClick={() => setShowTextBar((v) => !v)}
@@ -334,47 +390,16 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
         </div>
       </footer>
 
-      {/* Lightweight Character Memories Dialog (No gamified XP bars) */}
-      <Dialog open={memoriesOpen} onOpenChange={setMemoriesOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>和 {activeChar?.name} 的小回忆</DialogTitle>
-            <DialogDescription>
-              每个伙伴的回忆都是彼此专属的，绝不会串台哦。
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            {activeChar && activeChar.recentHighlights.length > 0 ? (
-              <ul className="space-y-2">
-                {activeChar.recentHighlights.map((h, i) => (
-                  <li
-                    key={i}
-                    className="rounded-2xl bg-amber-50 px-4 py-2.5 text-sm font-medium text-slate-700"
-                  >
-                    ✨ {h}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="rounded-2xl bg-slate-50 p-4 text-center text-sm text-slate-500">
-                你们还没有留下专属回忆，多聊几次就会在这里出现啦！
-              </p>
-            )}
-            {activeChar && activeChar.exploredTopics.length > 0 && (
-              <div>
-                <p className="mb-2 text-xs font-semibold text-slate-400">一起探索过的话题</p>
-                <div className="flex flex-wrap gap-2">
-                  {activeChar.exploredTopics.map((t, i) => (
-                    <Badge key={i} variant="warm">
-                      {t}
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        </DialogContent>
-      </Dialog>
+      {/* Exploration Archive & Shared Memories Drawer */}
+      {child && activeChar && (
+        <ExplorationArchiveDrawer
+          open={memoriesOpen}
+          onOpenChange={setMemoriesOpen}
+          childId={child.id}
+          characterId={activeChar.id}
+          characterName={activeChar.name}
+        />
+      )}
 
       <PinInputDialog
         open={pinDialogMode !== null}

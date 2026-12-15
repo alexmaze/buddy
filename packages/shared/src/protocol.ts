@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CharacterExpressionSchema } from './types.js';
+import { CanvasVisualTypeSchema, CharacterExpressionSchema } from './types.js';
 
 export const ClientCapabilitySchema = z.enum([
   'audio_pcm16',
@@ -35,6 +35,17 @@ export const WsClientEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('barge_in'),
+  }),
+  z.object({
+    type: z.literal('canvas.request_draw'),
+    topic: z.string().max(200).optional(),
+  }),
+  z.object({
+    type: z.literal('canvas.save_card'),
+    diagramId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal('canvas.dismiss'),
   }),
   z.object({
     type: z.literal('session.end'),
@@ -87,6 +98,33 @@ export const WsServerEventSchema = z.discriminatedUnion('type', [
     type: z.literal('guardrail.notice'),
     kind: z.enum(['session_reminder', 'bedtime_wrapup', 'daily_limit_reached']),
     message: z.string(),
+  }),
+  z.object({
+    type: z.literal('canvas.loading'),
+    diagramId: z.string(),
+    title: z.string(),
+    summary: z.string(),
+    visualType: CanvasVisualTypeSchema,
+  }),
+  z.object({
+    type: z.literal('canvas.ready'),
+    diagramId: z.string(),
+    title: z.string(),
+    summary: z.string(),
+    visualType: CanvasVisualTypeSchema,
+    htmlContent: z.string(),
+    quizQuestion: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('canvas.error'),
+    diagramId: z.string(),
+    message: z.string(),
+  }),
+  z.object({
+    type: z.literal('card.saved'),
+    diagramId: z.string(),
+    cardId: z.string(),
+    title: z.string(),
   }),
   z.object({
     type: z.literal('error'),

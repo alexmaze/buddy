@@ -1,10 +1,18 @@
 import type {
   AuditMessageDTO,
+  CharacterArchiveDTO,
+  CharacterExpression,
+  CharacterLore,
   CharacterPublicDTO,
   ChildProfileDTO,
+  ManagerMessageDTO,
+  ParentCharacterDTO,
   ParentDashboardDTO,
   SafetyAlertDTO,
   SubtitleMode,
+  WhisperScope,
+  WhisperStatus,
+  WhisperTaskDTO,
 } from '@buddy/shared';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -115,6 +123,143 @@ export const api = {
         method: 'POST',
         headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify({ minutes }),
+      },
+    ),
+
+  // ==========================================
+  // Phase 1b: Child Exploration Archive
+  // ==========================================
+  getCharacterArchive: (childId: string, characterId: string) =>
+    requestJson<{ archive: CharacterArchiveDTO }>(
+      `/api/children/${childId}/characters/${characterId}/archive`,
+    ),
+
+  deleteExplorationCard: (childId: string, cardId: string) =>
+    requestJson<{ ok: boolean }>(`/api/children/${childId}/cards/${cardId}`, {
+      method: 'DELETE',
+    }),
+
+  // ==========================================
+  // Phase 1b: Parent Manager AI
+  // ==========================================
+  getManagerMessages: (pinToken: string, childId = 'child_dabao') =>
+    requestJson<{ messages: ManagerMessageDTO[] }>(
+      `/api/parent/manager/messages?childId=${encodeURIComponent(childId)}`,
+      { headers: { 'x-parent-pin-token': pinToken } },
+    ),
+
+  sendManagerMessage: (pinToken: string, childId: string, message: string) =>
+    requestJson<{ userMessage: ManagerMessageDTO; replyMessage: ManagerMessageDTO }>(
+      '/api/parent/manager/chat',
+      {
+        method: 'POST',
+        headers: { 'x-parent-pin-token': pinToken },
+        body: JSON.stringify({ childId, message }),
+      },
+    ),
+
+  clearManagerMessages: (pinToken: string, childId = 'child_dabao') =>
+    requestJson<{ ok: boolean }>(
+      `/api/parent/manager/messages?childId=${encodeURIComponent(childId)}`,
+      {
+        method: 'DELETE',
+        headers: { 'x-parent-pin-token': pinToken },
+      },
+    ),
+
+  // ==========================================
+  // Phase 1b: Parent Whispers Board
+  // ==========================================
+  getWhispers: (pinToken: string, childId = 'child_dabao') =>
+    requestJson<{ whispers: WhisperTaskDTO[] }>(
+      `/api/parent/whispers?childId=${encodeURIComponent(childId)}`,
+      { headers: { 'x-parent-pin-token': pinToken } },
+    ),
+
+  createWhisper: (
+    pinToken: string,
+    payload: {
+      childId: string;
+      scope: WhisperScope;
+      characterId?: string | null;
+      goal: string;
+      expiresAt?: string | null;
+    },
+  ) =>
+    requestJson<{ whisper: WhisperTaskDTO }>('/api/parent/whispers', {
+      method: 'POST',
+      headers: { 'x-parent-pin-token': pinToken },
+      body: JSON.stringify(payload),
+    }),
+
+  updateWhisper: (
+    pinToken: string,
+    whisperId: string,
+    patch: { goal?: string; status?: WhisperStatus; expiresAt?: string | null },
+  ) =>
+    requestJson<{ whisper: WhisperTaskDTO }>(`/api/parent/whispers/${whisperId}`, {
+      method: 'PATCH',
+      headers: { 'x-parent-pin-token': pinToken },
+      body: JSON.stringify(patch),
+    }),
+
+  deleteWhisper: (pinToken: string, whisperId: string) =>
+    requestJson<{ ok: boolean }>(`/api/parent/whispers/${whisperId}`, {
+      method: 'DELETE',
+      headers: { 'x-parent-pin-token': pinToken },
+    }),
+
+  // ==========================================
+  // Phase 1b: Parent Character Workshop
+  // ==========================================
+  getParentCharacters: (pinToken: string) =>
+    requestJson<{ characters: ParentCharacterDTO[] }>('/api/parent/characters', {
+      headers: { 'x-parent-pin-token': pinToken },
+    }),
+
+  createCharacter: (
+    pinToken: string,
+    payload: { name: string; slug?: string; voiceId: string; lore: CharacterLore },
+  ) =>
+    requestJson<{ character: ParentCharacterDTO }>('/api/parent/characters', {
+      method: 'POST',
+      headers: { 'x-parent-pin-token': pinToken },
+      body: JSON.stringify(payload),
+    }),
+
+  updateCharacter: (
+    pinToken: string,
+    characterId: string,
+    patch: { name?: string; voiceId?: string; lore?: CharacterLore; isActive?: boolean },
+  ) =>
+    requestJson<{ character: ParentCharacterDTO }>(`/api/parent/characters/${characterId}`, {
+      method: 'PATCH',
+      headers: { 'x-parent-pin-token': pinToken },
+      body: JSON.stringify(patch),
+    }),
+
+  generateCharacterAvatars: (pinToken: string, characterId: string) =>
+    requestJson<{ character: ParentCharacterDTO }>(
+      `/api/parent/characters/${characterId}/generate-avatars`,
+      {
+        method: 'POST',
+        headers: { 'x-parent-pin-token': pinToken },
+        body: JSON.stringify({}),
+      },
+    ),
+
+  uploadCharacterAvatar: (
+    pinToken: string,
+    characterId: string,
+    expression: CharacterExpression,
+    dataUrl: string,
+  ) =>
+    requestJson<{ character: ParentCharacterDTO }>(
+      `/api/parent/characters/${characterId}/avatar`,
+      {
+        method: 'POST',
+        headers: { 'x-parent-pin-token': pinToken },
+        body: JSON.stringify({ expression, dataUrl }),
       },
     ),
 };

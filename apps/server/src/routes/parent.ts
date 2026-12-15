@@ -1,20 +1,36 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type {
   AuditMessageDTO,
   CharacterExpression,
+  CharacterLore,
   ChildProfileDTO,
   DailyEmotionPoint,
   EmotionLabel,
+  ParentCharacterDTO,
   ParentDashboardDTO,
+  PeerRelation,
   SafetyAlertDTO,
   SafetyCategory,
   SafetyLevel,
   SessionSummaryDTO,
   SubtitleMode,
 } from '@buddy/shared';
-import { SubtitleModeSchema } from '@buddy/shared';
+import {
+  CharacterExpressionSchema,
+  SubtitleModeSchema,
+  WhisperScopeSchema,
+  WhisperStatusSchema,
+} from '@buddy/shared';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
+import {
+  clearManagerMessages,
+  listManagerMessages,
+  runManagerChatTurn,
+} from '../agent/managerAgent.js';
 import type { BuddyModelRuntime } from '../agent/modelFactory.js';
 import type { AppConfig } from '../config.js';
 import type { BuddyDB } from '../db/client.js';
@@ -27,6 +43,13 @@ import {
 } from '../db/schema.js';
 import { requireParentPin } from '../services/authService.js';
 import { formatLocalDate, getGuardrailStatus } from '../services/guardrailService.js';
+import { generateCharacterSvgExpressions } from '../services/visualGenerator.js';
+import {
+  createWhisper,
+  deleteWhisper,
+  listWhispersForChild,
+  updateWhisper,
+} from '../services/whisperService.js';
 import type { ASRProvider, TTSProvider } from '../voice/interfaces.js';
 
 const EMPTY_EMOTION_COUNTS = (): Record<EmotionLabel, number> => ({
@@ -36,6 +59,19 @@ const EMPTY_EMOTION_COUNTS = (): Record<EmotionLabel, number> => ({
   sad: 0,
   anxious: 0,
   angry: 0,
+});
+
+const CharacterLoreInputSchema = z.object({
+  identity: z.string().min(2).max(300),
+  personality: z.array(z.string().min(1)).default([]),
+  hobbies: z.array(z.string().min(1)).default([]),
+  quirks: z.array(z.string().min(1)).default([]),
+  catchphrases: z.array(z.string().min(1)).default([]),
+  speakingStyle: z.string().min(2).max(300),
+  favoriteTopics: z.array(z.string().min(1)).default([]),
+  themeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#3B9EFF'),
+  accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#FFD166'),
+  greetingHint: z.string().max(100).optional(),
 });
 
 export function registerParentRoutes(
@@ -276,5 +312,274 @@ export function registerParentRoutes(
       .run();
 
     return { ok: true, tempExtensionUntil: until };
+  });
+
+  // ==========================================
+  // Phase 1b: Character Manager AI (strictly isolated from character memory)
+  // ==========================================
+  app.get('/api/parent/manager/messages', pinGuard, async (request) => {
+    const query = request.query as { childId?: string };
+    const childId = query.childId ?? 'child_dabao';
+    return { messages: listManagerMessages(db, childId) };
+  });
+
+  app.post('/api/parent/manager/chat', pinGuard, async (request, reply) => {
+    const body = z
+      .object({
+        childId: z.string().default('child_dabao'),
+        message: z.string().min(1).max(2000),
+      })
+      .safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
+
+    const turn = await runManagerChatTurn(db, aiRuntime, body.data.childId, body.data.message);
+    return turn;
+  });
+
+  app.delete('/api/parent/manager/messages', pinGuard, async (request) => {
+    const query = request.query as { childId?: string };
+    const childId = query.childId ?? 'child_dabao';
+    clearManagerMessages(db, childId);
+    return { ok: true };
+  });
+
+  // ==========================================
+  // Phase 1b: Whispers Board
+  // ==========================================
+  app.get('/api/parent/whispers', pinGuard, async (request) => {
+    const query = request.query as { childId?: string };
+    const childId = query.childId ?? 'child_dabao';
+    return { whispers: listWhispersForChild(db, childId) };
+  });
+
+  app.post('/api/parent/whispers', pinGuard, async (request, reply) => {
+    const body = z
+      .object({
+        childId: z.string().default('child_dabao'),
+        scope: WhisperScopeSchema.default('global'),
+        characterId: z.string().nullable().optional(),
+        goal: z.string().min(2).max(500),
+        expiresAt: z.string().nullable().optional(),
+      })
+      .safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
+
+    const whisper = createWhisper(db, body.data);
+    return { whisper };
+  });
+
+  app.patch('/api/parent/whispers/:whisperId', pinGuard, async (request, reply) => {
+    const { whisperId } = request.params as { whisperId: string };
+    const body = z
+      .object({
+        goal: z.string().min(2).max(500).optional(),
+        status: WhisperStatusSchema.optional(),
+        expiresAt: z.string().nullable().optional(),
+      })
+      .safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
+
+    const whisper = updateWhisper(db, whisperId, body.data);
+    if (!whisper) return reply.status(404).send({ error: 'NOT_FOUND' });
+    return { whisper };
+  });
+
+  app.delete('/api/parent/whispers/:whisperId', pinGuard, async (request) => {
+    const { whisperId } = request.params as { whisperId: string };
+    deleteWhisper(db, whisperId);
+    return { ok: true };
+  });
+
+  // ==========================================
+  // Phase 1b: Character Workshop
+  // ==========================================
+  const mapCharacterRow = (ch: typeof charactersTable.$inferSelect): ParentCharacterDTO => ({
+    id: ch.id,
+    slug: ch.slug,
+    name: ch.name,
+    lore: JSON.parse(ch.loreJson) as CharacterLore,
+    voiceProvider: ch.voiceProvider,
+    voiceId: ch.voiceId,
+    expressions: JSON.parse(ch.expressionsJson) as Record<CharacterExpression, string>,
+    peerRelations: JSON.parse(ch.peerRelationsJson) as PeerRelation[],
+    isActive: ch.isActive,
+    createdAt: ch.createdAt,
+  });
+
+  app.get('/api/parent/characters', pinGuard, async () => {
+    const rows = db.select().from(charactersTable).orderBy(asc(charactersTable.createdAt)).all();
+    return { characters: rows.map(mapCharacterRow) };
+  });
+
+  app.post('/api/parent/characters', pinGuard, async (request, reply) => {
+    const body = z
+      .object({
+        name: z.string().min(1).max(30),
+        slug: z.string().min(1).max(40).optional(),
+        voiceId: z.string().min(1).default('multi_female_tuanzi_v3_uranus_bigtts'),
+        lore: CharacterLoreInputSchema,
+      })
+      .safeParse(request.body);
+    if (!body.success) {
+      return reply.status(400).send({ error: 'INVALID_PAYLOAD', details: body.error.flatten() });
+    }
+
+    let baseSlug = (body.data.slug ?? `char-${Date.now().toString(36)}`)
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '-');
+    const slugExists = db
+      .select({ id: charactersTable.id })
+      .from(charactersTable)
+      .where(eq(charactersTable.slug, baseSlug))
+      .get();
+    if (slugExists) {
+      baseSlug = `${baseSlug}-${crypto.randomUUID().slice(0, 4)}`;
+    }
+    const id = `char_${crypto.randomUUID().slice(0, 8)}`;
+    const expressions = generateCharacterSvgExpressions(
+      config.uploadsDir,
+      baseSlug,
+      body.data.name,
+      body.data.lore.themeColor,
+      body.data.lore.accentColor,
+    );
+    const now = new Date().toISOString();
+
+    db.insert(charactersTable)
+      .values({
+        id,
+        slug: baseSlug,
+        name: body.data.name.trim(),
+        loreJson: JSON.stringify(body.data.lore),
+        voiceProvider: 'volcengine',
+        voiceId: body.data.voiceId,
+        expressionsJson: JSON.stringify(expressions),
+        peerRelationsJson: '[]',
+        isActive: true,
+        createdAt: now,
+      })
+      .run();
+
+    const created = db.select().from(charactersTable).where(eq(charactersTable.id, id)).get()!;
+    return { character: mapCharacterRow(created) };
+  });
+
+  app.patch('/api/parent/characters/:characterId', pinGuard, async (request, reply) => {
+    const { characterId } = request.params as { characterId: string };
+    const existing = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get();
+    if (!existing) return reply.status(404).send({ error: 'NOT_FOUND' });
+
+    const body = z
+      .object({
+        name: z.string().min(1).max(30).optional(),
+        voiceId: z.string().min(1).optional(),
+        lore: CharacterLoreInputSchema.optional(),
+        isActive: z.boolean().optional(),
+      })
+      .safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
+
+    db.update(charactersTable)
+      .set({
+        name: body.data.name ? body.data.name.trim() : existing.name,
+        voiceId: body.data.voiceId ?? existing.voiceId,
+        loreJson: body.data.lore ? JSON.stringify(body.data.lore) : existing.loreJson,
+        isActive: body.data.isActive !== undefined ? body.data.isActive : existing.isActive,
+      })
+      .where(eq(charactersTable.id, characterId))
+      .run();
+
+    const updated = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get()!;
+    return { character: mapCharacterRow(updated) };
+  });
+
+  app.post('/api/parent/characters/:characterId/generate-avatars', pinGuard, async (request, reply) => {
+    const { characterId } = request.params as { characterId: string };
+    const existing = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get();
+    if (!existing) return reply.status(404).send({ error: 'NOT_FOUND' });
+
+    const lore = JSON.parse(existing.loreJson) as CharacterLore;
+    const expressions = generateCharacterSvgExpressions(
+      config.uploadsDir,
+      existing.slug,
+      existing.name,
+      lore.themeColor,
+      lore.accentColor,
+    );
+
+    db.update(charactersTable)
+      .set({ expressionsJson: JSON.stringify(expressions) })
+      .where(eq(charactersTable.id, characterId))
+      .run();
+
+    const updated = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get()!;
+    return { character: mapCharacterRow(updated) };
+  });
+
+  app.post('/api/parent/characters/:characterId/avatar', pinGuard, async (request, reply) => {
+    const { characterId } = request.params as { characterId: string };
+    const existing = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get();
+    if (!existing) return reply.status(404).send({ error: 'NOT_FOUND' });
+
+    const body = z
+      .object({
+        expression: CharacterExpressionSchema,
+        dataUrl: z.string().min(20).max(2_500_000),
+      })
+      .safeParse(request.body);
+    if (!body.success) return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
+
+    const match = body.data.dataUrl.match(/^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,(.+)$/i);
+    if (!match) return reply.status(400).send({ error: 'UNSUPPORTED_IMAGE_FORMAT' });
+
+    const extMap: Record<string, string> = {
+      png: 'png',
+      jpeg: 'jpg',
+      jpg: 'jpg',
+      webp: 'webp',
+      'svg+xml': 'svg',
+    };
+    const ext = extMap[match[1]!.toLowerCase()] ?? 'png';
+    const safeSlug = existing.slug.replace(/[^a-z0-9_-]/gi, '-').toLowerCase();
+    const dir = path.join(config.uploadsDir, 'avatars', safeSlug);
+    fs.mkdirSync(dir, { recursive: true });
+
+    const filePath = path.join(dir, `${body.data.expression}.${ext}`);
+    fs.writeFileSync(filePath, Buffer.from(match[2]!, 'base64'));
+
+    const expressions = JSON.parse(existing.expressionsJson) as Record<CharacterExpression, string>;
+    expressions[body.data.expression] = `/uploads/avatars/${safeSlug}/${body.data.expression}.${ext}?v=${Date.now()}`;
+
+    db.update(charactersTable)
+      .set({ expressionsJson: JSON.stringify(expressions) })
+      .where(eq(charactersTable.id, characterId))
+      .run();
+
+    const updated = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get()!;
+    return { character: mapCharacterRow(updated) };
   });
 }

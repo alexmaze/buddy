@@ -61,6 +61,14 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
   registerParentRoutes(app, dbHandle.db, config, aiRuntime, voiceProviders);
   registerWsChatRoute(app, dbHandle.db, config, aiRuntime, voiceProviders);
 
+  // Serve user-uploaded & AI-generated character avatars
+  fs.mkdirSync(config.uploadsDir, { recursive: true });
+  await app.register(fastifyStatic, {
+    root: config.uploadsDir,
+    prefix: '/uploads/',
+    decorateReply: false,
+  });
+
   // Serve built Web frontend in single-container production mode
   const webDist =
     options.webDistDir ?? path.resolve(process.cwd(), '../web/dist');

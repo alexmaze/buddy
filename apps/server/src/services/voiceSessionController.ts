@@ -1,6 +1,10 @@
 import crypto from 'node:crypto';
+import type { AgentTool } from '@mariozechner/pi-agent-core';
+import { Type } from '@mariozechner/pi-ai';
 import type {
+  CanvasVisualType,
   CharacterLore,
+  ClientCapability,
   PeerRelation,
   RelationshipStage,
   WsServerEvent,
@@ -12,6 +16,7 @@ import type { BuddyDB } from '../db/client.js';
 import {
   charactersTable,
   childrenTable,
+  explorationCardsTable,
   messagesTable,
   sessionsTable,
 } from '../db/schema.js';
@@ -27,7 +32,18 @@ import {
 import { processCompletedSession } from './postSessionProcessor.js';
 import { buildCompanionSystemPrompt } from './promptBuilder.js';
 import { SentenceChunker } from './sentenceChunker.js';
+import { generateInteractiveCanvas } from './visualGenerator.js';
+import { getActiveWhispersForCharacter } from './whisperService.js';
 import type { ASRProvider, ASRStreamSession, TTSProvider } from '../voice/interfaces.js';
+
+interface ActiveCanvasDraft {
+  diagramId: string;
+  title: string;
+  summary: string;
+  visualType: CanvasVisualType;
+  quizQuestion: string;
+  htmlContent: string | null;
+}
 
 interface ActiveSessionState {
   sessionId: string;
@@ -35,6 +51,8 @@ interface ActiveSessionState {
   characterId: string;
   characterName: string;
   voiceId: string;
+  themeColor: string;
+  accentColor: string;
   startedAtMs: number;
   lastActivityMs: number;
   singleSessionReminderMin: number;
@@ -43,6 +61,9 @@ interface ActiveSessionState {
   ttsAbortController: AbortController | null;
   asrStream: ASRStreamSession | null;
   activeTurnId: number;
+  activeCanvas: ActiveCanvasDraft | null;
+  lastUserUtterance: string;
+  lastAssistantReply: string;
   idleTimer: NodeJS.Timeout | null;
   ended: boolean;
 }
@@ -69,12 +90,14 @@ export interface VoiceSessionControllerDeps {
  */
 export class VoiceSessionController {
   private clientType: 'web' | 'esp32' = 'web';
+  private capabilities = new Set<ClientCapability>(['audio_pcm16', 'pinyin_subtitle', 'svg_canvas']);
   private active: ActiveSessionState | null = null;
 
   constructor(private readonly deps: VoiceSessionControllerDeps) {}
 
-  setClientType(clientType: 'web' | 'esp32'): void {
+  setClientHello(clientType: 'web' | 'esp32', capabilities: ClientCapability[]): void {
     this.clientType = clientType;
+    this.capabilities = new Set(capabilities);
   }
 
   async startSession(childId: string, characterId: string): Promise<void> {
@@ -106,6 +129,8 @@ export class VoiceSessionController {
     const relation = getOrCreateRelation(db, child.id, character.id, lore.greetingHint);
     const memory = parseMemory(relation.memoryJson);
     const guard = getGuardrailStatus(db, child.id);
+    const activeWhispers = getActiveWhispersForCharacter(db, child.id, character.id);
+    const canRenderCanvas = this.capabilities.has('svg_canvas');
 
     const systemPrompt = buildCompanionSystemPrompt({
       ageGroup: child.ageGroup as '7yo' | '2yo',
@@ -117,6 +142,8 @@ export class VoiceSessionController {
       childPreferredName: relation.childPreferredName,
       memory,
       todayStatus: relation.todayStatus,
+      activeWhispers,
+      enableCanvasTool: canRenderCanvas,
       bedtimeWrapup: guard.bedtimeActive,
       dailyLimitWrapup: guard.dailyLimitReached,
     });
@@ -140,11 +167,58 @@ export class VoiceSessionController {
       })
       .run();
 
+    const tools: AgentTool<any>[] = canRenderCanvas
+      ? [
+          {
+            name: 'open_science_canvas',
+            label: '打开互动科普画布',
+            description:
+              '在主画布上为孩子异步绘制一张互动科普 HTML+SVG 示意图或对比卡片。仅在科普/原理/对比问题或孩子要求画出来时调用。',
+            parameters: Type.Object({
+              title: Type.String({ description: '简短有趣的科普标题（12字以内）' }),
+              visualType: Type.Union([
+                Type.Literal('diagram'),
+                Type.Literal('comparison'),
+                Type.Literal('story'),
+                Type.Literal('interactive'),
+              ]),
+              summary: Type.String({ description: '1~2句清晰易懂的核心结论' }),
+              keyPoints: Type.Array(Type.String(), {
+                description: '2~4个适合7岁孩子的简短知识点',
+              }),
+              quizQuestion: Type.Optional(
+                Type.String({ description: '1个激发好奇心的趣味小问题' }),
+              ),
+            }),
+            execute: async (_toolCallId, rawParams) => {
+              const params = rawParams as {
+                title: string;
+                visualType: CanvasVisualType;
+                summary: string;
+                keyPoints: string[];
+                quizQuestion?: string;
+              };
+              this.triggerAsyncCanvas(params);
+              return {
+                content: [
+                  {
+                    type: 'text',
+                    text: '画布已开始后台绘制，请立刻继续用生动自然的口语为小朋友讲解！',
+                  },
+                ],
+                details: { started: true, title: params.title },
+              };
+            },
+          },
+        ]
+      : [];
+
     const agent = new CompanionAgentSession({
       sessionId,
       systemPrompt,
       history,
       runtime,
+      tools,
     });
 
     this.active = {
@@ -153,6 +227,8 @@ export class VoiceSessionController {
       characterId: character.id,
       characterName: character.name,
       voiceId: character.voiceId,
+      themeColor: lore.themeColor || '#3B9EFF',
+      accentColor: lore.accentColor || '#FFD166',
       startedAtMs: Date.now(),
       lastActivityMs: Date.now(),
       singleSessionReminderMin: child.singleSessionReminderMin,
@@ -161,6 +237,9 @@ export class VoiceSessionController {
       ttsAbortController: null,
       asrStream: null,
       activeTurnId: 0,
+      activeCanvas: null,
+      lastUserUtterance: '',
+      lastAssistantReply: '',
       idleTimer: null,
       ended: false,
     };
@@ -249,6 +328,136 @@ export class VoiceSessionController {
     this.deps.sendEvent({ type: 'assistant.expression', expression: 'listening' });
   }
 
+  async handleRequestDraw(explicitTopic?: string): Promise<void> {
+    if (!this.active || this.active.ended) return;
+    const topic = explicitTopic?.trim() || this.active.lastUserUtterance || '刚才聊到的有趣科学知识';
+    const contextSummary = this.active.lastAssistantReply
+      ? `结合刚才聊到的内容：${this.active.lastAssistantReply.slice(0, 140)}`
+      : `一起来用图画看懂「${topic}」吧！`;
+    const derivedPoints = this.active.lastAssistantReply
+      ? this.active.lastAssistantReply
+          .split(/[。！？\n]/)
+          .map((s) => s.trim())
+          .filter((s) => s.length >= 4)
+          .slice(0, 3)
+      : ['观察生活中的奇妙现象', '发现背后的科学小原理', '试着和伙伴一起猜一猜'];
+
+    this.triggerAsyncCanvas({
+      title: topic.slice(0, 14),
+      visualType: 'interactive',
+      summary: contextSummary,
+      keyPoints:
+        derivedPoints.length > 0
+          ? derivedPoints
+          : ['观察生活中的奇妙现象', '发现背后的科学小原理', '试着和伙伴一起猜一猜'],
+      quizQuestion: `关于「${topic}」，你还想发现什么新秘密呀？`,
+    });
+  }
+
+  handleSaveCard(diagramId: string): void {
+    if (!this.active || this.active.ended) return;
+    const canvas = this.active.activeCanvas;
+    if (!canvas || canvas.diagramId !== diagramId || !canvas.htmlContent) {
+      this.deps.sendEvent({
+        type: 'error',
+        code: 'CANVAS_NOT_READY',
+        message: '画布还在绘制中，稍等一秒再收藏哦',
+      });
+      return;
+    }
+
+    const cardId = `card_${crypto.randomUUID()}`;
+    this.deps.db
+      .insert(explorationCardsTable)
+      .values({
+        id: cardId,
+        childId: this.active.childId,
+        characterId: this.active.characterId,
+        sessionId: this.active.sessionId,
+        title: canvas.title,
+        summary: canvas.summary,
+        quizQuestion: canvas.quizQuestion,
+        htmlContent: canvas.htmlContent,
+        createdAt: new Date().toISOString(),
+      })
+      .run();
+
+    this.deps.sendEvent({
+      type: 'card.saved',
+      diagramId: canvas.diagramId,
+      cardId,
+      title: canvas.title,
+    });
+  }
+
+  handleDismissCanvas(): void {
+    if (!this.active || this.active.ended) return;
+    this.active.activeCanvas = null;
+  }
+
+  private triggerAsyncCanvas(params: {
+    title: string;
+    visualType: CanvasVisualType;
+    summary: string;
+    keyPoints: string[];
+    quizQuestion?: string;
+  }): void {
+    const sess = this.active;
+    if (!sess || sess.ended || !this.capabilities.has('svg_canvas')) return;
+
+    const diagramId = `diag_${crypto.randomUUID()}`;
+    const draft: ActiveCanvasDraft = {
+      diagramId,
+      title: params.title,
+      summary: params.summary,
+      visualType: params.visualType,
+      quizQuestion: params.quizQuestion ?? '',
+      htmlContent: null,
+    };
+    sess.activeCanvas = draft;
+
+    this.deps.sendEvent({
+      type: 'canvas.loading',
+      diagramId,
+      title: params.title,
+      summary: params.summary,
+      visualType: params.visualType,
+    });
+
+    // Generate interactive HTML+SVG asynchronously so real-time voice is never stalled
+    void generateInteractiveCanvas(this.deps.runtime, {
+      title: params.title,
+      visualType: params.visualType,
+      summary: params.summary,
+      keyPoints: params.keyPoints.length > 0 ? params.keyPoints : [params.summary],
+      quizQuestion: params.quizQuestion,
+      themeColor: sess.themeColor,
+      accentColor: sess.accentColor,
+    })
+      .then((htmlContent) => {
+        if (sess.ended || sess.activeCanvas?.diagramId !== diagramId) return;
+        draft.htmlContent = htmlContent;
+        this.deps.sendEvent({
+          type: 'canvas.ready',
+          diagramId,
+          title: params.title,
+          summary: params.summary,
+          visualType: params.visualType,
+          htmlContent,
+          quizQuestion: params.quizQuestion,
+        });
+      })
+      .catch((err) => {
+        this.deps.logger.warn({ err, diagramId }, 'Async HTML/SVG canvas generation failed');
+        if (sess.ended || sess.activeCanvas?.diagramId !== diagramId) return;
+        this.deps.sendEvent({
+          type: 'canvas.error',
+          diagramId,
+          message: '画笔稍微卡了一下，点“画给我看”可以再试一次哦',
+        });
+      });
+  }
+
   async finalize(): Promise<void> {
     if (!this.active || this.active.ended) return;
     const sess = this.active;
@@ -297,6 +506,7 @@ export class VoiceSessionController {
   ): Promise<void> {
     const cleaned = userText.trim();
     if (!cleaned || sess.ended) return;
+    sess.lastUserUtterance = cleaned;
 
     const { db, voiceProviders, sendEvent, logger } = this.deps;
     const turnStartMs = Date.now();
@@ -433,6 +643,7 @@ export class VoiceSessionController {
     }
 
     if (result.fullText.length > 0) {
+      sess.lastAssistantReply = result.fullText;
       db.insert(messagesTable)
         .values({
           id: `msg_${crypto.randomUUID()}`,

@@ -29,6 +29,7 @@ function makeTestConfig(): AppConfig {
     host: '127.0.0.1',
     nodeEnv: 'test',
     databasePath: ':memory:',
+    uploadsDir: '/tmp/buddy-test-uploads',
     familyAccessPassword: 'test-family-pass',
     parentPin: '4321',
     sessionSecret: 'test-session-secret-key',

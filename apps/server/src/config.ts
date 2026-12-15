@@ -18,6 +18,7 @@ export interface AppConfig {
   host: string;
   nodeEnv: string;
   databasePath: string;
+  uploadsDir: string;
   familyAccessPassword: string;
   parentPin: string;
   sessionSecret: string;
@@ -36,6 +37,7 @@ export function loadConfig(): AppConfig {
     host: process.env.HOST ?? '0.0.0.0',
     nodeEnv: process.env.NODE_ENV ?? 'development',
     databasePath: process.env.DATABASE_PATH ?? path.resolve(process.cwd(), 'data/buddy.db'),
+    uploadsDir: process.env.UPLOADS_DIR ?? path.resolve(process.cwd(), 'data/uploads'),
     familyAccessPassword: process.env.FAMILY_ACCESS_PASSWORD ?? 'buddy1234',
     parentPin: process.env.PARENT_PIN ?? '1234',
     sessionSecret: process.env.SESSION_SECRET ?? 'buddy-dev-secret-change-in-production',

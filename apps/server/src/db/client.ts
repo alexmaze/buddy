@@ -113,6 +113,44 @@ CREATE TABLE IF NOT EXISTS daily_usage (
   updated_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_daily_usage_child_date ON daily_usage(child_id, date);
+
+CREATE TABLE IF NOT EXISTS exploration_cards (
+  id TEXT PRIMARY KEY,
+  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+  character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+  session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  quiz_question TEXT NOT NULL DEFAULT '',
+  html_content TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_cards_child_char
+  ON exploration_cards(child_id, character_id, created_at);
+
+CREATE TABLE IF NOT EXISTS whispers (
+  id TEXT PRIMARY KEY,
+  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+  scope TEXT NOT NULL DEFAULT 'global',
+  character_id TEXT REFERENCES characters(id) ON DELETE SET NULL,
+  goal TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  expires_at TEXT,
+  progress_log_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_whispers_child_status ON whispers(child_id, status);
+
+CREATE TABLE IF NOT EXISTS manager_messages (
+  id TEXT PRIMARY KEY,
+  child_id TEXT NOT NULL REFERENCES children(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL,
+  tool_summary_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_manager_msgs_child ON manager_messages(child_id, created_at);
 `;
 
 export function openDatabase(dbPath: string): DatabaseHandle {

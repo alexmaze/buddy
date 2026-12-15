@@ -151,3 +151,107 @@ export interface AuditMessageDTO {
   expression: CharacterExpression | null;
   createdAt: string;
 }
+
+// ==========================================
+// Phase 1b: Interactive Canvas, Cards, Whispers, Manager AI & Workshop
+// ==========================================
+
+export const CanvasVisualTypeSchema = z.enum([
+  'diagram',
+  'comparison',
+  'story',
+  'interactive',
+]);
+export type CanvasVisualType = z.infer<typeof CanvasVisualTypeSchema>;
+
+export interface CanvasStateDTO {
+  diagramId: string;
+  title: string;
+  summary: string;
+  visualType: CanvasVisualType;
+  status: 'generating' | 'ready' | 'failed';
+  htmlContent?: string;
+  quizQuestion?: string;
+  savedCardId?: string;
+  errorMessage?: string;
+}
+
+export interface ExplorationCardDTO {
+  id: string;
+  childId: string;
+  characterId: string;
+  sessionId: string | null;
+  title: string;
+  summary: string;
+  quizQuestion: string;
+  htmlContent: string;
+  createdAt: string;
+}
+
+export interface CharacterArchiveDTO {
+  childId: string;
+  characterId: string;
+  characterName: string;
+  relationshipStage: RelationshipStage;
+  hasMet: boolean;
+  childPreferredName: string | null;
+  highlights: string[];
+  promises: string[];
+  exploredTopics: string[];
+  cards: ExplorationCardDTO[];
+}
+
+export const WhisperScopeSchema = z.enum(['global', 'character']);
+export type WhisperScope = z.infer<typeof WhisperScopeSchema>;
+
+export const WhisperStatusSchema = z.enum(['active', 'completed', 'expired']);
+export type WhisperStatus = z.infer<typeof WhisperStatusSchema>;
+
+export interface WhisperProgressEntry {
+  date: string;
+  sessionId: string;
+  characterId: string;
+  characterName: string;
+  reaction: string;
+}
+
+export interface WhisperTaskDTO {
+  id: string;
+  childId: string;
+  scope: WhisperScope;
+  characterId: string | null;
+  characterName: string | null;
+  goal: string;
+  status: WhisperStatus;
+  expiresAt: string | null;
+  progressLog: WhisperProgressEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ManagerToolActionDTO {
+  tool: string;
+  summary: string;
+}
+
+export interface ManagerMessageDTO {
+  id: string;
+  childId: string;
+  role: 'parent' | 'manager';
+  content: string;
+  toolActions: ManagerToolActionDTO[];
+  createdAt: string;
+}
+
+export interface ParentCharacterDTO {
+  id: string;
+  slug: string;
+  name: string;
+  lore: CharacterLore;
+  voiceProvider: string;
+  voiceId: string;
+  expressions: Record<CharacterExpression, string>;
+  peerRelations: PeerRelation[];
+  isActive: boolean;
+  createdAt: string;
+}

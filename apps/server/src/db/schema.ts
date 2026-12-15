@@ -143,3 +143,69 @@ export const dailyUsageTable = sqliteTable(
   },
   (table) => [uniqueIndex('uniq_daily_usage_child_date').on(table.childId, table.date)],
 );
+
+/**
+ * Phase 1b: Saved interactive exploration cards, strictly isolated per (child_id, character_id).
+ */
+export const explorationCardsTable = sqliteTable(
+  'exploration_cards',
+  {
+    id: text('id').primaryKey(),
+    childId: text('child_id')
+      .notNull()
+      .references(() => childrenTable.id, { onDelete: 'cascade' }),
+    characterId: text('character_id')
+      .notNull()
+      .references(() => charactersTable.id, { onDelete: 'cascade' }),
+    sessionId: text('session_id').references(() => sessionsTable.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    summary: text('summary').notNull().default(''),
+    quizQuestion: text('quiz_question').notNull().default(''),
+    htmlContent: text('html_content').notNull(),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('idx_cards_child_char').on(table.childId, table.characterId, table.createdAt)],
+);
+
+/**
+ * Phase 1b: Parent whispers (global or character-scoped gentle guidance tasks).
+ */
+export const whispersTable = sqliteTable(
+  'whispers',
+  {
+    id: text('id').primaryKey(),
+    childId: text('child_id')
+      .notNull()
+      .references(() => childrenTable.id, { onDelete: 'cascade' }),
+    scope: text('scope').notNull().default('global'), // global | character
+    characterId: text('character_id').references(() => charactersTable.id, {
+      onDelete: 'set null',
+    }),
+    goal: text('goal').notNull(),
+    status: text('status').notNull().default('active'), // active | completed | expired
+    expiresAt: text('expires_at'),
+    progressLogJson: text('progress_log_json').notNull().default('[]'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('idx_whispers_child_status').on(table.childId, table.status)],
+);
+
+/**
+ * Phase 1b: Parent <-> Character Manager AI messages.
+ * Strictly isolated from all character memory tables.
+ */
+export const managerMessagesTable = sqliteTable(
+  'manager_messages',
+  {
+    id: text('id').primaryKey(),
+    childId: text('child_id')
+      .notNull()
+      .references(() => childrenTable.id, { onDelete: 'cascade' }),
+    role: text('role').notNull(), // parent | manager
+    content: text('content').notNull(),
+    toolSummaryJson: text('tool_summary_json').notNull().default('[]'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [index('idx_manager_msgs_child').on(table.childId, table.createdAt)],
+);

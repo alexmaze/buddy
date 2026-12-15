@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  CanvasStateDTO,
   CharacterExpression,
   WsClientEvent,
   WsServerEvent,
@@ -28,6 +29,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   const [guardrailNotice, setGuardrailNotice] = useState<string | null>(null);
   const [voiceMode, setVoiceMode] = useState<'volcengine' | 'browser_fallback'>('browser_fallback');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [canvas, setCanvas] = useState<CanvasStateDTO | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const ignoringTurnRef = useRef(false);
@@ -153,6 +155,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     setLastUserText('');
     setGuardrailNotice(null);
     setErrorMessage(null);
+    setCanvas(null);
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${protocol}//${window.location.host}/ws/chat`);
@@ -238,6 +241,40 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
             setGuardrailNotice(event.message);
             if (event.kind === 'bedtime_wrapup') setBedtimeActive(true);
             if (event.kind === 'daily_limit_reached') setDailyLimitReached(true);
+            break;
+          case 'canvas.loading':
+            setCanvas({
+              diagramId: event.diagramId,
+              title: event.title,
+              summary: event.summary,
+              visualType: event.visualType,
+              status: 'generating',
+            });
+            break;
+          case 'canvas.ready':
+            setCanvas({
+              diagramId: event.diagramId,
+              title: event.title,
+              summary: event.summary,
+              visualType: event.visualType,
+              status: 'ready',
+              htmlContent: event.htmlContent,
+              quizQuestion: event.quizQuestion,
+            });
+            break;
+          case 'canvas.error':
+            setCanvas((prev) =>
+              prev && prev.diagramId === event.diagramId
+                ? { ...prev, status: 'failed', errorMessage: event.message }
+                : prev,
+            );
+            break;
+          case 'card.saved':
+            setCanvas((prev) =>
+              prev && prev.diagramId === event.diagramId
+                ? { ...prev, savedCardId: event.cardId }
+                : prev,
+            );
             break;
           case 'error':
             setErrorMessage(event.message);
@@ -338,6 +375,25 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     }
   }, [inputMode, micActive, phase, sendWs, startMicCapture, stopMicCapture, triggerBargeIn]);
 
+  const requestDraw = useCallback(
+    (topic?: string) => {
+      sendWs({ type: 'canvas.request_draw', topic });
+    },
+    [sendWs],
+  );
+
+  const saveCurrentCard = useCallback(
+    (diagramId: string) => {
+      sendWs({ type: 'canvas.save_card', diagramId });
+    },
+    [sendWs],
+  );
+
+  const dismissCanvas = useCallback(() => {
+    setCanvas(null);
+    sendWs({ type: 'canvas.dismiss' });
+  }, [sendWs]);
+
   return {
     connected,
     phase,
@@ -352,6 +408,10 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     guardrailNotice,
     voiceMode,
     errorMessage,
+    canvas,
+    requestDraw,
+    saveCurrentCard,
+    dismissCanvas,
     triggerBargeIn,
     toggleListening,
     startHoldToTalk,

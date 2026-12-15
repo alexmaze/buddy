@@ -67,7 +67,7 @@ export function registerWsChatRoute(
       try {
         switch (event.type) {
           case 'client.hello':
-            controller.setClientType(event.clientType);
+            controller.setClientHello(event.clientType, event.capabilities);
             break;
           case 'session.start':
             await controller.startSession(event.childId, event.characterId);
@@ -83,6 +83,15 @@ export function registerWsChatRoute(
             break;
           case 'barge_in':
             controller.handleBargeIn();
+            break;
+          case 'canvas.request_draw':
+            await controller.handleRequestDraw(event.topic);
+            break;
+          case 'canvas.save_card':
+            controller.handleSaveCard(event.diagramId);
+            break;
+          case 'canvas.dismiss':
+            controller.handleDismissCanvas();
             break;
           case 'session.end':
             await controller.finalize();

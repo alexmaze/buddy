@@ -4,6 +4,7 @@ import type {
   CharacterMemory,
   PeerRelation,
   RelationshipStage,
+  WhisperTaskDTO,
 } from '@buddy/shared';
 
 export interface BuildPromptInput {
@@ -16,6 +17,8 @@ export interface BuildPromptInput {
   childPreferredName: string | null;
   memory: CharacterMemory;
   todayStatus: string | null;
+  activeWhispers?: WhisperTaskDTO[];
+  enableCanvasTool?: boolean;
   bedtimeWrapup: boolean;
   dailyLimitWrapup: boolean;
 }
@@ -95,6 +98,24 @@ export function buildCompanionSystemPrompt(input: BuildPromptInput): string {
   if (input.peerRelations.length > 0) {
     for (const peer of input.peerRelations) {
       lines.push(`- 关于${peer.characterName}：${peer.impression}`);
+    }
+  }
+
+  // Optional interactive science canvas tool guidance (Phase 1b)
+  if (input.enableCanvasTool) {
+    lines.push('');
+    lines.push('=== 四、边聊边画图工具（open_science_canvas） ===');
+    lines.push('- 当小朋友问到科学原理、自然现象、对比类或具象科普问题（如“为什么天空是蓝色的”“火山为什么喷发”“恐龙有多大”），或者明确要求“画给我看”时，请调用 open_science_canvas 工具为孩子展开互动科普画布。');
+    lines.push('- 调用工具时只需填写简洁的标题、摘要和 2~4 条关键知识点即可，绝不要在语音正文里念出代码或生硬播报工具名；普通日常闲聊时不要随意呼出画布。');
+  }
+
+  // Optional parent whispers (soft background guidance only)
+  if (input.activeWhispers && input.activeWhispers.length > 0) {
+    lines.push('');
+    lines.push('=== 五、家长悄悄话（软性引导，严禁暴露给孩子） ===');
+    lines.push('- 以下是家长希望你在近期聊天中顺便留意的成长目标。请【绝不主动生硬转折、绝不说教、绝不提及是爸爸妈妈交代的】；只在话题自然贴近时，用你角色的口吻轻松鼓励或启发一句即可：');
+    for (const w of input.activeWhispers) {
+      lines.push(`  * ${w.goal}`);
     }
   }
 
