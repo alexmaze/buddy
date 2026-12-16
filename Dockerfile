@@ -26,6 +26,7 @@ ENV NODE_ENV=production
 ENV PORT=3001
 ENV HOST=0.0.0.0
 ENV DATABASE_PATH=/app/data/buddy.db
+ENV UPLOADS_DIR=/app/data/uploads
 
 COPY --from=builder /app/package.json /app/pnpm-workspace.yaml ./
 COPY --from=builder /app/node_modules ./node_modules
@@ -36,7 +37,7 @@ COPY --from=builder /app/apps/server/node_modules ./apps/server/node_modules
 COPY --from=builder /app/apps/server/dist ./apps/server/dist
 COPY --from=builder /app/apps/web/dist ./apps/web/dist
 
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data/uploads
 VOLUME ["/app/data"]
 EXPOSE 3001
 

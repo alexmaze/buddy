@@ -23,7 +23,7 @@ export function PinInputDialog({
   open,
   onOpenChange,
   title = '家长控制台验证',
-  description = '请输入家长 PIN 码（默认 1234）以继续。',
+  description = '请输入家长 PIN 码以继续。',
   onVerified,
 }: PinInputDialogProps) {
   const [pin, setPin] = useState('');

@@ -341,4 +341,24 @@ export const api = {
       headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify({ bundle, options }),
     }),
+
+  // ==========================================
+  // Security Credentials (Family Password & Parent PIN)
+  // ==========================================
+  updateSecurityCredentials: (
+    pinToken: string,
+    payload: {
+      currentPin: string;
+      newPin?: string;
+      newFamilyPassword?: string;
+    },
+  ) =>
+    requestJson<{ ok: boolean; updatedPin: boolean; updatedFamilyPassword: boolean }>(
+      '/api/parent/security/credentials',
+      {
+        method: 'PUT',
+        headers: { 'x-parent-pin-token': pinToken },
+        body: JSON.stringify(payload),
+      },
+    ),
 };

@@ -18,6 +18,7 @@ interface UseVoiceSessionOptions {
 
 export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions) {
   const [connected, setConnected] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const [phase, setPhase] = useState<AssistantPhase>('idle');
   const [expression, setExpression] = useState<CharacterExpression>('idle');
   const [subtitleText, setSubtitleText] = useState('');
@@ -27,6 +28,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   const [micActive, setMicActive] = useState(false);
   const [bedtimeActive, setBedtimeActive] = useState(false);
   const [dailyLimitReached, setDailyLimitReached] = useState(false);
+  const [guardrailLocked, setGuardrailLocked] = useState(false);
   const [guardrailNotice, setGuardrailNotice] = useState<string | null>(null);
   const [voiceMode, setVoiceMode] = useState<'volcengine' | 'browser_fallback'>('browser_fallback');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -39,6 +41,8 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   inputModeRef.current = inputMode;
   const voiceModeRef = useRef(voiceMode);
   voiceModeRef.current = voiceMode;
+  const guardrailLockedRef = useRef(guardrailLocked);
+  guardrailLockedRef.current = guardrailLocked;
 
   const recorderRef = useRef<MicVadRecorder | null>(null);
   if (!recorderRef.current) {
@@ -52,7 +56,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     playerRef.current = new PcmStreamPlayer(() => {
       if (assistantDoneRef.current) {
         setPhase('idle');
-        if (inputModeRef.current === 'continuous') {
+        if (inputModeRef.current === 'continuous' && !guardrailLockedRef.current) {
           void startMicRef.current(true);
         }
       }
@@ -120,7 +124,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   const speakWithBrowserFallback = useCallback(
     (text: string) => {
       if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text.trim()) {
-        if (inputModeRef.current === 'continuous') {
+        if (inputModeRef.current === 'continuous' && !guardrailLockedRef.current) {
           void startMicCapture(true);
         }
         return;
@@ -132,7 +136,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
       utter.onstart = () => setPhase('speaking');
       utter.onend = () => {
         setPhase('idle');
-        if (inputModeRef.current === 'continuous') {
+        if (inputModeRef.current === 'continuous' && !guardrailLockedRef.current) {
           void startMicCapture(true);
         }
       };
@@ -149,7 +153,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     };
   }, []);
 
-  // Connect & start session when childId / characterId changes
+  // Connect & start session when childId / characterId changes (with automatic reconnect)
   useEffect(() => {
     if (!childId || !characterId) return;
 
@@ -159,157 +163,238 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     setPartialUserText('');
     setLastUserText('');
     setGuardrailNotice(null);
+    setGuardrailLocked(false);
     setErrorMessage(null);
     setCanvas(null);
 
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}/ws/chat`);
-    wsRef.current = ws;
+    let disposed = false;
+    let reconnectAttempt = 0;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-    ws.onopen = () => {
-      setConnected(true);
-      sendWs({
-        type: 'client.hello',
-        clientType: 'web',
-        capabilities: ['audio_pcm16', 'pinyin_subtitle', 'svg_canvas'],
-      });
-      sendWs({
-        type: 'session.start',
-        childId,
-        characterId,
-      });
-    };
-
-    ws.onmessage = (msgEv) => {
-      try {
-        const event = JSON.parse(msgEv.data) as WsServerEvent;
-        switch (event.type) {
-          case 'session.ready':
-            setExpression(event.expression);
-            setBedtimeActive(event.bedtimeActive);
-            setDailyLimitReached(event.dailyLimitReached);
-            setVoiceMode(event.voiceMode);
-            if (event.greeting) {
-              setSubtitleText(event.greeting);
-            }
-            break;
-          case 'asr.partial':
-            setPartialUserText(event.text);
-            break;
-          case 'asr.final':
-            setPartialUserText('');
-            setLastUserText(event.text);
-            break;
-          case 'assistant.state':
-            if (event.state === 'thinking') {
-              ignoringTurnRef.current = false;
-              assistantDoneRef.current = false;
-              stopPlayback();
-              stopMicCapture();
-              setPartialUserText('');
-              setSubtitleText('');
-              setPhase('thinking');
-            } else if (event.state === 'speaking') {
-              if (!ignoringTurnRef.current) setPhase('speaking');
-            } else if (event.state === 'idle') {
-              if (!recorderRef.current?.isActive()) {
-                setPartialUserText('');
-              }
-              if (!playerRef.current?.isPlaying() && !recorderRef.current?.isActive()) {
-                setPhase('idle');
-              }
-            }
-            break;
-          case 'assistant.expression':
-            if (!ignoringTurnRef.current) setExpression(event.expression);
-            break;
-          case 'assistant.text.delta':
-            if (!ignoringTurnRef.current) setSubtitleText((prev) => prev + event.delta);
-            break;
-          case 'assistant.audio.chunk':
-            if (ignoringTurnRef.current) break;
-            // Ensure mic is closed while assistant speaks so audio doesn't drop to narrowband SCO
-            if (recorderRef.current?.isActive()) {
-              stopMicCapture();
-            }
-            if (event.mimeType.startsWith('audio/pcm')) {
-              playerRef.current?.enqueueBase64Pcm(event.data, event.mimeType);
-            }
-            break;
-          case 'assistant.done':
-            if (ignoringTurnRef.current) break;
-            assistantDoneRef.current = true;
-            setSubtitleText(event.fullText);
-            setExpression(event.expression);
-            if (voiceModeRef.current === 'browser_fallback' && event.fullText) {
-              speakWithBrowserFallback(event.fullText);
-            } else if (!playerRef.current?.isPlaying()) {
-              setPhase('idle');
-              if (inputModeRef.current === 'continuous') {
-                void startMicCapture(true);
-              }
-            }
-            break;
-          case 'guardrail.notice':
-            setGuardrailNotice(event.message);
-            if (event.kind === 'bedtime_wrapup') setBedtimeActive(true);
-            if (event.kind === 'daily_limit_reached') setDailyLimitReached(true);
-            break;
-          case 'canvas.loading':
-            setCanvas({
-              diagramId: event.diagramId,
-              title: event.title,
-              summary: event.summary,
-              visualType: event.visualType,
-              status: 'generating',
-            });
-            break;
-          case 'canvas.ready':
-            setCanvas({
-              diagramId: event.diagramId,
-              title: event.title,
-              summary: event.summary,
-              visualType: event.visualType,
-              status: 'ready',
-              htmlContent: event.htmlContent,
-              quizQuestion: event.quizQuestion,
-            });
-            break;
-          case 'canvas.error':
-            setCanvas((prev) =>
-              prev && prev.diagramId === event.diagramId
-                ? { ...prev, status: 'failed', errorMessage: event.message }
-                : prev,
-            );
-            break;
-          case 'card.saved':
-            setCanvas((prev) =>
-              prev && prev.diagramId === event.diagramId
-                ? { ...prev, savedCardId: event.cardId }
-                : prev,
-            );
-            break;
-          case 'error':
-            setErrorMessage(event.message);
-            break;
-        }
-      } catch {
-        // ignore invalid json
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
       }
     };
 
-    ws.onclose = () => {
-      setConnected(false);
+    const connect = () => {
+      if (disposed) return;
+      clearReconnectTimer();
+
+      const existing = wsRef.current;
+      if (
+        existing &&
+        (existing.readyState === WebSocket.OPEN || existing.readyState === WebSocket.CONNECTING)
+      ) {
+        return;
+      }
+
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const ws = new WebSocket(`${protocol}//${window.location.host}/ws/chat`);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (disposed || wsRef.current !== ws) return;
+        reconnectAttempt = 0;
+        setConnected(true);
+        setReconnecting(false);
+        setErrorMessage(null);
+        sendWs({
+          type: 'client.hello',
+          clientType: 'web',
+          capabilities: ['audio_pcm16', 'pinyin_subtitle', 'svg_canvas'],
+        });
+        sendWs({
+          type: 'session.start',
+          childId,
+          characterId,
+        });
+      };
+
+      ws.onmessage = (msgEv) => {
+        if (disposed || wsRef.current !== ws) return;
+        try {
+          const event = JSON.parse(msgEv.data) as WsServerEvent;
+          switch (event.type) {
+            case 'session.ready':
+              setExpression(event.expression);
+              setBedtimeActive(event.bedtimeActive);
+              setDailyLimitReached(event.dailyLimitReached);
+              setGuardrailLocked(Boolean(event.locked));
+              setVoiceMode(event.voiceMode);
+              if (event.greeting) {
+                setSubtitleText(event.greeting);
+              }
+              break;
+            case 'asr.partial':
+              setPartialUserText(event.text);
+              break;
+            case 'asr.final':
+              setPartialUserText('');
+              setLastUserText(event.text);
+              break;
+            case 'assistant.state':
+              if (event.state === 'thinking') {
+                ignoringTurnRef.current = false;
+                assistantDoneRef.current = false;
+                stopPlayback();
+                stopMicCapture();
+                setPartialUserText('');
+                setSubtitleText('');
+                setPhase('thinking');
+              } else if (event.state === 'speaking') {
+                if (!ignoringTurnRef.current) setPhase('speaking');
+              } else if (event.state === 'idle') {
+                if (!recorderRef.current?.isActive()) {
+                  setPartialUserText('');
+                }
+                if (!playerRef.current?.isPlaying() && !recorderRef.current?.isActive()) {
+                  setPhase('idle');
+                }
+              }
+              break;
+            case 'assistant.expression':
+              if (!ignoringTurnRef.current) setExpression(event.expression);
+              break;
+            case 'assistant.text.delta':
+              if (!ignoringTurnRef.current) setSubtitleText((prev) => prev + event.delta);
+              break;
+            case 'assistant.audio.chunk':
+              if (ignoringTurnRef.current) break;
+              // Ensure mic is closed while assistant speaks so audio doesn't drop to narrowband SCO
+              if (recorderRef.current?.isActive()) {
+                stopMicCapture();
+              }
+              if (event.mimeType.startsWith('audio/pcm')) {
+                playerRef.current?.enqueueBase64Pcm(event.data, event.mimeType);
+              }
+              break;
+            case 'assistant.done':
+              if (ignoringTurnRef.current) break;
+              assistantDoneRef.current = true;
+              setSubtitleText(event.fullText);
+              setExpression(event.expression);
+              if (voiceModeRef.current === 'browser_fallback' && event.fullText) {
+                speakWithBrowserFallback(event.fullText);
+              } else if (!playerRef.current?.isPlaying()) {
+                setPhase('idle');
+                if (inputModeRef.current === 'continuous' && !guardrailLockedRef.current) {
+                  void startMicCapture(true);
+                }
+              }
+              break;
+            case 'guardrail.notice':
+              setGuardrailNotice(event.message);
+              if (event.kind === 'bedtime_wrapup') setBedtimeActive(true);
+              if (event.kind === 'daily_limit_reached') setDailyLimitReached(true);
+              if (event.kind === 'bedtime_locked') {
+                setBedtimeActive(true);
+                setGuardrailLocked(true);
+                stopMicCapture();
+              }
+              if (event.kind === 'daily_limit_locked') {
+                setDailyLimitReached(true);
+                setGuardrailLocked(true);
+                stopMicCapture();
+              }
+              break;
+            case 'canvas.loading':
+              setCanvas({
+                diagramId: event.diagramId,
+                title: event.title,
+                summary: event.summary,
+                visualType: event.visualType,
+                status: 'generating',
+              });
+              break;
+            case 'canvas.ready':
+              setCanvas({
+                diagramId: event.diagramId,
+                title: event.title,
+                summary: event.summary,
+                visualType: event.visualType,
+                status: 'ready',
+                htmlContent: event.htmlContent,
+                quizQuestion: event.quizQuestion,
+              });
+              break;
+            case 'canvas.error':
+              setCanvas((prev) =>
+                prev && prev.diagramId === event.diagramId
+                  ? { ...prev, status: 'failed', errorMessage: event.message }
+                  : prev,
+              );
+              break;
+            case 'card.saved':
+              setCanvas((prev) =>
+                prev && prev.diagramId === event.diagramId
+                  ? { ...prev, savedCardId: event.cardId }
+                  : prev,
+              );
+              break;
+            case 'error':
+              setErrorMessage(event.message);
+              break;
+          }
+        } catch {
+          // ignore invalid json
+        }
+      };
+
+      ws.onclose = (closeEv) => {
+        if (disposed || wsRef.current !== ws) return;
+        wsRef.current = null;
+        setConnected(false);
+        stopMicCapture();
+        stopPlayback();
+        setPhase('idle');
+
+        if (closeEv.code === 4001) {
+          setReconnecting(false);
+          setErrorMessage('登录状态已过期，请刷新页面重新登录。');
+          return;
+        }
+
+        const delayMs = Math.min(15_000, 1000 * 2 ** reconnectAttempt);
+        reconnectAttempt += 1;
+        setReconnecting(true);
+        reconnectTimer = setTimeout(() => {
+          connect();
+        }, delayMs);
+      };
     };
+
+    const handleWakeReconnect = () => {
+      if (disposed) return;
+      if (document.visibilityState === 'hidden') return;
+      const cur = wsRef.current;
+      if (!cur || cur.readyState === WebSocket.CLOSED || cur.readyState === WebSocket.CLOSING) {
+        reconnectAttempt = 0;
+        setReconnecting(true);
+        connect();
+      }
+    };
+
+    connect();
+    window.addEventListener('online', handleWakeReconnect);
+    document.addEventListener('visibilitychange', handleWakeReconnect);
 
     return () => {
+      disposed = true;
+      clearReconnectTimer();
+      window.removeEventListener('online', handleWakeReconnect);
+      document.removeEventListener('visibilitychange', handleWakeReconnect);
       stopPlayback();
       stopMicCapture();
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'session.end' }));
-      }
-      ws.close();
+      const cur = wsRef.current;
       wsRef.current = null;
+      if (cur) {
+        if (cur.readyState === WebSocket.OPEN) {
+          cur.send(JSON.stringify({ type: 'session.end' }));
+        }
+        cur.close();
+      }
     };
   }, [childId, characterId, sendWs, speakWithBrowserFallback, startMicCapture, stopMicCapture, stopPlayback]);
 
@@ -318,6 +403,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
    * and opens microphone for the child.
    */
   const triggerBargeIn = useCallback(() => {
+    if (guardrailLockedRef.current) return;
     playerRef.current?.unlock();
     ignoringTurnRef.current = true;
     assistantDoneRef.current = true;
@@ -334,6 +420,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
 
   const sendTextInput = useCallback(
     (text: string) => {
+      if (guardrailLockedRef.current) return;
       const cleaned = text.trim();
       if (!cleaned) return;
       playerRef.current?.unlock();
@@ -350,6 +437,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   );
 
   const startHoldToTalk = useCallback(() => {
+    if (guardrailLockedRef.current) return;
     playerRef.current?.unlock();
     ignoringTurnRef.current = true;
     assistantDoneRef.current = true;
@@ -361,6 +449,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   }, [sendWs, startMicCapture, stopPlayback]);
 
   const stopHoldToTalk = useCallback(() => {
+    if (guardrailLockedRef.current) return;
     const fallback = recorderRef.current?.getBrowserTranscript() ?? '';
     stopMicCapture();
     sendWs({
@@ -370,6 +459,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   }, [sendWs, stopMicCapture]);
 
   const toggleListening = useCallback(() => {
+    if (guardrailLockedRef.current) return;
     playerRef.current?.unlock();
     if (phase === 'speaking' || phase === 'thinking') {
       triggerBargeIn();
@@ -397,6 +487,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
 
   const requestDraw = useCallback(
     (topic?: string) => {
+      if (guardrailLockedRef.current) return;
       sendWs({ type: 'canvas.request_draw', topic });
     },
     [sendWs],
@@ -416,6 +507,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
 
   return {
     connected,
+    reconnecting,
     phase,
     expression,
     subtitleText,
@@ -426,6 +518,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     micActive,
     bedtimeActive,
     dailyLimitReached,
+    guardrailLocked,
     guardrailNotice,
     voiceMode,
     errorMessage,

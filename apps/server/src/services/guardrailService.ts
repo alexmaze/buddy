@@ -47,6 +47,7 @@ export function getGuardrailStatus(
   db: BuddyDB,
   childId: string,
   now = new Date(),
+  extraUsedSeconds = 0,
 ): GuardrailStatus {
   const child = db.select().from(childrenTable).where(eq(childrenTable.id, childId)).get();
   if (!child) {
@@ -67,7 +68,7 @@ export function getGuardrailStatus(
     .where(and(eq(dailyUsageTable.childId, childId), eq(dailyUsageTable.date, today)))
     .get();
 
-  const todayUsedSeconds = usageRow?.totalSeconds ?? 0;
+  const todayUsedSeconds = (usageRow?.totalSeconds ?? 0) + Math.max(0, Math.floor(extraUsedSeconds));
   const dailyLimitSeconds = child.dailyLimitMin * 60;
 
   const hasActiveExtension = Boolean(

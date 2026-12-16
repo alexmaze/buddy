@@ -137,7 +137,7 @@ const STARTER_CHARACTERS: SeedCharacter[] = [
 export function seedDatabase(db: BuddyDB, config: AppConfig): void {
   const now = new Date().toISOString();
 
-  // 1. Seed family access password & parent PIN if not yet stored
+  // 1. Seed family access password & parent PIN if not yet stored (or when explicitly force-synced)
   const existingPwd = db
     .select()
     .from(appConfigTable)
@@ -150,6 +150,14 @@ export function seedDatabase(db: BuddyDB, config: AppConfig): void {
         value: hashSecret(config.familyAccessPassword),
         updatedAt: now,
       })
+      .run();
+  } else if (config.forceSyncCredentials) {
+    db.update(appConfigTable)
+      .set({
+        value: hashSecret(config.familyAccessPassword),
+        updatedAt: now,
+      })
+      .where(eq(appConfigTable.key, 'family_password_hash'))
       .run();
   }
 
@@ -165,6 +173,14 @@ export function seedDatabase(db: BuddyDB, config: AppConfig): void {
         value: hashSecret(config.parentPin),
         updatedAt: now,
       })
+      .run();
+  } else if (config.forceSyncCredentials) {
+    db.update(appConfigTable)
+      .set({
+        value: hashSecret(config.parentPin),
+        updatedAt: now,
+      })
+      .where(eq(appConfigTable.key, 'parent_pin_hash'))
       .run();
   }
 

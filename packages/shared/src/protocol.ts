@@ -64,6 +64,7 @@ export const WsServerEventSchema = z.discriminatedUnion('type', [
     bedtimeActive: z.boolean(),
     dailyLimitReached: z.boolean(),
     remainingSeconds: z.number(),
+    locked: z.boolean().optional(),
     voiceMode: z.enum(['volcengine', 'browser_fallback']),
   }),
   z.object({
@@ -100,7 +101,13 @@ export const WsServerEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('guardrail.notice'),
-    kind: z.enum(['session_reminder', 'bedtime_wrapup', 'daily_limit_reached']),
+    kind: z.enum([
+      'session_reminder',
+      'bedtime_wrapup',
+      'daily_limit_reached',
+      'bedtime_locked',
+      'daily_limit_locked',
+    ]),
     message: z.string(),
   }),
   z.object({

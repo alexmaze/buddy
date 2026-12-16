@@ -91,7 +91,7 @@ export function registerWsChatRoute(
             controller.handleDismissCanvas();
             break;
           case 'session.end':
-            await controller.finalize();
+            await controller.finalize('explicit');
             break;
         }
       } catch (err) {
@@ -105,7 +105,7 @@ export function registerWsChatRoute(
     });
 
     socket.on('close', () => {
-      void controller.finalize();
+      void controller.finalize('explicit');
     });
   });
 }

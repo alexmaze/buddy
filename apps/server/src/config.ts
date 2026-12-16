@@ -21,6 +21,7 @@ export interface AppConfig {
   uploadsDir: string;
   familyAccessPassword: string;
   parentPin: string;
+  forceSyncCredentials?: boolean;
   sessionSecret: string;
   volcArkApiKey: string;
   volcArkBaseUrl: string;
@@ -47,6 +48,7 @@ export function loadConfig(): AppConfig {
     uploadsDir: process.env.UPLOADS_DIR ?? path.resolve(process.cwd(), 'data/uploads'),
     familyAccessPassword: process.env.FAMILY_ACCESS_PASSWORD ?? 'buddy1234',
     parentPin: process.env.PARENT_PIN ?? '1234',
+    forceSyncCredentials: process.env.FORCE_SYNC_CREDENTIALS === 'true',
     sessionSecret: process.env.SESSION_SECRET ?? 'buddy-dev-secret-change-in-production',
     volcArkApiKey: (process.env.VOLC_ARK_API_KEY ?? '').trim(),
     volcArkBaseUrl: process.env.VOLC_ARK_BASE_URL ?? 'https://ark.cn-beijing.volces.com/api/v3',

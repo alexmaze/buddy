@@ -197,7 +197,13 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
                   themeColor={activeChar.lore.themeColor}
                   imageUrl={activeChar.expressions[session.expression]}
                   size="sm"
-                  onTap={isBusySpeaking ? session.triggerBargeIn : session.toggleListening}
+                  onTap={
+                    session.guardrailLocked
+                      ? undefined
+                      : isBusySpeaking
+                        ? session.triggerBargeIn
+                        : session.toggleListening
+                  }
                 />
                 <span className="text-sm font-bold text-slate-700">{activeChar.name}</span>
                 <Badge variant="secondary" className="text-[11px]">
@@ -259,16 +265,30 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
                   phase={session.phase}
                   themeColor={activeChar.lore.themeColor}
                   imageUrl={activeChar.expressions[session.expression]}
-                  onTap={isBusySpeaking ? session.triggerBargeIn : session.toggleListening}
+                  onTap={
+                    session.guardrailLocked
+                      ? undefined
+                      : isBusySpeaking
+                        ? session.triggerBargeIn
+                        : session.toggleListening
+                  }
                 />
 
                 <div className="flex items-center gap-2">
                   <Badge variant="secondary" className="px-3 py-1 text-xs">
-                    {session.phase === 'listening' && '正在认真听你说...'}
-                    {session.phase === 'thinking' && `${activeChar.name} 正在想点子...（轻触可打断）`}
-                    {session.phase === 'speaking' && `${activeChar.name} 正在说话（轻触角色即可打断）`}
-                    {session.phase === 'idle' &&
-                      (session.connected ? `点击下方麦克风和 ${activeChar.name} 聊天` : '正在连接伙伴...')}
+                    {session.guardrailLocked
+                      ? `${activeChar.name} 已经去休息啦`
+                      : session.phase === 'listening'
+                        ? '正在认真听你说...'
+                        : session.phase === 'thinking'
+                          ? `${activeChar.name} 正在想点子...（轻触可打断）`
+                          : session.phase === 'speaking'
+                            ? `${activeChar.name} 正在说话（轻触角色即可打断）`
+                            : session.connected
+                              ? `点击下方麦克风和 ${activeChar.name} 聊天`
+                              : session.reconnecting
+                                ? '网络重连中...'
+                                : '正在连接伙伴...'}
                   </Badge>
                   {session.voiceMode === 'browser_fallback' && (
                     <Badge variant="outline" className="text-[11px]">
@@ -318,13 +338,17 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
           <p className="text-center text-sm font-medium text-rose-500">{session.errorMessage}</p>
         )}
 
-        {/* Bedtime / Limit Soft Gate */}
-        {(session.bedtimeActive || session.dailyLimitReached) && (
+        {/* Bedtime / Limit Soft Gate & Lock */}
+        {(session.bedtimeActive || session.dailyLimitReached || session.guardrailLocked) && (
           <div className="flex flex-col items-center gap-3 rounded-3xl border border-indigo-200 bg-indigo-50/90 px-6 py-4 text-center">
             <p className="text-sm font-semibold text-indigo-900">
-              {session.bedtimeActive
-                ? '现在是夜间休息时间，伙伴已经打哈欠准备睡觉啦。'
-                : '今天的聊天时长已经达成护眼目标啦，让眼睛休息一下吧！'}
+              {session.guardrailLocked
+                ? session.bedtimeActive
+                  ? '伙伴已经进入夜间休眠啦，明天再继续聊吧！'
+                  : '今天的聊天能量已全部用完，让眼睛好好休息吧！'
+                : session.bedtimeActive
+                  ? '现在是夜间休息时间，和伙伴道个晚安准备睡觉啦。'
+                  : '今天的聊天时长已经达成护眼目标啦，和伙伴告别休息一下吧！'}
             </p>
             <Button variant="outline" size="sm" onClick={() => setPinDialogMode('extend')}>
               家长输入 PIN 临时续时 15 分钟
@@ -355,26 +379,28 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
             {session.inputMode === 'hold_to_talk' ? (
               <button
                 type="button"
+                disabled={session.guardrailLocked || !session.connected}
                 onMouseDown={session.startHoldToTalk}
                 onMouseUp={session.stopHoldToTalk}
                 onTouchStart={session.startHoldToTalk}
                 onTouchEnd={session.stopHoldToTalk}
                 className={cn(
-                  'flex h-16 min-w-[220px] items-center justify-center gap-2.5 rounded-full px-8 text-lg font-bold shadow-md transition-all active:scale-95 cursor-pointer select-none',
+                  'flex h-16 min-w-[220px] items-center justify-center gap-2.5 rounded-full px-8 text-lg font-bold shadow-md transition-all active:scale-95 cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-50',
                   session.micActive
                     ? 'bg-emerald-500 text-white'
                     : 'bg-amber-400 text-slate-900 hover:bg-amber-500',
                 )}
               >
                 <Mic className="h-6 w-6" />
-                {session.micActive ? '松开发送' : '按住说话'}
+                {session.guardrailLocked ? '休息时间到啦' : session.micActive ? '松开发送' : '按住说话'}
               </button>
             ) : (
               <button
                 type="button"
+                disabled={session.guardrailLocked || !session.connected}
                 onClick={session.toggleListening}
                 className={cn(
-                  'flex h-16 min-w-[220px] items-center justify-center gap-2.5 rounded-full px-8 text-lg font-bold shadow-md transition-all active:scale-95 cursor-pointer',
+                  'flex h-16 min-w-[220px] items-center justify-center gap-2.5 rounded-full px-8 text-lg font-bold shadow-md transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50',
                   isBusySpeaking
                     ? 'bg-rose-500 text-white hover:bg-rose-600'
                     : session.micActive
@@ -382,7 +408,12 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
                       : 'bg-amber-400 text-slate-900 hover:bg-amber-500',
                 )}
               >
-                {isBusySpeaking ? (
+                {session.guardrailLocked ? (
+                  <>
+                    <Moon className="h-6 w-6" />
+                    伙伴已休眠
+                  </>
+                ) : isBusySpeaking ? (
                   <>
                     <Hand className="h-6 w-6" />
                     轻触打断
@@ -405,7 +436,7 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
               variant="outline"
               size="sm"
               onClick={() => session.requestDraw()}
-              disabled={!session.connected}
+              disabled={!session.connected || session.guardrailLocked}
               title="让伙伴把刚才的内容画成互动科普图"
             >
               <Palette className="h-4 w-4 text-sky-500" />
@@ -415,6 +446,7 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
             <Button
               variant={showTextBar ? 'secondary' : 'outline'}
               size="icon"
+              disabled={session.guardrailLocked}
               onClick={() => setShowTextBar((v) => !v)}
               title="文字输入"
             >
@@ -422,14 +454,15 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
             </Button>
           </div>
 
-          {showTextBar && (
+          {showTextBar && !session.guardrailLocked && (
             <form onSubmit={handleSendText} className="flex w-full max-w-xl gap-2 pt-1">
               <Input
                 placeholder={`给 ${activeChar?.name ?? '伙伴'} 发一句话...`}
                 value={draftText}
                 onChange={(e) => setDraftText(e.target.value)}
+                disabled={!session.connected}
               />
-              <Button type="submit" variant="default" disabled={!draftText.trim()}>
+              <Button type="submit" variant="default" disabled={!draftText.trim() || !session.connected}>
                 <Send className="h-4 w-4" />
                 发送
               </Button>
@@ -458,7 +491,7 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
         description={
           pinDialogMode === 'extend'
             ? '输入家长 PIN 码即可为孩子临时续时 15 分钟。'
-            : '请输入家长 PIN 码（默认 1234）。'
+            : '请输入家长 PIN 码以进入控制台。'
         }
         onVerified={handlePinVerified}
       />

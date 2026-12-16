@@ -40,12 +40,14 @@ import type { ModelRuntimeResolver } from '../agent/modelFactory.js';
 import type { AppConfig } from '../config.js';
 import type { BuddyDB } from '../db/client.js';
 import {
+  appConfigTable,
   charactersTable,
   childrenTable,
   messagesTable,
   safetyAlertsTable,
   sessionsTable,
 } from '../db/schema.js';
+import { hashSecret, verifySecret } from '../db/seed.js';
 import { requireParentPin } from '../services/authService.js';
 import {
   exportFullConfigBundle,
@@ -677,5 +679,77 @@ export function registerParentRoutes(
       .where(eq(charactersTable.id, characterId))
       .get()!;
     return { character: mapCharacterRow(updated) };
+  });
+
+  // ==========================================
+  // Security: Update Family Password & Parent PIN
+  // ==========================================
+  app.put('/api/parent/security/credentials', pinGuard, async (request, reply) => {
+    const body = z
+      .object({
+        currentPin: z.string().min(4).max(8),
+        newPin: z
+          .string()
+          .regex(/^\d{4,8}$/, 'PIN 码需为 4~8 位数字')
+          .optional(),
+        newFamilyPassword: z.string().min(6, '家庭密码至少 6 位').max(64).optional(),
+      })
+      .refine((data) => Boolean(data.newPin || data.newFamilyPassword), {
+        message: '请至少填写一项需要修改的凭据',
+      })
+      .safeParse(request.body);
+
+    if (!body.success) {
+      return reply.status(400).send({
+        error: 'INVALID_PAYLOAD',
+        message: body.error.issues[0]?.message ?? '输入格式不正确',
+      });
+    }
+
+    const pinRow = db
+      .select()
+      .from(appConfigTable)
+      .where(eq(appConfigTable.key, 'parent_pin_hash'))
+      .get();
+
+    if (!pinRow || !verifySecret(body.data.currentPin, pinRow.value)) {
+      return reply.status(403).send({ error: 'INVALID_PIN', message: '当前家长 PIN 码不正确' });
+    }
+
+    const now = new Date().toISOString();
+    if (body.data.newPin) {
+      db.update(appConfigTable)
+        .set({ value: hashSecret(body.data.newPin), updatedAt: now })
+        .where(eq(appConfigTable.key, 'parent_pin_hash'))
+        .run();
+    }
+
+    if (body.data.newFamilyPassword) {
+      const existingPwd = db
+        .select()
+        .from(appConfigTable)
+        .where(eq(appConfigTable.key, 'family_password_hash'))
+        .get();
+      if (existingPwd) {
+        db.update(appConfigTable)
+          .set({ value: hashSecret(body.data.newFamilyPassword), updatedAt: now })
+          .where(eq(appConfigTable.key, 'family_password_hash'))
+          .run();
+      } else {
+        db.insert(appConfigTable)
+          .values({
+            key: 'family_password_hash',
+            value: hashSecret(body.data.newFamilyPassword),
+            updatedAt: now,
+          })
+          .run();
+      }
+    }
+
+    return {
+      ok: true,
+      updatedPin: Boolean(body.data.newPin),
+      updatedFamilyPassword: Boolean(body.data.newFamilyPassword),
+    };
   });
 }

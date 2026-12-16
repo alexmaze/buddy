@@ -18,6 +18,7 @@ import {
   Cpu,
   Eye,
   HeartPulse,
+  KeyRound,
   MessageCircleHeart,
   Palette,
   Settings,
@@ -83,6 +84,16 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
   const [bedtimeStart, setBedtimeStart] = useState('21:00');
   const [bedtimeEnd, setBedtimeEnd] = useState('07:00');
 
+  // Security credentials form state
+  const [currentPin, setCurrentPin] = useState('');
+  const [newPin, setNewPin] = useState('');
+  const [confirmNewPin, setConfirmNewPin] = useState('');
+  const [newFamilyPassword, setNewFamilyPassword] = useState('');
+  const [confirmFamilyPassword, setConfirmFamilyPassword] = useState('');
+  const [savingCredentials, setSavingCredentials] = useState(false);
+  const [credentialsMessage, setCredentialsMessage] = useState<string | null>(null);
+  const [credentialsError, setCredentialsError] = useState<string | null>(null);
+
   // 2-step Audit Mode state
   const [auditConfirmSessionId, setAuditConfirmSessionId] = useState<string | null>(null);
   const [auditMessages, setAuditMessages] = useState<AuditMessageDTO[] | null>(null);
@@ -134,6 +145,61 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
       await loadAll();
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCredentialsMessage(null);
+    setCredentialsError(null);
+
+    if (!currentPin.trim()) {
+      setCredentialsError('请先输入当前家长 PIN 码以确认身份');
+      return;
+    }
+    const trimmedPin = newPin.trim();
+    const trimmedPwd = newFamilyPassword.trim();
+    if (!trimmedPin && !trimmedPwd) {
+      setCredentialsError('请填写新的家长 PIN 码或新的家庭访问密码');
+      return;
+    }
+    if (trimmedPin && !/^\d{4,8}$/.test(trimmedPin)) {
+      setCredentialsError('新 PIN 码需为 4~8 位数字');
+      return;
+    }
+    if (trimmedPin && trimmedPin !== confirmNewPin.trim()) {
+      setCredentialsError('两次输入的新 PIN 码不一致');
+      return;
+    }
+    if (trimmedPwd && trimmedPwd.length < 6) {
+      setCredentialsError('新家庭访问密码长度至少为 6 位');
+      return;
+    }
+    if (trimmedPwd && trimmedPwd !== confirmFamilyPassword.trim()) {
+      setCredentialsError('两次输入的新家庭访问密码不一致');
+      return;
+    }
+
+    setSavingCredentials(true);
+    try {
+      const res = await api.updateSecurityCredentials(pinToken, {
+        currentPin: currentPin.trim(),
+        newPin: trimmedPin || undefined,
+        newFamilyPassword: trimmedPwd || undefined,
+      });
+      const updatedParts: string[] = [];
+      if (res.updatedPin) updatedParts.push('家长 PIN 码');
+      if (res.updatedFamilyPassword) updatedParts.push('家庭访问密码');
+      setCredentialsMessage(`已更新：${updatedParts.join('、')}`);
+      setCurrentPin('');
+      setNewPin('');
+      setConfirmNewPin('');
+      setNewFamilyPassword('');
+      setConfirmFamilyPassword('');
+    } catch (err) {
+      setCredentialsError(err instanceof Error ? err.message : '修改失败，请检查当前 PIN 码');
+    } finally {
+      setSavingCredentials(false);
     }
   };
 
@@ -497,6 +563,94 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
                     </Button>
                     {saveMessage && (
                       <span className="text-sm font-medium text-emerald-600">{saveMessage}</span>
+                    )}
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+
+            {/* Security Credentials Management */}
+            <Card className="border-slate-200">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <KeyRound className="h-4 w-4 text-amber-600" />
+                  家庭密码与家长 PIN 管理
+                </CardTitle>
+                <CardDescription>
+                  建议首次部署后立即修改默认密码与 PIN 码，防止孩子自行进入家长后台或续时。可单独修改其中一项，留空项保持不变。
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleSaveCredentials} className="grid gap-4 sm:grid-cols-2">
+                  <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
+                    <span>当前家长 PIN 码（必填验证）</span>
+                    <Input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={8}
+                      placeholder="输入当前 4~8 位 PIN 码"
+                      value={currentPin}
+                      onChange={(e) => setCurrentPin(e.target.value)}
+                    />
+                  </label>
+
+                  <label className="space-y-1.5 text-sm font-medium">
+                    <span>新家长 PIN 码（4~8 位数字，可选）</span>
+                    <Input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={8}
+                      placeholder="留空则不修改"
+                      value={newPin}
+                      onChange={(e) => setNewPin(e.target.value)}
+                    />
+                  </label>
+
+                  <label className="space-y-1.5 text-sm font-medium">
+                    <span>确认新家长 PIN 码</span>
+                    <Input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={8}
+                      placeholder="再次输入新 PIN 码"
+                      value={confirmNewPin}
+                      onChange={(e) => setConfirmNewPin(e.target.value)}
+                    />
+                  </label>
+
+                  <label className="space-y-1.5 text-sm font-medium">
+                    <span>新家庭访问密码（至少 6 位，可选）</span>
+                    <Input
+                      type="password"
+                      maxLength={64}
+                      placeholder="留空则不修改"
+                      value={newFamilyPassword}
+                      onChange={(e) => setNewFamilyPassword(e.target.value)}
+                    />
+                  </label>
+
+                  <label className="space-y-1.5 text-sm font-medium">
+                    <span>确认新家庭访问密码</span>
+                    <Input
+                      type="password"
+                      maxLength={64}
+                      placeholder="再次输入新家庭密码"
+                      value={confirmFamilyPassword}
+                      onChange={(e) => setConfirmFamilyPassword(e.target.value)}
+                    />
+                  </label>
+
+                  <div className="flex flex-wrap items-center gap-3 pt-1 sm:col-span-2">
+                    <Button type="submit" variant="warm" disabled={savingCredentials}>
+                      {savingCredentials ? '更新中...' : '更新安全凭据'}
+                    </Button>
+                    {credentialsMessage && (
+                      <span className="text-sm font-medium text-emerald-600">
+                        {credentialsMessage}
+                      </span>
+                    )}
+                    {credentialsError && (
+                      <span className="text-sm font-medium text-rose-600">{credentialsError}</span>
                     )}
                   </div>
                 </form>

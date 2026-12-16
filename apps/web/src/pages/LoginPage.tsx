@@ -44,7 +44,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
               <Lock className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
               <Input
                 type="password"
-                placeholder="输入家庭访问密码（默认 buddy1234）"
+                placeholder="输入家庭访问密码"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="pl-10"

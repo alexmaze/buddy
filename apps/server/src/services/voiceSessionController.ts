@@ -40,7 +40,7 @@ import {
 } from './memoryService.js';
 import { parseCharacterModelOverride } from './modelConfigService.js';
 import { processCompletedSession } from './postSessionProcessor.js';
-import { buildCompanionSystemPrompt } from './promptBuilder.js';
+import { buildCompanionSystemPrompt, type BuildPromptInput } from './promptBuilder.js';
 import { SentenceChunker } from './sentenceChunker.js';
 import { generateInteractiveCanvas } from './visualGenerator.js';
 import { getActiveWhispersForCharacter } from './whisperService.js';
@@ -56,6 +56,9 @@ interface ActiveCanvasDraft {
   htmlContent: string | null;
 }
 
+const MAX_WRAPUP_TURNS = 2;
+const MAX_PENDING_AUDIO_CHUNKS = 50;
+
 interface ActiveSessionState {
   sessionId: string;
   childId: string;
@@ -68,6 +71,11 @@ interface ActiveSessionState {
   lastActivityMs: number;
   singleSessionReminderMin: number;
   remindedSingleSession: boolean;
+  promptContext: Omit<BuildPromptInput, 'bedtimeWrapup' | 'dailyLimitWrapup'>;
+  bedtimePromptApplied: boolean;
+  dailyLimitPromptApplied: boolean;
+  wrapupTurnsUsed: number;
+  locked: boolean;
   agent: CompanionAgentSession;
   voiceRuntime: {
     asr: ASRProvider;
@@ -110,6 +118,9 @@ export class VoiceSessionController {
   private clientType: 'web' | 'esp32' = 'web';
   private capabilities = new Set<ClientCapability>(['audio_pcm16', 'pinyin_subtitle', 'svg_canvas']);
   private active: ActiveSessionState | null = null;
+  private lastSessionTarget: { childId: string; characterId: string } | null = null;
+  private autoResumePromise: Promise<boolean> | null = null;
+  private pendingAudioChunks: Buffer[] = [];
 
   constructor(private readonly deps: VoiceSessionControllerDeps) {}
 
@@ -118,8 +129,18 @@ export class VoiceSessionController {
     this.capabilities = new Set(capabilities);
   }
 
-  async startSession(childId: string, characterId: string): Promise<void> {
-    await this.finalize();
+  async startSession(
+    childId: string,
+    characterId: string,
+    options?: { silent?: boolean },
+  ): Promise<void> {
+    if (!options?.silent) {
+      this.pendingAudioChunks = [];
+      await this.finalize('explicit');
+    } else if (this.active && !this.active.ended) {
+      await this.finalize('idle');
+    }
+    this.lastSessionTarget = { childId, characterId };
 
     const { db, sendEvent } = this.deps;
     const child = db
@@ -171,7 +192,7 @@ export class VoiceSessionController {
     const activeWhispers = getActiveWhispersForCharacter(db, child.id, character.id);
     const canRenderCanvas = this.capabilities.has('svg_canvas');
 
-    const systemPrompt = buildCompanionSystemPrompt({
+    const promptContext: Omit<BuildPromptInput, 'bedtimeWrapup' | 'dailyLimitWrapup'> = {
       ageGroup: child.ageGroup as '7yo' | '2yo',
       characterName: character.name,
       lore,
@@ -183,6 +204,10 @@ export class VoiceSessionController {
       todayStatus: relation.todayStatus,
       activeWhispers,
       enableCanvasTool: canRenderCanvas,
+    };
+
+    const systemPrompt = buildCompanionSystemPrompt({
+      ...promptContext,
       bedtimeWrapup: guard.bedtimeActive,
       dailyLimitWrapup: guard.dailyLimitReached,
     });
@@ -291,6 +316,11 @@ export class VoiceSessionController {
       lastActivityMs: Date.now(),
       singleSessionReminderMin: child.singleSessionReminderMin,
       remindedSingleSession: false,
+      promptContext,
+      bedtimePromptApplied: guard.bedtimeActive,
+      dailyLimitPromptApplied: guard.dailyLimitReached,
+      wrapupTurnsUsed: 0,
+      locked: false,
       agent,
       voiceRuntime,
       ttsAbortController: null,
@@ -318,20 +348,44 @@ export class VoiceSessionController {
       sessionId,
       hasMet: relation.hasMet,
       expression: guard.bedtimeActive ? 'sleepy' : 'happy',
-      greeting,
+      greeting: options?.silent ? undefined : greeting,
       bedtimeActive: guard.bedtimeActive,
       dailyLimitReached: guard.dailyLimitReached,
       remainingSeconds: guard.remainingSeconds,
+      locked: false,
       voiceMode: voiceRuntime.tts.mode === 'volcengine' ? 'volcengine' : 'browser_fallback',
     });
+
+    if (options?.silent && this.pendingAudioChunks.length > 0 && this.active && !this.active.ended) {
+      const queued = this.pendingAudioChunks.splice(0);
+      for (const chunk of queued) {
+        this.pushPcmToAsr(this.active, chunk);
+      }
+    }
   }
 
-  handleAudioChunk(base64Data: string): void {
-    if (!this.active || this.active.ended) return;
-    const sess = this.active;
-    const pcmBuf = Buffer.from(base64Data, 'base64');
-    if (pcmBuf.length === 0) return;
+  private async ensureActiveSession(): Promise<boolean> {
+    if (this.active && !this.active.ended) return true;
+    if (!this.lastSessionTarget) return false;
+    if (!this.autoResumePromise) {
+      const target = this.lastSessionTarget;
+      this.autoResumePromise = this.startSession(target.childId, target.characterId, {
+        silent: true,
+      })
+        .then(() => Boolean(this.active && !this.active.ended))
+        .catch((err) => {
+          this.deps.logger.warn({ err }, 'Failed to auto-resume idle session');
+          return false;
+        })
+        .finally(() => {
+          this.autoResumePromise = null;
+        });
+    }
+    return this.autoResumePromise;
+  }
 
+  private pushPcmToAsr(sess: ActiveSessionState, pcmBuf: Buffer): void {
+    if (sess.locked || sess.ended) return;
     if (!sess.asrStream) {
       let openedStream: ASRStreamSession | null = null;
       openedStream = sess.voiceRuntime.asr.openStream({
@@ -348,8 +402,25 @@ export class VoiceSessionController {
     sess.asrStream.pushPcm16(pcmBuf);
   }
 
+  handleAudioChunk(base64Data: string): void {
+    const pcmBuf = Buffer.from(base64Data, 'base64');
+    if (pcmBuf.length === 0) return;
+
+    if (!this.active || this.active.ended) {
+      if (!this.lastSessionTarget) return;
+      if (this.pendingAudioChunks.length < MAX_PENDING_AUDIO_CHUNKS) {
+        this.pendingAudioChunks.push(pcmBuf);
+      }
+      void this.ensureActiveSession();
+      return;
+    }
+
+    this.pushPcmToAsr(this.active, pcmBuf);
+  }
+
   async handleAudioCommit(fallbackText?: string): Promise<void> {
-    if (!this.active || this.active.ended) return;
+    const ready = await this.ensureActiveSession();
+    if (!ready || !this.active || this.active.ended) return;
     const sess = this.active;
     const asrCommitStart = Date.now();
     const stream = sess.asrStream;
@@ -375,7 +446,8 @@ export class VoiceSessionController {
   }
 
   async handleTextInput(text: string): Promise<void> {
-    if (!this.active || this.active.ended) {
+    const ready = await this.ensureActiveSession();
+    if (!ready || !this.active || this.active.ended) {
       this.deps.sendEvent({
         type: 'error',
         code: 'NO_ACTIVE_SESSION',
@@ -404,7 +476,8 @@ export class VoiceSessionController {
   }
 
   async handleRequestDraw(explicitTopic?: string): Promise<void> {
-    if (!this.active || this.active.ended) return;
+    const ready = await this.ensureActiveSession();
+    if (!ready || !this.active || this.active.ended || this.active.locked) return;
     const topic = explicitTopic?.trim() || this.active.lastUserUtterance || '刚才聊到的有趣科学知识';
     const contextSummary = this.active.lastAssistantReply
       ? `结合刚才聊到的内容：${this.active.lastAssistantReply.slice(0, 140)}`
@@ -536,7 +609,11 @@ export class VoiceSessionController {
       });
   }
 
-  async finalize(): Promise<void> {
+  async finalize(reason: 'idle' | 'explicit' = 'explicit'): Promise<void> {
+    if (reason === 'explicit') {
+      this.lastSessionTarget = null;
+      this.pendingAudioChunks = [];
+    }
     if (!this.active || this.active.ended) return;
     const sess = this.active;
     sess.ended = true;
@@ -574,9 +651,9 @@ export class VoiceSessionController {
   private resetIdleTimer(sess: ActiveSessionState): void {
     if (sess.idleTimer) clearTimeout(sess.idleTimer);
     sess.lastActivityMs = Date.now();
-    // Auto-archive session after 2 minutes of inactivity
+    // Auto-archive session after 2 minutes of inactivity (preserving target for seamless auto-resume)
     sess.idleTimer = setTimeout(() => {
-      void this.finalize();
+      void this.finalize('idle');
     }, 120_000);
   }
 
@@ -635,6 +712,73 @@ export class VoiceSessionController {
       sess.agent.abort();
     }
 
+    // Re-check guardrails with live session elapsed seconds included
+    const liveElapsedSec = Math.max(0, Math.floor((Date.now() - sess.startedAtMs) / 1000));
+    const guard = getGuardrailStatus(db, sess.childId, new Date(), liveElapsedSec);
+    const elapsedMin = liveElapsedSec / 60;
+
+    if (!guard.bedtimeActive && !guard.dailyLimitReached) {
+      // Parent may have granted a temporary extension — clear lock & restore normal prompt
+      if (
+        sess.locked ||
+        sess.wrapupTurnsUsed > 0 ||
+        sess.bedtimePromptApplied ||
+        sess.dailyLimitPromptApplied
+      ) {
+        sess.locked = false;
+        sess.wrapupTurnsUsed = 0;
+        sess.bedtimePromptApplied = false;
+        sess.dailyLimitPromptApplied = false;
+        sess.agent.updateSystemPrompt(
+          buildCompanionSystemPrompt({
+            ...sess.promptContext,
+            bedtimeWrapup: false,
+            dailyLimitWrapup: false,
+          }),
+        );
+      }
+    } else {
+      // Enforce hard lock after MAX_WRAPUP_TURNS gentle goodbye turns
+      if (sess.locked || sess.wrapupTurnsUsed >= MAX_WRAPUP_TURNS) {
+        sess.locked = true;
+        sendEvent({
+          type: 'guardrail.notice',
+          kind: guard.bedtimeActive ? 'bedtime_locked' : 'daily_limit_locked',
+          message: guard.bedtimeActive
+            ? '伙伴已经进入夜间休眠啦，请爸爸妈妈输入 PIN 码临时续时，或者明天再聊哦！'
+            : '今天的护眼时长已经用完啦，请爸爸妈妈输入 PIN 码临时续时，或者明天再继续哦！',
+        });
+        sendEvent({ type: 'assistant.expression', expression: 'sleepy' });
+        sendEvent({ type: 'assistant.state', state: 'idle' });
+        emitDebugEvent({
+          type: 'turn.end',
+          traceId: turnTraceId,
+          aborted: true,
+          cleanOutputText: '',
+          detectedExpression: 'sleepy',
+          endedAt: Date.now(),
+        });
+        return;
+      }
+
+      // Dynamically switch LLM system prompt if bedtime/limit crossed mid-session
+      if (
+        guard.bedtimeActive !== sess.bedtimePromptApplied ||
+        guard.dailyLimitReached !== sess.dailyLimitPromptApplied
+      ) {
+        sess.bedtimePromptApplied = guard.bedtimeActive;
+        sess.dailyLimitPromptApplied = guard.dailyLimitReached;
+        sess.agent.updateSystemPrompt(
+          buildCompanionSystemPrompt({
+            ...sess.promptContext,
+            bedtimeWrapup: guard.bedtimeActive,
+            dailyLimitWrapup: guard.dailyLimitReached,
+          }),
+        );
+      }
+      sess.wrapupTurnsUsed += 1;
+    }
+
     db.insert(messagesTable)
       .values({
         id: `msg_${crypto.randomUUID()}`,
@@ -646,9 +790,6 @@ export class VoiceSessionController {
       })
       .run();
 
-    // Re-check guardrails before replying
-    const guard = getGuardrailStatus(db, sess.childId);
-    const elapsedMin = (Date.now() - sess.startedAtMs) / 60_000;
     if (!sess.remindedSingleSession && elapsedMin >= sess.singleSessionReminderMin) {
       sess.remindedSingleSession = true;
       sendEvent({
@@ -811,5 +952,16 @@ export class VoiceSessionController {
       expression: result.expression,
     });
     sendEvent({ type: 'assistant.state', state: 'idle' });
+
+    if ((guard.bedtimeActive || guard.dailyLimitReached) && sess.wrapupTurnsUsed >= MAX_WRAPUP_TURNS) {
+      sess.locked = true;
+      sendEvent({
+        type: 'guardrail.notice',
+        kind: guard.bedtimeActive ? 'bedtime_locked' : 'daily_limit_locked',
+        message: guard.bedtimeActive
+          ? '伙伴已经进入夜间休眠啦，请爸爸妈妈输入 PIN 码临时续时，或者明天再聊哦！'
+          : '今天的护眼时长已经用完啦，请爸爸妈妈输入 PIN 码临时续时，或者明天再继续哦！',
+      });
+    }
   }
 }
