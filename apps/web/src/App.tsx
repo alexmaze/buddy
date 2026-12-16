@@ -1,10 +1,63 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
+import { ChildRosterProvider } from '@/contexts/ChildRosterContext';
 import { api } from '@/lib/api';
-import { ChildHomePage } from '@/pages/ChildHomePage';
+import { BuddyHubPage } from '@/pages/BuddyHubPage';
+import { ChildChatPage } from '@/pages/ChildChatPage';
+import { ExplorationArchivePage } from '@/pages/ExplorationArchivePage';
 import { LoginPage } from '@/pages/LoginPage';
 import { ParentConsolePage } from '@/pages/ParentConsolePage';
+import { ParentPinGatePage } from '@/pages/ParentPinGatePage';
 
 const DebugPanelRoot = lazy(() => import('@/debug/DebugPanelRoot'));
+
+const PARENT_PIN_STORAGE_KEY = 'buddy_parent_pin_token';
+
+function readStoredPinToken(): string | null {
+  try {
+    return sessionStorage.getItem(PARENT_PIN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function ChildShellLayout() {
+  return (
+    <ChildRosterProvider>
+      <Outlet />
+    </ChildRosterProvider>
+  );
+}
+
+function ParentRouteView({
+  pinToken,
+  onVerified,
+  onClearPin,
+  debugPanelEnabled,
+  onDebugPanelEnabledChange,
+}: {
+  pinToken: string | null;
+  onVerified: (token: string) => void;
+  onClearPin: () => void;
+  debugPanelEnabled: boolean;
+  onDebugPanelEnabledChange: (enabled: boolean) => void;
+}) {
+  const navigate = useNavigate();
+
+  if (!pinToken) {
+    return <ParentPinGatePage onVerified={onVerified} />;
+  }
+
+  return (
+    <ParentConsolePage
+      pinToken={pinToken}
+      onExit={() => navigate('/')}
+      onPinExpired={onClearPin}
+      debugPanelEnabled={debugPanelEnabled}
+      onDebugPanelEnabledChange={onDebugPanelEnabledChange}
+    />
+  );
+}
 
 export function App() {
   const [authChecked, setAuthChecked] = useState(false);
@@ -14,7 +67,32 @@ export function App() {
     open: false,
     dock: 'right',
   });
-  const [parentPinToken, setParentPinToken] = useState<string | null>(null);
+  const [parentPinToken, setParentPinToken] = useState<string | null>(readStoredPinToken);
+
+  const handleSetPinToken = useCallback((token: string) => {
+    setParentPinToken(token);
+    try {
+      sessionStorage.setItem(PARENT_PIN_STORAGE_KEY, token);
+    } catch {
+      // Ignore storage quota / privacy mode errors
+    }
+  }, []);
+
+  const handleClearPinToken = useCallback(() => {
+    setParentPinToken(null);
+    try {
+      sessionStorage.removeItem(PARENT_PIN_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleDebugPanelEnabledChange = useCallback((enabled: boolean) => {
+    setDebugPanelEnabled(enabled);
+    if (!enabled) {
+      setDebugDock({ open: false, dock: 'right' });
+    }
+  }, []);
 
   const handleDebugDockChange = useCallback(
     (next: { open: boolean; dock: 'right' | 'bottom' }) => {
@@ -38,7 +116,7 @@ export function App() {
 
   if (!authChecked) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#FFFDF7] text-slate-500">
+      <div className="flex min-h-dvh items-center justify-center bg-[#FFFDF7] text-slate-500">
         正在唤醒伙伴们...
       </div>
     );
@@ -48,23 +126,41 @@ export function App() {
     return <LoginPage onSuccess={() => setAuthenticated(true)} />;
   }
 
-  const pageContent = parentPinToken ? (
-    <ParentConsolePage
-      pinToken={parentPinToken}
-      onExit={() => setParentPinToken(null)}
-    />
-  ) : (
-    <ChildHomePage onOpenParentConsole={(token) => setParentPinToken(token)} />
+  const pageContent = (
+    <Routes>
+      <Route element={<ChildShellLayout />}>
+        <Route path="/" element={<BuddyHubPage />} />
+        <Route path="/chat/:slug" element={<ChildChatPage />} />
+        <Route path="/chat/:slug/archive" element={<ExplorationArchivePage />} />
+        <Route path="/chat/:slug/archive/:cardId" element={<ExplorationArchivePage />} />
+      </Route>
+
+      <Route path="/parent" element={<Navigate to="/parent/overview" replace />} />
+      <Route
+        path="/parent/:tab"
+        element={
+          <ParentRouteView
+            pinToken={parentPinToken}
+            onVerified={handleSetPinToken}
+            onClearPin={handleClearPinToken}
+            debugPanelEnabled={debugPanelEnabled}
+            onDebugPanelEnabledChange={handleDebugPanelEnabledChange}
+          />
+        }
+      />
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 
   return (
     <div
       className={
         debugDock.open
-          ? `flex h-screen w-screen overflow-hidden ${
+          ? `flex h-dvh w-screen overflow-hidden ${
               debugDock.dock === 'right' ? 'flex-row' : 'flex-col'
             }`
-          : undefined
+          : 'min-h-dvh w-full max-w-full overflow-x-hidden'
       }
     >
       <div
@@ -73,7 +169,7 @@ export function App() {
             ? `min-h-0 min-w-0 flex-1 overflow-y-auto ${
                 debugDock.dock === 'bottom' ? '[&>*]:!min-h-full' : ''
               }`
-            : undefined
+            : 'min-w-0 w-full'
         }
       >
         {pageContent}

@@ -1,12 +1,23 @@
 import type { CanvasStateDTO } from '@buddy/shared';
-import { Bookmark, BookmarkCheck, Loader2, Sparkles, X } from 'lucide-react';
+import {
+  Bookmark,
+  BookmarkCheck,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
 
 interface ScienceCanvasProps {
   canvas: CanvasStateDTO;
   onSaveCard: (diagramId: string) => void;
   onDismiss: () => void;
   onRetryDraw: () => void;
+  fullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 export function ScienceCanvas({
@@ -14,68 +25,100 @@ export function ScienceCanvas({
   onSaveCard,
   onDismiss,
   onRetryDraw,
+  fullscreen = false,
+  onToggleFullscreen,
 }: ScienceCanvasProps) {
   const isSaved = Boolean(canvas.savedCardId);
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden rounded-3xl border-2 border-amber-200/80 bg-white/95 shadow-lg">
+    <div
+      className={cn(
+        'flex h-full min-h-0 w-full flex-col overflow-hidden bg-white/95',
+        fullscreen
+          ? 'fixed inset-0 z-50 rounded-none border-0 shadow-none'
+          : 'rounded-2xl border-2 border-amber-200/80 shadow-md sm:rounded-3xl',
+      )}
+    >
       {/* Canvas Header */}
-      <div className="flex items-center justify-between border-b border-amber-100 bg-amber-50/70 px-5 py-3">
-        <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="h-5 w-5 shrink-0 text-amber-500" />
-          <div className="truncate font-bold text-slate-800">{canvas.title}</div>
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-amber-100 bg-amber-50/80 px-3 py-2 sm:px-5 sm:py-3">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <Sparkles className="h-4 w-4 shrink-0 text-amber-500 sm:h-5 sm:w-5" />
+          <div className="truncate text-sm font-bold text-slate-800 sm:text-base">
+            {canvas.title}
+          </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           {canvas.status === 'ready' && (
             <Button
               size="sm"
               variant={isSaved ? 'secondary' : 'default'}
               disabled={isSaved}
               onClick={() => onSaveCard(canvas.diagramId)}
-              className="rounded-full"
+              className="h-8 rounded-full px-2.5 text-xs sm:h-9 sm:px-3"
             >
               {isSaved ? (
                 <>
-                  <BookmarkCheck className="h-4 w-4 text-emerald-600" />
-                  已收藏卡片
+                  <BookmarkCheck className="h-3.5 w-3.5 text-emerald-600 sm:h-4 sm:w-4" />
+                  <span className="hidden xs:inline sm:inline">已收藏</span>
                 </>
               ) : (
                 <>
-                  <Bookmark className="h-4 w-4" />
-                  收藏卡片
+                  <Bookmark className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                  <span>收藏</span>
                 </>
               )}
+            </Button>
+          )}
+          {onToggleFullscreen && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={onToggleFullscreen}
+              className="h-8 rounded-full px-2 text-slate-600 sm:h-9 sm:px-2.5"
+              title={fullscreen ? '退出全屏' : '全屏查看'}
+              aria-label={fullscreen ? '退出全屏' : '全屏查看'}
+            >
+              {fullscreen ? (
+                <Minimize2 className="h-4 w-4" />
+              ) : (
+                <Maximize2 className="h-4 w-4" />
+              )}
+              <span className="hidden sm:inline">{fullscreen ? '退出全屏' : '全屏'}</span>
             </Button>
           )}
           <Button
             size="sm"
             variant="ghost"
             onClick={onDismiss}
-            className="rounded-full text-slate-500"
+            className="h-8 rounded-full px-2 text-slate-500 sm:h-9 sm:px-2.5"
+            title="收起画布"
+            aria-label="收起画布"
           >
             <X className="h-4 w-4" />
-            收起
+            <span className="hidden sm:inline">收起</span>
           </Button>
         </div>
       </div>
 
       {/* Canvas Body */}
-      <div className="relative flex-1 min-h-[320px] bg-[#FFFDF7]">
+      <div className="relative min-h-0 flex-1 bg-[#FFFDF7]">
         {canvas.status === 'generating' && (
-          <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-4 p-8 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-amber-600 animate-pulse">
-              <Loader2 className="h-8 w-8 animate-spin" />
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-600 animate-pulse">
+              <Loader2 className="h-7 w-7 animate-spin" />
             </div>
-            <div>
-              <p className="text-lg font-bold text-slate-800">正在为你画「{canvas.title}」...</p>
-              <p className="mt-1 text-sm text-slate-500">{canvas.summary}</p>
+            <div className="max-w-sm">
+              <p className="text-base font-bold text-slate-800 sm:text-lg">
+                正在为你画「{canvas.title}」...
+              </p>
+              <p className="mt-1 text-xs text-slate-500 sm:text-sm">{canvas.summary}</p>
             </div>
           </div>
         )}
 
         {canvas.status === 'failed' && (
-          <div className="flex h-full min-h-[320px] flex-col items-center justify-center gap-3 p-8 text-center">
-            <p className="text-base font-semibold text-slate-700">
+          <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+            <p className="text-sm font-semibold text-slate-700 sm:text-base">
               {canvas.errorMessage || '画笔刚刚卡了一下哦'}
             </p>
             <Button variant="outline" size="sm" onClick={onRetryDraw}>
@@ -89,7 +132,7 @@ export function ScienceCanvas({
             title={canvas.title}
             sandbox="allow-scripts"
             srcDoc={canvas.htmlContent}
-            className="h-full min-h-[360px] w-full border-0 bg-transparent"
+            className="h-full w-full border-0 bg-transparent"
           />
         )}
       </div>

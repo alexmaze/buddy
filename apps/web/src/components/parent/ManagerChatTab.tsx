@@ -1,11 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { StickToBottom, useStickToBottomContext } from 'use-stick-to-bottom';
 import type { ManagerMessageDTO } from '@buddy/shared';
-import { Bot, Loader2, Send, Sparkles, Trash2, Wrench } from 'lucide-react';
+import {
+  ArrowDown,
+  Bot,
+  Check,
+  Copy,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Send,
+  Sparkles,
+  Trash2,
+  User,
+  Wrench,
+} from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
 
 interface ManagerChatTabProps {
   pinToken: string;
@@ -16,10 +32,134 @@ interface ManagerChatTabProps {
 
 const QUICK_PROMPTS = [
   '大宝这周情绪和聊天近况怎么样？',
-  '最近对什么科普话题最感兴趣？',
+  '目前有哪些伙伴？分别是什么人设？',
   '安排奥特曼这周多鼓励他克服怕黑',
   '查看目前有哪些进行中的悄悄话',
 ];
+
+function ManagerMarkdown({ content }: { content: string }) {
+  return (
+    <div className="min-w-0 space-y-2 break-words text-sm leading-relaxed text-slate-800">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          h1: ({ children }) => (
+            <h1 className="mt-2 text-base font-bold text-slate-900 first:mt-0">{children}</h1>
+          ),
+          h2: ({ children }) => (
+            <h2 className="mt-2 text-[15px] font-bold text-slate-900 first:mt-0">{children}</h2>
+          ),
+          h3: ({ children }) => (
+            <h3 className="mt-1.5 text-sm font-bold text-slate-900 first:mt-0">{children}</h3>
+          ),
+          p: ({ children }) => <p className="leading-relaxed">{children}</p>,
+          ul: ({ children }) => <ul className="list-disc space-y-1 pl-5">{children}</ul>,
+          ol: ({ children }) => <ol className="list-decimal space-y-1 pl-5">{children}</ol>,
+          li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+          blockquote: ({ children }) => (
+            <blockquote className="rounded-r-lg border-l-2 border-sky-300 bg-sky-50/60 px-3 py-1.5 text-slate-600">
+              {children}
+            </blockquote>
+          ),
+          code: ({ className, children }) => {
+            const isBlock = Boolean(className);
+            if (isBlock) {
+              return (
+                <code className="block overflow-x-auto rounded-xl bg-slate-900 p-3 font-mono text-xs text-slate-100">
+                  {children}
+                </code>
+              );
+            }
+            return (
+              <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-800">
+                {children}
+              </code>
+            );
+          },
+          pre: ({ children }) => <pre className="my-1.5 overflow-x-auto">{children}</pre>,
+          table: ({ children }) => (
+            <div className="my-2 w-full overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full border-collapse text-left text-xs">{children}</table>
+            </div>
+          ),
+          thead: ({ children }) => <thead className="bg-slate-100/80 text-slate-700">{children}</thead>,
+          th: ({ children }) => (
+            <th className="border-b border-slate-200 px-2.5 py-1.5 font-semibold">{children}</th>
+          ),
+          td: ({ children }) => (
+            <td className="border-b border-slate-100 px-2.5 py-1.5 align-top">{children}</td>
+          ),
+          hr: () => <hr className="my-2 border-slate-200" />,
+          a: ({ href, children }) => (
+            <a
+              href={href}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-sky-600 underline underline-offset-2 hover:text-sky-700"
+            >
+              {children}
+            </a>
+          ),
+          strong: ({ children }) => <strong className="font-bold text-slate-900">{children}</strong>,
+        }}
+      >
+        {content}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
+function ScrollToBottomButton() {
+  const { isAtBottom, scrollToBottom } = useStickToBottomContext();
+  if (isAtBottom) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={() => void scrollToBottom()}
+      aria-label="滚动到底部"
+      className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-slate-200 bg-white/95 px-3 py-1.5 text-xs font-medium text-slate-600 shadow-md transition hover:bg-slate-50 cursor-pointer"
+    >
+      <ArrowDown className="h-3.5 w-3.5" />
+      回到底部
+    </button>
+  );
+}
+
+function CopyReplyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Ignore clipboard failures in insecure contexts
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={() => void handleCopy()}
+      className="inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] text-slate-400 transition hover:bg-slate-100 hover:text-slate-600 cursor-pointer"
+      title="复制回复"
+    >
+      {copied ? (
+        <>
+          <Check className="h-3 w-3 text-emerald-500" />
+          已复制
+        </>
+      ) : (
+        <>
+          <Copy className="h-3 w-3" />
+          复制
+        </>
+      )}
+    </button>
+  );
+}
 
 export function ManagerChatTab({
   pinToken,
@@ -27,10 +167,33 @@ export function ManagerChatTab({
   childName,
   onWhispersChanged,
 }: ManagerChatTabProps) {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [messages, setMessages] = useState<ManagerMessageDTO[]>([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const isFullscreen = location.hash === '#manager-full';
+
+  const handleToggleFullscreen = () => {
+    if (isFullscreen) {
+      navigate(-1);
+    } else {
+      navigate(`${location.pathname}#manager-full`);
+    }
+  };
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        navigate(-1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFullscreen, navigate]);
 
   const loadMessages = async () => {
     const res = await api.getManagerMessages(pinToken, childId);
@@ -41,9 +204,13 @@ export function ManagerChatTab({
     void loadMessages();
   }, [pinToken, childId]);
 
+  // Auto-resize composer textarea up to 140px
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length]);
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+  }, [draft]);
 
   const handleSend = async (text?: string) => {
     const content = (text ?? draft).trim();
@@ -55,7 +222,10 @@ export function ManagerChatTab({
       setMessages((prev) => [...prev, res.userMessage, res.replyMessage]);
       if (
         res.replyMessage.toolActions.some(
-          (a) => a.tool === 'create_whisper' || a.tool === 'archive_whisper',
+          (a) =>
+            a.tool === 'create_whisper' ||
+            a.tool === 'update_whisper' ||
+            a.tool === 'archive_whisper',
         )
       ) {
         onWhispersChanged?.();
@@ -70,109 +240,221 @@ export function ManagerChatTab({
     setMessages([]);
   };
 
+  const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      void handleSend();
+    }
+  };
+
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <div>
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <Bot className="h-5 w-5 text-sky-500" />
-            角色管理者 AI（幕后管家）
-          </CardTitle>
-          <CardDescription>
-            了解 {childName} 的成长近况，或一句话直接安排/归档悄悄话。此对话完全独立存储，绝不进入任何角色记忆。
-          </CardDescription>
-        </div>
-        {messages.length > 0 && (
-          <Button variant="ghost" size="sm" onClick={() => void handleClear()} className="text-slate-400">
-            <Trash2 className="h-4 w-4" />
-            清空记录
-          </Button>
-        )}
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {/* Quick Prompt Chips */}
-        <div className="flex flex-wrap gap-2">
-          {QUICK_PROMPTS.map((q) => (
-            <button
-              key={q}
-              type="button"
-              disabled={sending}
-              onClick={() => void handleSend(q)}
-              className="rounded-full border border-sky-200 bg-sky-50/60 px-3 py-1.5 text-xs font-medium text-sky-800 transition hover:bg-sky-100 cursor-pointer disabled:opacity-50"
-            >
-              <Sparkles className="mr-1 inline h-3 w-3 text-sky-500" />
-              {q}
-            </button>
-          ))}
+    <div
+      className={cn(
+        'flex min-h-0 flex-1 flex-col overflow-hidden bg-white',
+        isFullscreen
+          ? 'fixed inset-0 z-50 rounded-none border-0 shadow-none'
+          : 'rounded-3xl border border-slate-200/90 shadow-xs',
+      )}
+    >
+      {/* Agent Chat Header */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 bg-white px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-sky-100 text-sky-600">
+            <Bot className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">
+              角色管理者 AI（幕后管家）
+            </h2>
+            <p className="truncate text-xs text-slate-500">
+              查询 {childName} 近况、伙伴人设与防沉迷状态，或安排悄悄话 · 独立存储不入角色记忆
+            </p>
+          </div>
         </div>
 
-        {/* Message List */}
-        <div className="h-[380px] space-y-3 overflow-y-auto rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
+        <div className="flex shrink-0 items-center gap-1">
+          {messages.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void handleClear()}
+              className="h-8 px-2 text-xs text-slate-400 hover:text-rose-500 sm:px-2.5"
+              title="清空对话记录"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span className="hidden sm:inline">清空</span>
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleToggleFullscreen}
+            className="h-8 px-2 text-xs text-slate-600 sm:px-2.5"
+            title={isFullscreen ? '退出全屏' : '全屏放大'}
+            aria-label={isFullscreen ? '退出全屏' : '全屏放大'}
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="h-4 w-4" />
+                <span className="hidden sm:inline">退出全屏</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-4 w-4" />
+                <span className="hidden sm:inline">全屏</span>
+              </>
+            )}
+          </Button>
+        </div>
+      </div>
+
+      {/* Scrollable Message Viewport powered by use-stick-to-bottom */}
+      <StickToBottom
+        className="relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-slate-50/70"
+        resize="smooth"
+        initial="instant"
+      >
+        <StickToBottom.Content
+          className={cn(
+            'mx-auto flex w-full flex-col gap-4 px-3 py-4 sm:px-5 sm:py-5',
+            isFullscreen ? 'max-w-4xl' : 'max-w-full',
+          )}
+        >
           {messages.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center text-center text-sm text-slate-400">
-              <Bot className="mb-2 h-10 w-10 text-slate-300" />
-              <p>你好！我是所有伙伴的幕后管家。</p>
-              <p className="mt-1 text-xs">
-                你可以直接问我“最近情绪怎么样”，或说“让奥特曼这周多鼓励他克服怕黑”。
-              </p>
+            <div className="flex flex-col items-center justify-center gap-5 py-10 text-center sm:py-16">
+              <div className="flex h-14 w-14 items-center justify-center rounded-3xl bg-sky-100/80 text-sky-600">
+                <Bot className="h-8 w-8" />
+              </div>
+              <div className="max-w-md space-y-1">
+                <p className="text-base font-bold text-slate-800">你好！我是所有伙伴的幕后管家</p>
+                <p className="text-xs leading-relaxed text-slate-500 sm:text-sm">
+                  我可以帮你查询 {childName} 的情绪摘要、各伙伴人设详情、安全告警与防沉迷时长，也可以一句话创建或修改悄悄话。
+                </p>
+              </div>
+              <div className="grid w-full max-w-xl grid-cols-1 gap-2 sm:grid-cols-2">
+                {QUICK_PROMPTS.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    disabled={sending}
+                    onClick={() => void handleSend(q)}
+                    className="flex items-start gap-2 rounded-2xl border border-sky-200/80 bg-white px-3.5 py-2.5 text-left text-xs font-medium text-slate-700 shadow-2xs transition hover:border-sky-300 hover:bg-sky-50/60 cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-500" />
+                    <span>{q}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
-            messages.map((m) => (
-              <div
-                key={m.id}
-                className={`flex flex-col ${m.role === 'parent' ? 'items-end' : 'items-start'}`}
-              >
+            messages.map((m) => {
+              const isParent = m.role === 'parent';
+              return (
                 <div
-                  className={`max-w-[82%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
-                    m.role === 'parent'
-                      ? 'bg-slate-900 text-white'
-                      : 'border border-slate-200 bg-white text-slate-800 shadow-2xs'
-                  }`}
+                  key={m.id}
+                  className={cn('flex items-start gap-2.5', isParent ? 'flex-row-reverse' : 'flex-row')}
                 >
-                  {m.content}
-                </div>
-                {m.toolActions.length > 0 && (
-                  <div className="mt-1.5 flex flex-wrap gap-1.5">
-                    {m.toolActions.map((act, i) => (
-                      <Badge key={i} variant="secondary" className="text-[11px] font-medium">
-                        <Wrench className="mr-1 h-3 w-3 text-emerald-600" />
-                        {act.summary}
-                      </Badge>
-                    ))}
+                  <div
+                    className={cn(
+                      'mt-0.5 hidden h-7 w-7 shrink-0 items-center justify-center rounded-full sm:flex',
+                      isParent ? 'bg-slate-900 text-white' : 'bg-sky-100 text-sky-600',
+                    )}
+                  >
+                    {isParent ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
                   </div>
-                )}
-              </div>
-            ))
+
+                  <div
+                    className={cn(
+                      'flex min-w-0 max-w-[92%] flex-col sm:max-w-[82%]',
+                      isParent ? 'items-end' : 'items-start',
+                    )}
+                  >
+                    {m.toolActions.length > 0 && (
+                      <div className="mb-1.5 flex flex-wrap gap-1.5">
+                        {m.toolActions.map((act, i) => (
+                          <Badge
+                            key={i}
+                            variant="secondary"
+                            className="border border-emerald-200/70 bg-emerald-50/70 text-[11px] font-medium text-emerald-800"
+                          >
+                            <Wrench className="mr-1 h-3 w-3 shrink-0 text-emerald-600" />
+                            {act.summary}
+                          </Badge>
+                        ))}
+                      </div>
+                    )}
+
+                    <div
+                      className={cn(
+                        'w-full rounded-2xl px-3.5 py-2.5 sm:px-4',
+                        isParent
+                          ? 'bg-slate-900 text-sm leading-relaxed whitespace-pre-wrap break-words text-white'
+                          : 'border border-slate-200/90 bg-white shadow-2xs',
+                      )}
+                    >
+                      {isParent ? m.content : <ManagerMarkdown content={m.content} />}
+                    </div>
+
+                    {!isParent && (
+                      <div className="mt-1 flex items-center gap-2 pl-1">
+                        <CopyReplyButton text={m.content} />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })
           )}
+
           {sending && (
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              管理者 AI 正在查阅档案并处理...
+            <div className="flex items-center gap-2.5">
+              <div className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-600 sm:flex">
+                <Bot className="h-4 w-4" />
+              </div>
+              <div className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-500 shadow-2xs">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" />
+                管理者 AI 正在查阅档案并处理...
+              </div>
             </div>
           )}
-          <div ref={bottomRef} />
-        </div>
+        </StickToBottom.Content>
 
-        {/* Input Form */}
+        <ScrollToBottomButton />
+      </StickToBottom>
+
+      {/* Multiline Composer Footer */}
+      <div className="shrink-0 border-t border-slate-100 bg-white px-3 py-2.5 sm:px-5 sm:py-3">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void handleSend();
           }}
-          className="flex gap-2"
+          className={cn(
+            'mx-auto flex items-end gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-1.5 focus-within:border-sky-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-sky-100 transition',
+            isFullscreen ? 'max-w-4xl' : 'max-w-full',
+          )}
         >
-          <Input
-            placeholder="输入想了解的情况，或直接吩咐安排悄悄话..."
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            placeholder="输入想了解的情况，或直接吩咐安排悄悄话...（Enter 发送，Shift+Enter 换行）"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={handleComposerKeyDown}
             disabled={sending}
+            className="max-h-[140px] min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none disabled:opacity-50"
           />
-          <Button type="submit" disabled={sending || !draft.trim()}>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={sending || !draft.trim()}
+            className="h-9 shrink-0 rounded-xl px-3.5"
+          >
             <Send className="h-4 w-4" />
-            发送
+            <span className="hidden sm:inline">发送</span>
           </Button>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

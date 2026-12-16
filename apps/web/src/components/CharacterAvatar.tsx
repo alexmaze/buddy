@@ -9,7 +9,7 @@ interface CharacterAvatarProps {
   phase: AssistantPhase;
   themeColor: string;
   imageUrl?: string;
-  size?: 'sm' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   onTap?: () => void;
 }
 
@@ -94,8 +94,18 @@ export function CharacterAvatar({
   onTap,
 }: CharacterAvatarProps) {
   const isLg = size === 'lg';
+  const isAnimated = size === 'lg' || size === 'md';
   const isSpeaking = phase === 'speaking';
   const isListening = phase === 'listening';
+
+  const sizeClass =
+    size === 'xs'
+      ? 'h-11 w-11 shrink-0'
+      : size === 'sm'
+        ? 'h-14 w-14 shrink-0'
+        : size === 'md'
+          ? 'h-24 w-24 sm:h-28 sm:w-28 shrink-0'
+          : 'h-32 w-32 sm:h-44 sm:w-44 md:h-52 md:w-52 shrink-0';
 
   return (
     <div
@@ -108,14 +118,14 @@ export function CharacterAvatar({
       aria-label={name}
       className={cn(
         'relative flex items-center justify-center select-none',
-        isLg ? 'h-56 w-56 sm:h-64 sm:w-64' : 'h-14 w-14',
+        sizeClass,
         onTap && 'cursor-pointer',
       )}
     >
       {/* Listening / speaking ambient pulse ring */}
       {isLg && (isListening || isSpeaking) && (
         <span
-          className="animate-buddy-ring absolute inset-2 rounded-full"
+          className="animate-buddy-ring absolute inset-1.5 rounded-full"
           style={{
             backgroundColor: isListening ? '#34D39944' : `${themeColor}33`,
           }}
@@ -125,11 +135,11 @@ export function CharacterAvatar({
       <div
         className={cn(
           'relative flex h-full w-full items-center justify-center rounded-full shadow-lg transition-transform',
-          isLg && (isSpeaking ? 'animate-buddy-speak' : 'animate-buddy-breathe'),
+          isAnimated && (isSpeaking ? 'animate-buddy-speak' : 'animate-buddy-breathe'),
         )}
         style={{
           background: `radial-gradient(circle at 30% 25%, #FFFFFF 0%, ${themeColor}22 100%)`,
-          border: `4px solid ${themeColor}55`,
+          border: `${size === 'xs' ? '2px' : '4px'} solid ${themeColor}55`,
         }}
       >
         {imageUrl && imageUrl.startsWith('/uploads/') ? (

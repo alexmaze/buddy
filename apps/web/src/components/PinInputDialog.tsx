@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Lock } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { PinNumpad } from '@/components/PinNumpad';
 import {
   Dialog,
   DialogContent,
@@ -8,7 +8,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
 
 interface PinInputDialogProps {
@@ -23,27 +22,37 @@ export function PinInputDialog({
   open,
   onOpenChange,
   title = '家长控制台验证',
-  description = '请输入家长 PIN 码以继续。',
+  description = '请使用下方数字键盘输入 4 位家长 PIN 码。',
   onVerified,
 }: PinInputDialogProps) {
-  const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [resetSignal, setResetSignal] = useState(0);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await api.verifyParentPin(pin);
-      setPin('');
-      onVerified(res.pinToken);
-    } catch {
-      setError('PIN 码不正确，请重试');
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (open) {
+      setError(null);
+      setResetSignal((n) => n + 1);
     }
-  };
+  }, [open]);
+
+  const handleComplete = useCallback(
+    async (pin: string) => {
+      setError(null);
+      setLoading(true);
+      try {
+        const res = await api.verifyParentPin(pin);
+        setResetSignal((n) => n + 1);
+        onVerified(res.pinToken);
+      } catch {
+        setError('PIN 码不正确，请重试');
+        setResetSignal((n) => n + 1);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [onVerified],
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -55,22 +64,16 @@ export function PinInputDialog({
           </DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <Input
-            type="password"
-            inputMode="numeric"
-            maxLength={8}
-            placeholder="输入 4~8 位 PIN 码"
-            value={pin}
-            onChange={(e) => setPin(e.target.value)}
-            className="text-center text-xl tracking-[0.4em]"
-            autoFocus
+        <div className="pt-2">
+          <PinNumpad
+            active={open}
+            loading={loading}
+            error={error}
+            resetSignal={resetSignal}
+            onComplete={handleComplete}
+            onClearError={() => setError(null)}
           />
-          {error && <p className="text-center text-sm text-rose-500">{error}</p>}
-          <Button type="submit" variant="warm" className="w-full" disabled={loading || pin.length < 4}>
-            {loading ? '验证中...' : '解锁进入'}
-          </Button>
-        </form>
+        </div>
       </DialogContent>
     </Dialog>
   );

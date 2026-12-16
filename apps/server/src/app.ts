@@ -10,9 +10,8 @@ import {
   type BuddyModelRuntime,
 } from './agent/modelFactory.js';
 import type { AppConfig } from './config.js';
+import { createDebugController } from './debug/debugController.js';
 import { registerDebugRoutes } from './debug/debugRoutes.js';
-import { DebugTraceStore } from './debug/debugStore.js';
-import { setDebugSink } from './debug/telemetryBus.js';
 import { openDatabase, type DatabaseHandle } from './db/client.js';
 import { seedDatabase } from './db/seed.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -39,7 +38,13 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
   const dbHandle = openDatabase(config.databasePath);
   seedDatabase(dbHandle.db, config);
 
-  const modelResolver = new ModelRuntimeResolver(dbHandle.db, config, forceMockAi);
+  const debugController = createDebugController(dbHandle.db, 200);
+  const modelResolver = new ModelRuntimeResolver(
+    dbHandle.db,
+    config,
+    forceMockAi,
+    () => debugController.isEnabled(),
+  );
   const aiRuntime = modelResolver.resolve('companion');
 
   const app = Fastify({
@@ -66,17 +71,11 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
     };
   });
 
-  registerAuthRoutes(app, dbHandle.db, config);
+  registerAuthRoutes(app, dbHandle.db, config, debugController);
   registerChildRoutes(app, dbHandle.db, config);
-  registerParentRoutes(app, dbHandle.db, config, modelResolver, forceMockAi);
+  registerParentRoutes(app, dbHandle.db, config, modelResolver, forceMockAi, debugController);
   registerWsChatRoute(app, dbHandle.db, config, modelResolver);
-
-  let debugStore: DebugTraceStore | null = null;
-  if (config.debugPanelEnabled) {
-    debugStore = new DebugTraceStore(200);
-    setDebugSink(debugStore.handleEvent);
-    registerDebugRoutes(app, config, debugStore);
-  }
+  registerDebugRoutes(app, config, debugController);
 
   // Serve user-uploaded & AI-generated character avatars
   fs.mkdirSync(config.uploadsDir, { recursive: true });
@@ -104,11 +103,7 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
   }
 
   app.addHook('onClose', async () => {
-    if (debugStore) {
-      setDebugSink(null);
-      debugStore.dispose();
-      debugStore = null;
-    }
+    debugController.dispose();
     dbHandle.close();
   });
 

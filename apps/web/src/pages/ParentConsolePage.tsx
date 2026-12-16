@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import * as SwitchPrimitive from '@radix-ui/react-switch';
 import type {
   AuditMessageDTO,
   EmotionLabel,
@@ -13,6 +15,7 @@ import {
   ArrowLeft,
   ArrowUpDown,
   Bot,
+  Bug,
   CheckCircle2,
   Clock,
   Cpu,
@@ -55,6 +58,25 @@ import { api } from '@/lib/api';
 interface ParentConsolePageProps {
   pinToken: string;
   onExit: () => void;
+  onPinExpired?: () => void;
+  debugPanelEnabled?: boolean;
+  onDebugPanelEnabledChange?: (enabled: boolean) => void;
+}
+
+const VALID_PARENT_TABS = [
+  'overview',
+  'manager',
+  'whispers',
+  'workshop',
+  'alerts',
+  'models',
+  'settings',
+] as const;
+
+type ParentTab = (typeof VALID_PARENT_TABS)[number];
+
+function isValidParentTab(value: string | undefined): value is ParentTab {
+  return Boolean(value && (VALID_PARENT_TABS as readonly string[]).includes(value));
 }
 
 const EMOTION_LABELS: Record<EmotionLabel, string> = {
@@ -66,7 +88,22 @@ const EMOTION_LABELS: Record<EmotionLabel, string> = {
   angry: '生气受挫',
 };
 
-export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) {
+export function ParentConsolePage({
+  pinToken,
+  onExit,
+  onPinExpired,
+  debugPanelEnabled: externalDebugEnabled = false,
+  onDebugPanelEnabledChange,
+}: ParentConsolePageProps) {
+  const { tab } = useParams<{ tab?: string }>();
+  const navigate = useNavigate();
+  const activeTab: ParentTab = isValidParentTab(tab) ? tab : 'overview';
+
+  useEffect(() => {
+    if (!isValidParentTab(tab)) {
+      navigate('/parent/overview', { replace: true });
+    }
+  }, [tab, navigate]);
   const [dashboard, setDashboard] = useState<ParentDashboardDTO | null>(null);
   const [alerts, setAlerts] = useState<SafetyAlertDTO[]>([]);
   const [characters, setCharacters] = useState<ParentCharacterDTO[]>([]);
@@ -98,6 +135,12 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
   const [auditConfirmSessionId, setAuditConfirmSessionId] = useState<string | null>(null);
   const [auditMessages, setAuditMessages] = useState<AuditMessageDTO[] | null>(null);
   const [configTransferOpen, setConfigTransferOpen] = useState(false);
+  const [debugEnabled, setDebugEnabled] = useState(externalDebugEnabled);
+  const [savingDebugToggle, setSavingDebugToggle] = useState(false);
+
+  useEffect(() => {
+    setDebugEnabled(externalDebugEnabled);
+  }, [externalDebugEnabled]);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -118,10 +161,17 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
       setSingleReminderMin(dash.child.singleSessionReminderMin);
       setBedtimeStart(dash.child.bedtimeStart);
       setBedtimeEnd(dash.child.bedtimeEnd);
+      setDebugEnabled(Boolean(dash.debugPanelEnabled));
+      onDebugPanelEnabledChange?.(Boolean(dash.debugPanelEnabled));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('401') || msg.includes('403') || msg.includes('PIN') || msg.includes('Unauthorized')) {
+        onPinExpired?.();
+      }
     } finally {
       setLoading(false);
     }
-  }, [pinToken]);
+  }, [pinToken, onPinExpired]);
 
   useEffect(() => {
     void loadAll();
@@ -163,8 +213,8 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
       setCredentialsError('请填写新的家长 PIN 码或新的家庭访问密码');
       return;
     }
-    if (trimmedPin && !/^\d{4,8}$/.test(trimmedPin)) {
-      setCredentialsError('新 PIN 码需为 4~8 位数字');
+    if (trimmedPin && !/^\d{4}$/.test(trimmedPin)) {
+      setCredentialsError('新 PIN 码需为固定 4 位数字');
       return;
     }
     if (trimmedPin && trimmedPin !== confirmNewPin.trim()) {
@@ -215,6 +265,17 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
     await loadAll();
   };
 
+  const handleToggleDebugPanel = async (next: boolean) => {
+    setSavingDebugToggle(true);
+    try {
+      const res = await api.updateDebugPanelEnabled(pinToken, next);
+      setDebugEnabled(res.enabled);
+      onDebugPanelEnabledChange?.(res.enabled);
+    } finally {
+      setSavingDebugToggle(false);
+    }
+  };
+
   const handleConfirmAudit = async () => {
     if (!auditConfirmSessionId) return;
     const { messages } = await api.getAuditSessionMessages(pinToken, auditConfirmSessionId);
@@ -231,20 +292,34 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
   }
 
   const usedMin = Math.round(dashboard.child.todayUsedSeconds / 60);
+  const isFullHeightTab = activeTab === 'manager';
 
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-6 sm:px-8">
-      <div className="mx-auto max-w-5xl space-y-6">
+    <div
+      className={
+        isFullHeightTab
+          ? 'flex h-dvh w-full max-w-full flex-col overflow-hidden bg-slate-50 px-3 py-4 sm:px-8 sm:py-5'
+          : 'min-h-dvh w-full max-w-full overflow-x-hidden bg-slate-50 px-3 py-5 sm:px-8 sm:py-6'
+      }
+    >
+      <div
+        className={
+          isFullHeightTab
+            ? 'mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-3 sm:gap-4'
+            : 'mx-auto max-w-5xl space-y-5 sm:space-y-6'
+        }
+      >
         {/* Header */}
-        <header className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <Button variant="outline" size="sm" onClick={onExit}>
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <Button variant="outline" size="sm" className="shrink-0" onClick={onExit}>
               <ArrowLeft className="h-4 w-4" />
-              返回孩子界面
+              <span className="hidden sm:inline">返回孩子界面</span>
+              <span className="sm:hidden">返回</span>
             </Button>
-            <div>
-              <h1 className="text-xl font-bold text-slate-900">家长控制台</h1>
-              <p className="text-xs text-slate-500">
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-bold text-slate-900 sm:text-xl">家长控制台</h1>
+              <p className="truncate text-xs text-slate-500">
                 当前档案：{dashboard.child.name} · LLM: {dashboard.aiMode.llmMode} / 语音:{' '}
                 {dashboard.aiMode.ttsMode}
               </p>
@@ -273,8 +348,16 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
           </div>
         </header>
 
-        <Tabs defaultValue="overview" className="space-y-4">
-          <TabsList className="flex flex-wrap h-auto gap-1">
+        <Tabs
+          value={activeTab}
+          onValueChange={(next) => {
+            if (isValidParentTab(next) && next !== activeTab) {
+              navigate(`/parent/${next}`);
+            }
+          }}
+          className={isFullHeightTab ? 'flex min-h-0 flex-1 flex-col gap-3' : 'space-y-4'}
+        >
+          <TabsList className="flex h-auto w-full shrink-0 flex-wrap justify-start gap-1">
             <TabsTrigger value="overview">
               <HeartPulse className="mr-1.5 h-4 w-4" />
               概览与情绪
@@ -306,7 +389,7 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
           </TabsList>
 
           {/* Tab: Character Manager AI */}
-          <TabsContent value="manager">
+          <TabsContent value="manager" className="mt-0 flex min-h-0 flex-1 flex-col">
             <ManagerChatTab
               pinToken={pinToken}
               childId={dashboard.child.id}
@@ -588,21 +671,21 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
                       type="password"
                       inputMode="numeric"
                       maxLength={8}
-                      placeholder="输入当前 4~8 位 PIN 码"
+                      placeholder="输入当前 4 位 PIN 码"
                       value={currentPin}
                       onChange={(e) => setCurrentPin(e.target.value)}
                     />
                   </label>
 
                   <label className="space-y-1.5 text-sm font-medium">
-                    <span>新家长 PIN 码（4~8 位数字，可选）</span>
+                    <span>新家长 PIN 码（固定 4 位数字，可选）</span>
                     <Input
                       type="password"
                       inputMode="numeric"
-                      maxLength={8}
+                      maxLength={4}
                       placeholder="留空则不修改"
                       value={newPin}
-                      onChange={(e) => setNewPin(e.target.value)}
+                      onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
                     />
                   </label>
 
@@ -611,10 +694,10 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
                     <Input
                       type="password"
                       inputMode="numeric"
-                      maxLength={8}
-                      placeholder="再次输入新 PIN 码"
+                      maxLength={4}
+                      placeholder="再次输入 4 位新 PIN 码"
                       value={confirmNewPin}
-                      onChange={(e) => setConfirmNewPin(e.target.value)}
+                      onChange={(e) => setConfirmNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
                     />
                   </label>
 
@@ -655,6 +738,37 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
                   </div>
                 </form>
               </CardContent>
+            </Card>
+
+            {/* Developer Debug Panel Toggle */}
+            <Card className="border-slate-200">
+              <CardHeader>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Bug className="h-4 w-4 text-sky-600" />
+                      开发调试面板（Debug 入口）
+                    </CardTitle>
+                    <CardDescription>
+                      开启后将在页面右下角显示 Debug 悬浮入口（支持快捷键 Ctrl/Cmd + Shift + D），实时查看大模型 Prompt、工具调用与语音耗时；日常给孩子使用时建议保持关闭。
+                    </CardDescription>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <span className="text-xs font-semibold text-slate-500">
+                      {debugEnabled ? '已开启' : '已关闭'}
+                    </span>
+                    <SwitchPrimitive.Root
+                      checked={debugEnabled}
+                      disabled={savingDebugToggle}
+                      onCheckedChange={(checked) => void handleToggleDebugPanel(checked)}
+                      aria-label="切换开发调试面板"
+                      className="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent bg-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-sky-500"
+                    >
+                      <SwitchPrimitive.Thumb className="pointer-events-none block h-5 w-5 rounded-full bg-white shadow-sm ring-0 transition-transform data-[state=checked]:translate-x-5 data-[state=unchecked]:translate-x-0" />
+                    </SwitchPrimitive.Root>
+                  </div>
+                </div>
+              </CardHeader>
             </Card>
 
             {/* 2-step confirmed Audit Mode */}

@@ -39,6 +39,7 @@ import {
 import type { ModelRuntimeResolver } from '../agent/modelFactory.js';
 import type { AppConfig } from '../config.js';
 import type { BuddyDB } from '../db/client.js';
+import type { DebugRuntimeController } from '../debug/debugController.js';
 import {
   appConfigTable,
   charactersTable,
@@ -96,6 +97,7 @@ export function registerParentRoutes(
   config: AppConfig,
   modelResolver: ModelRuntimeResolver,
   forceMockAi = false,
+  debugController?: DebugRuntimeController,
 ): void {
   const pinGuard = { preHandler: requireParentPin(config) };
 
@@ -213,6 +215,7 @@ export function registerParentRoutes(
       emotionBarometer: days,
       recentSummaries,
       unresolvedAlertCount: unresolvedAlerts.length,
+      debugPanelEnabled: Boolean(debugController?.isEnabled()),
       aiMode: {
         llmMode: companionRuntime.mode,
         asrMode: voiceRuntime.asr.mode,
@@ -221,6 +224,15 @@ export function registerParentRoutes(
     };
 
     return payload;
+  });
+
+  app.put('/api/parent/debug-panel', pinGuard, async (request, reply) => {
+    const body = z.object({ enabled: z.boolean() }).safeParse(request.body);
+    if (!body.success) {
+      return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
+    }
+    const enabled = debugController ? debugController.setEnabled(body.data.enabled) : false;
+    return { ok: true, enabled };
   });
 
   app.get('/api/parent/alerts', pinGuard, async (request) => {
@@ -690,7 +702,7 @@ export function registerParentRoutes(
         currentPin: z.string().min(4).max(8),
         newPin: z
           .string()
-          .regex(/^\d{4,8}$/, 'PIN 码需为 4~8 位数字')
+          .regex(/^\d{4}$/, 'PIN 码需为固定 4 位数字')
           .optional(),
         newFamilyPassword: z.string().min(6, '家庭密码至少 6 位').max(64).optional(),
       })

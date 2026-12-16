@@ -386,6 +386,7 @@ export class ModelRuntimeResolver {
     private readonly db: BuddyDB,
     private readonly config: AppConfig,
     private readonly forceMock = false,
+    private readonly isDebugEnabled: () => boolean = () => false,
   ) {}
 
   resolve(
@@ -395,7 +396,7 @@ export class ModelRuntimeResolver {
     const stored = getStoredModelSettings(this.db, this.config);
     const resolved = resolveModelSlot(stored, slotId, characterOverride);
     const runtime = buildRuntimeFromResolved(resolved, this.forceMock);
-    if (this.config.debugPanelEnabled) {
+    if (this.isDebugEnabled()) {
       return {
         ...runtime,
         streamFn: wrapStreamFnWithDebug(runtime.streamFn, {
@@ -420,7 +421,7 @@ export class ModelRuntimeResolver {
       tts: providers.tts,
       config: stored.voice,
     };
-    return this.config.debugPanelEnabled
+    return this.isDebugEnabled()
       ? wrapVoiceRuntimeWithDebug(voiceRuntime)
       : voiceRuntime;
   }

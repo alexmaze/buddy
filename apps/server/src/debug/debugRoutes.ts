@@ -2,17 +2,21 @@ import type { FastifyInstance } from 'fastify';
 import type { DebugSseEvent } from '@buddy/shared';
 import type { AppConfig } from '../config.js';
 import { requireFamilyAuth } from '../services/authService.js';
-import type { DebugTraceStore } from './debugStore.js';
+import type { DebugRuntimeController } from './debugController.js';
 
 export function registerDebugRoutes(
   app: FastifyInstance,
   config: AppConfig,
-  store: DebugTraceStore,
+  debugController: DebugRuntimeController,
 ): void {
   app.get(
     '/api/debug/traces',
     { preHandler: requireFamilyAuth(config) },
-    async (request) => {
+    async (request, reply) => {
+      const store = debugController.getStore();
+      if (!store) {
+        return reply.status(404).send({ error: 'DEBUG_PANEL_DISABLED' });
+      }
       const query = (request.query ?? {}) as { slot?: string; status?: string };
       return {
         traces: store.listTraces({ slot: query.slot, status: query.status }),
@@ -24,7 +28,11 @@ export function registerDebugRoutes(
   app.delete(
     '/api/debug/traces',
     { preHandler: requireFamilyAuth(config) },
-    async () => {
+    async (_request, reply) => {
+      const store = debugController.getStore();
+      if (!store) {
+        return reply.status(404).send({ error: 'DEBUG_PANEL_DISABLED' });
+      }
       store.clear();
       return { ok: true };
     },
@@ -34,6 +42,11 @@ export function registerDebugRoutes(
     '/api/debug/stream',
     { preHandler: requireFamilyAuth(config) },
     async (request, reply) => {
+      const store = debugController.getStore();
+      if (!store) {
+        return reply.status(404).send({ error: 'DEBUG_PANEL_DISABLED' });
+      }
+
       reply.hijack();
       const res = reply.raw;
       res.writeHead(200, {

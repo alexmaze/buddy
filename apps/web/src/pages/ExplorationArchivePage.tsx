@@ -1,0 +1,255 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import type { CharacterArchiveDTO, ExplorationCardDTO } from '@buddy/shared';
+import { ArrowLeft, BookOpen, Printer, Sparkles, Trash2 } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { useChildRoster } from '@/contexts/ChildRosterContext';
+import { api } from '@/lib/api';
+
+const STAGE_LABEL: Record<string, string> = {
+  first_meet: '初次见面',
+  familiar: '熟悉伙伴',
+  best_friend: '铁杆好友',
+};
+
+function printCardHtml(card: ExplorationCardDTO) {
+  const win = window.open('', '_blank', 'width=860,height=720');
+  if (!win) return;
+  win.document.open();
+  win.document.write(card.htmlContent);
+  win.document.close();
+  win.focus();
+  setTimeout(() => {
+    win.print();
+  }, 350);
+}
+
+export function ExplorationArchivePage() {
+  const { slug, cardId } = useParams<{ slug: string; cardId?: string }>();
+  const navigate = useNavigate();
+  const { child, characters, loading: rosterLoading } = useChildRoster();
+
+  const [archive, setArchive] = useState<CharacterArchiveDTO | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const activeChar =
+    characters.find((c) => c.slug === slug) ??
+    characters.find((c) => c.id === slug) ??
+    null;
+
+  useEffect(() => {
+    if (!rosterLoading && characters.length > 0 && !activeChar) {
+      navigate('/', { replace: true });
+    }
+  }, [rosterLoading, characters.length, activeChar, navigate]);
+
+  const loadArchive = useCallback(async () => {
+    if (!child || !activeChar) return;
+    setLoading(true);
+    try {
+      const res = await api.getCharacterArchive(child.id, activeChar.id);
+      setArchive(res.archive);
+    } finally {
+      setLoading(false);
+    }
+  }, [child, activeChar]);
+
+  useEffect(() => {
+    void loadArchive();
+  }, [loadArchive]);
+
+  const selectedCard =
+    cardId && archive ? archive.cards.find((c) => c.id === cardId) ?? null : null;
+
+  const handleDelete = async (id: string) => {
+    if (!child || !activeChar) return;
+    await api.deleteExplorationCard(child.id, id);
+    if (cardId === id) {
+      navigate(`/chat/${encodeURIComponent(activeChar.slug)}/archive`, { replace: true });
+    }
+    await loadArchive();
+  };
+
+  if (rosterLoading || !activeChar) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-[#FFFDF7] text-slate-500">
+        正在打开探索档案...
+      </div>
+    );
+  }
+
+  const chatPath = `/chat/${encodeURIComponent(activeChar.slug)}`;
+  const archivePath = `${chatPath}/archive`;
+
+  return (
+    <div
+      className="min-h-dvh w-full max-w-full overflow-x-hidden px-4 py-5 sm:px-6 sm:py-8"
+      style={{
+        background: `linear-gradient(160deg, #FFFDF7 0%, ${activeChar.lore.themeColor}12 100%)`,
+      }}
+    >
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+        {/* Top Bar */}
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-9 shrink-0 rounded-full bg-white/90"
+              onClick={() => navigate(selectedCard ? archivePath : chatPath)}
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>{selectedCard ? '返回列表' : `返回 ${activeChar.name}`}</span>
+            </Button>
+
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="flex items-center gap-1.5 truncate text-lg font-extrabold text-slate-900 sm:text-xl">
+                  <BookOpen className="h-5 w-5 shrink-0 text-amber-500" />
+                  <span className="truncate">和「{activeChar.name}」的探索档案</span>
+                </h1>
+                {archive && (
+                  <Badge variant="secondary" className="text-xs">
+                    {STAGE_LABEL[archive.relationshipStage] ?? '成长伙伴'}
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-slate-500">
+                这里收藏着你们一起画过的科学探索卡片和共同小回忆（其他伙伴看不到哦）。
+              </p>
+            </div>
+          </div>
+        </header>
+
+        {loading && (
+          <p className="py-12 text-center text-sm text-slate-400">正在打开探索档案...</p>
+        )}
+
+        {/* Card Detail View (/chat/:slug/archive/:cardId) */}
+        {!loading && archive && selectedCard && (
+          <div className="space-y-3 rounded-3xl border border-white/80 bg-white/90 p-4 shadow-sm sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="truncate text-base font-bold text-slate-900 sm:text-lg">
+                  {selectedCard.title}
+                </h2>
+                <p className="text-xs text-slate-400">{selectedCard.createdAt.slice(0, 10)}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <Button size="sm" onClick={() => printCardHtml(selectedCard)}>
+                  <Printer className="h-4 w-4" />
+                  <span className="hidden sm:inline">打印 / 导出 PDF</span>
+                  <span className="sm:hidden">打印</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-rose-500"
+                  onClick={() => void handleDelete(selectedCard.id)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  删除
+                </Button>
+              </div>
+            </div>
+            <div className="overflow-hidden rounded-2xl border border-amber-200 bg-[#FFFDF7]">
+              <iframe
+                title={selectedCard.title}
+                sandbox="allow-scripts"
+                srcDoc={selectedCard.htmlContent}
+                className="h-[62dvh] min-h-[360px] w-full border-0"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Archive Overview (/chat/:slug/archive) */}
+        {!loading && archive && !selectedCard && (
+          <div className="space-y-6">
+            {/* Saved Exploration Cards */}
+            <section className="rounded-3xl border border-white/80 bg-white/85 p-4 shadow-sm sm:p-6">
+              <h2 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-700">
+                <Sparkles className="h-4 w-4 text-amber-500" />
+                探索卡片收藏（{archive.cards.length}）
+              </h2>
+              {archive.cards.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-amber-200 bg-amber-50/40 p-6 text-center text-sm text-slate-500">
+                  还没有收藏探索卡片哦～聊天时点击「画给我看」并收藏，就会出现在这里！
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {archive.cards.map((card) => (
+                    <button
+                      key={card.id}
+                      type="button"
+                      onClick={() => navigate(`${archivePath}/${encodeURIComponent(card.id)}`)}
+                      className="flex w-full flex-col items-start rounded-2xl border border-amber-200 bg-amber-50/50 p-4 text-left transition-all hover:border-amber-400 hover:shadow-sm active:scale-[0.99] cursor-pointer"
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="truncate font-bold text-slate-800">{card.title}</span>
+                        <span className="shrink-0 text-xs text-slate-400">
+                          {card.createdAt.slice(0, 10)}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
+                        {card.summary}
+                      </p>
+                      {card.quizQuestion && (
+                        <p className="mt-2 text-xs font-medium text-amber-700">
+                          思考题：{card.quizQuestion}
+                        </p>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Shared Highlights & Promises */}
+            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="rounded-3xl border border-white/80 bg-white/85 p-4 shadow-sm sm:p-5">
+                <h2 className="mb-2.5 text-sm font-bold text-slate-700">共同小回忆</h2>
+                {archive.highlights.length === 0 ? (
+                  <p className="text-xs text-slate-400">多聊几次就会记下你们的精彩瞬间啦～</p>
+                ) : (
+                  <ul className="space-y-1.5 text-sm text-slate-700">
+                    {archive.highlights.map((h, i) => (
+                      <li key={i} className="rounded-xl bg-amber-50/60 px-3 py-2">
+                        ✨ {h}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="rounded-3xl border border-white/80 bg-white/85 p-4 shadow-sm sm:p-5">
+                <h2 className="mb-2.5 text-sm font-bold text-slate-700">
+                  一起探索过的主题 & 小约定
+                </h2>
+                {archive.exploredTopics.length === 0 && archive.promises.length === 0 ? (
+                  <p className="text-xs text-slate-400">快来问问十万个为什么吧！</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap gap-1.5">
+                      {archive.exploredTopics.map((t, i) => (
+                        <Badge key={i} variant="secondary">
+                          {t}
+                        </Badge>
+                      ))}
+                    </div>
+                    {archive.promises.map((p, i) => (
+                      <p key={i} className="rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-slate-600">
+                        🤝 {p}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

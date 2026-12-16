@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import type { BuddyDB } from '../db/client.js';
+import type { DebugRuntimeController } from '../debug/debugController.js';
 import { appConfigTable } from '../db/schema.js';
 import { verifySecret } from '../db/seed.js';
 import {
@@ -13,13 +14,18 @@ import {
   verifyFamilyToken,
 } from '../services/authService.js';
 
-export function registerAuthRoutes(app: FastifyInstance, db: BuddyDB, config: AppConfig): void {
+export function registerAuthRoutes(
+  app: FastifyInstance,
+  db: BuddyDB,
+  config: AppConfig,
+  debugController?: DebugRuntimeController,
+): void {
   app.get('/api/auth/me', async (request) => {
     const token = request.cookies?.[FAMILY_COOKIE_NAME];
     const authenticated = verifyFamilyToken(token, config.sessionSecret);
     return {
       authenticated,
-      debugPanelEnabled: Boolean(config.debugPanelEnabled),
+      debugPanelEnabled: Boolean(debugController?.isEnabled()),
     };
   });
 

@@ -5,7 +5,7 @@ import type { AppConfig } from '../config.js';
 import { DebugTraceStore } from '../debug/debugStore.js';
 import { setDebugSink } from '../debug/telemetryBus.js';
 
-function makeTestConfig(debugPanelEnabled: boolean): AppConfig {
+function makeTestConfig(): AppConfig {
   return {
     port: 0,
     host: '127.0.0.1',
@@ -22,11 +22,28 @@ function makeTestConfig(debugPanelEnabled: boolean): AppConfig {
     volcAsrResourceId: 'volc.seedasr.sauc.duration',
     volcTtsBaseUrl: 'https://voice.cn-beijing.volces.com/api/v3',
     volcTtsModelId: 'doubao-seed-tts-3.0',
-    debugPanelEnabled,
   };
 }
 
-describe('Debug Telemetry Isolation & Capture', () => {
+async function loginAndGetPinToken(ctx: BuddyAppContext) {
+  const loginRes = await ctx.app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    payload: { password: 'test-family-pass' },
+  });
+  const cookie = loginRes.headers['set-cookie'] as string;
+
+  const pinRes = await ctx.app.inject({
+    method: 'POST',
+    url: '/api/auth/parent-pin',
+    headers: { cookie },
+    payload: { pin: '4321' },
+  });
+  const { pinToken } = pinRes.json() as { pinToken: string };
+  return { cookie, pinToken };
+}
+
+describe('Debug Telemetry Isolation & Parent Toggle', () => {
   const contexts: BuddyAppContext[] = [];
 
   afterEach(async () => {
@@ -37,20 +54,15 @@ describe('Debug Telemetry Isolation & Capture', () => {
     }
   });
 
-  it('completely hides debug routes and flag when debugPanelEnabled is false', async () => {
-    const ctx = await createApp({ config: makeTestConfig(false), forceMockAi: true });
+  it('defaults to disabled and returns 404 on debug routes until enabled by parent', async () => {
+    const ctx = await createApp({ config: makeTestConfig(), forceMockAi: true });
     contexts.push(ctx);
 
     const meRes = await ctx.app.inject({ method: 'GET', url: '/api/auth/me' });
     expect(meRes.statusCode).toBe(200);
     expect(meRes.json()).toEqual({ authenticated: false, debugPanelEnabled: false });
 
-    const loginRes = await ctx.app.inject({
-      method: 'POST',
-      url: '/api/auth/login',
-      payload: { password: 'test-family-pass' },
-    });
-    const cookie = loginRes.headers['set-cookie'] as string;
+    const { cookie } = await loginAndGetPinToken(ctx);
 
     const tracesRes = await ctx.app.inject({
       method: 'GET',
@@ -60,16 +72,21 @@ describe('Debug Telemetry Isolation & Capture', () => {
     expect(tracesRes.statusCode).toBe(404);
   });
 
-  it('captures LLM traces via streamFn decorator and supports list & clear when enabled', async () => {
-    const ctx = await createApp({ config: makeTestConfig(true), forceMockAi: true });
+  it('dynamically enables and disables LLM trace capture via parent console endpoint', async () => {
+    const ctx = await createApp({ config: makeTestConfig(), forceMockAi: true });
     contexts.push(ctx);
 
-    const loginRes = await ctx.app.inject({
-      method: 'POST',
-      url: '/api/auth/login',
-      payload: { password: 'test-family-pass' },
+    const { cookie, pinToken } = await loginAndGetPinToken(ctx);
+
+    // Enable debug panel via Parent Console API
+    const enableRes = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/parent/debug-panel',
+      headers: { cookie, 'x-parent-pin-token': pinToken },
+      payload: { enabled: true },
     });
-    const cookie = loginRes.headers['set-cookie'] as string;
+    expect(enableRes.statusCode).toBe(200);
+    expect(enableRes.json()).toEqual({ ok: true, enabled: true });
 
     const meRes = await ctx.app.inject({
       method: 'GET',
@@ -123,6 +140,30 @@ describe('Debug Telemetry Isolation & Capture', () => {
       headers: { cookie },
     });
     expect((afterClear.json() as { traces: unknown[] }).traces).toHaveLength(0);
+
+    // Disable debug panel again
+    const disableRes = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/parent/debug-panel',
+      headers: { cookie, 'x-parent-pin-token': pinToken },
+      payload: { enabled: false },
+    });
+    expect(disableRes.statusCode).toBe(200);
+    expect(disableRes.json()).toEqual({ ok: true, enabled: false });
+
+    const meAfterDisable = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { cookie },
+    });
+    expect(meAfterDisable.json()).toEqual({ authenticated: true, debugPanelEnabled: false });
+
+    const tracesAfterDisable = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/debug/traces',
+      headers: { cookie },
+    });
+    expect(tracesAfterDisable.statusCode).toBe(404);
   });
 
   it('enforces ring buffer maxCapacity in DebugTraceStore', () => {
@@ -148,8 +189,16 @@ describe('Debug Telemetry Isolation & Capture', () => {
   });
 
   it('guarantees business execution never fails even when debug sink throws', async () => {
-    const ctx = await createApp({ config: makeTestConfig(true), forceMockAi: true });
+    const ctx = await createApp({ config: makeTestConfig(), forceMockAi: true });
     contexts.push(ctx);
+
+    const { cookie, pinToken } = await loginAndGetPinToken(ctx);
+    await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/parent/debug-panel',
+      headers: { cookie, 'x-parent-pin-token': pinToken },
+      payload: { enabled: true },
+    });
 
     // Replace sink with a throwing sink to verify strict fault isolation
     setDebugSink(() => {

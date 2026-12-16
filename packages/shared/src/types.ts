@@ -137,6 +137,7 @@ export interface ParentDashboardDTO {
   emotionBarometer: DailyEmotionPoint[];
   recentSummaries: SessionSummaryDTO[];
   unresolvedAlertCount: number;
+  debugPanelEnabled: boolean;
   aiMode: {
     llmMode: 'volcengine' | 'live' | 'mock';
     asrMode: 'volcengine' | 'mock';

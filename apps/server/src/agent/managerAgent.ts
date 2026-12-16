@@ -1,8 +1,14 @@
 import crypto from 'node:crypto';
 import { Agent, type AgentTool } from '@mariozechner/pi-agent-core';
 import { Type } from '@mariozechner/pi-ai';
-import type { ManagerMessageDTO, ManagerToolActionDTO } from '@buddy/shared';
-import { asc, desc, eq } from 'drizzle-orm';
+import type {
+  CharacterLore,
+  CharacterMemory,
+  ManagerMessageDTO,
+  ManagerToolActionDTO,
+  PeerRelation,
+} from '@buddy/shared';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import {
   clearManagerCompactionCheckpoint,
   createTokenBudgetTransformContext,
@@ -18,8 +24,10 @@ import {
   childrenTable,
   explorationCardsTable,
   managerMessagesTable,
+  safetyAlertsTable,
   sessionsTable,
 } from '../db/schema.js';
+import { getGuardrailStatus } from '../services/guardrailService.js';
 import {
   createWhisper,
   listWhispersForChild,
@@ -30,8 +38,9 @@ const MANAGER_SYSTEM_PROMPT = `你是「角色管理者 AI」——面向家长�
 
 核心职责：
 1. 帮家长了解孩子近期的情绪变化、科普兴趣点、各角色互动亲密度和探索成果（严格保护孩子的树洞信任感，不泄露未告警的原始逐字聊天记录）。
-2. 当家长用自然语言表达引导希望（例如“让奥特曼这周多鼓励他克服怕黑”或“大家最近多夸夸他按时写作业”）时，直接调用 create_whisper 工具创建对应悄悄话，立刻生效并告知家长；也可以查询（list_whispers）或归档关闭（archive_whisper）悄悄话。
-3. 回答要温暖、专业、简明有条理，用中文与家长沟通。`;
+2. 当家长询问有哪些伙伴、某个角色的性格/人设/记忆/语音，或询问安全告警、防沉迷与今日时长状态时，主动调用对应只读工具（list_characters、get_character_detail、list_safety_alerts、get_child_settings、get_child_overview）查询真实数据后再作答，切勿凭空编造。
+3. 当家长用自然语言表达引导希望（例如“让奥特曼这周多鼓励他克服怕黑”或“大家最近多夸夸他按时写作业”）时，直接调用 create_whisper 工具创建对应悄悄话，立刻生效并告知家长；也可以查询（list_whispers）、修改（update_whisper）或归档关闭（archive_whisper）悄悄话。
+4. 回答要温暖、专业、简明有条理，善用 Markdown（标题、列表、加粗、表格）呈现结构化信息，用中文与家长沟通。`;
 
 export function listManagerMessages(db: BuddyDB, childId: string): ManagerMessageDTO[] {
   const rows = db
@@ -63,6 +72,187 @@ export function listManagerMessages(db: BuddyDB, childId: string): ManagerMessag
 export function clearManagerMessages(db: BuddyDB, childId: string): void {
   db.delete(managerMessagesTable).where(eq(managerMessagesTable.childId, childId)).run();
   clearManagerCompactionCheckpoint(db, childId);
+}
+
+function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function buildCharactersListSnapshot(db: BuddyDB, childId: string) {
+  const characters = db.select().from(charactersTable).orderBy(asc(charactersTable.createdAt)).all();
+  const relations = db
+    .select()
+    .from(childCharacterRelationsTable)
+    .where(eq(childCharacterRelationsTable.childId, childId))
+    .all();
+  const relMap = new Map(relations.map((r) => [r.characterId, r]));
+
+  return characters.map((c) => {
+    const lore = safeJsonParse<Partial<CharacterLore>>(c.loreJson, {});
+    const rel = relMap.get(c.id);
+    return {
+      id: c.id,
+      slug: c.slug,
+      name: c.name,
+      isActive: c.isActive,
+      identity: lore.identity ?? '',
+      personality: lore.personality ?? [],
+      favoriteTopics: lore.favoriteTopics ?? [],
+      voiceProvider: c.voiceProvider,
+      voiceId: c.voiceId,
+      relation: rel
+        ? {
+            hasMet: rel.hasMet,
+            relationshipStage: rel.relationshipStage,
+            sessionCount: rel.sessionCount,
+            effectiveTurns: rel.effectiveTurns,
+            todayStatus: rel.todayStatus,
+          }
+        : {
+            hasMet: false,
+            relationshipStage: 'first_meet',
+            sessionCount: 0,
+            effectiveTurns: 0,
+            todayStatus: null,
+          },
+    };
+  });
+}
+
+function buildCharacterDetailSnapshot(db: BuddyDB, childId: string, characterQuery: string) {
+  const q = characterQuery.trim().toLowerCase();
+  const characters = db.select().from(charactersTable).all();
+  const found =
+    characters.find((c) => c.id.toLowerCase() === q || c.slug.toLowerCase() === q || c.name.toLowerCase() === q) ??
+    characters.find((c) => c.name.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q));
+
+  if (!found) {
+    return {
+      found: false as const,
+      availableCharacters: characters.map((c) => ({ id: c.id, slug: c.slug, name: c.name, isActive: c.isActive })),
+    };
+  }
+
+  const lore = safeJsonParse<Partial<CharacterLore>>(found.loreJson, {});
+  const peerRelations = safeJsonParse<PeerRelation[]>(found.peerRelationsJson, []);
+  const rel = db
+    .select()
+    .from(childCharacterRelationsTable)
+    .where(
+      and(
+        eq(childCharacterRelationsTable.childId, childId),
+        eq(childCharacterRelationsTable.characterId, found.id),
+      ),
+    )
+    .get();
+
+  const memory = safeJsonParse<Partial<CharacterMemory>>(rel?.memoryJson, {});
+  const cards = db
+    .select({
+      id: explorationCardsTable.id,
+      title: explorationCardsTable.title,
+      createdAt: explorationCardsTable.createdAt,
+    })
+    .from(explorationCardsTable)
+    .where(
+      and(
+        eq(explorationCardsTable.childId, childId),
+        eq(explorationCardsTable.characterId, found.id),
+      ),
+    )
+    .orderBy(desc(explorationCardsTable.createdAt))
+    .limit(10)
+    .all();
+
+  return {
+    found: true as const,
+    character: {
+      id: found.id,
+      slug: found.slug,
+      name: found.name,
+      isActive: found.isActive,
+      voiceProvider: found.voiceProvider,
+      voiceId: found.voiceId,
+      lore,
+      peerRelations,
+      relation: rel
+        ? {
+            hasMet: rel.hasMet,
+            relationshipStage: rel.relationshipStage,
+            sessionCount: rel.sessionCount,
+            effectiveTurns: rel.effectiveTurns,
+            childPreferredName: rel.childPreferredName,
+            todayStatus: rel.todayStatus,
+            todayStatusDate: rel.todayStatusDate,
+            memory: {
+              likes: memory.likes ?? [],
+              dislikes: memory.dislikes ?? [],
+              insideJokes: memory.insideJokes ?? [],
+              promises: memory.promises ?? [],
+              exploredTopics: memory.exploredTopics ?? [],
+              recentHighlights: memory.recentHighlights ?? [],
+            },
+          }
+        : null,
+      recentExplorationCards: cards.map((c) => ({
+        title: c.title,
+        date: c.createdAt.slice(0, 10),
+      })),
+    },
+  };
+}
+
+function buildSafetyAlertsSnapshot(db: BuddyDB, childId: string, onlyUnresolved = false) {
+  const characters = db.select().from(charactersTable).all();
+  const charMap = new Map(characters.map((c) => [c.id, c.name]));
+
+  const whereClause = onlyUnresolved
+    ? and(eq(safetyAlertsTable.childId, childId), eq(safetyAlertsTable.isResolved, false))
+    : eq(safetyAlertsTable.childId, childId);
+
+  const rows = db
+    .select()
+    .from(safetyAlertsTable)
+    .where(whereClause)
+    .orderBy(desc(safetyAlertsTable.createdAt))
+    .limit(20)
+    .all();
+
+  return rows.map((r) => ({
+    id: r.id,
+    characterName: charMap.get(r.characterId) ?? r.characterId,
+    severity: r.severity,
+    category: r.category,
+    summary: r.summary,
+    isResolved: r.isResolved,
+    createdAt: r.createdAt,
+    excerpts: safeJsonParse<Array<{ role: string; content: string }>>(r.excerptJson, []),
+  }));
+}
+
+function buildChildSettingsSnapshot(db: BuddyDB, childId: string) {
+  const child = db.select().from(childrenTable).where(eq(childrenTable.id, childId)).get();
+  const guardrail = getGuardrailStatus(db, childId);
+  return {
+    childName: child?.name ?? '孩子',
+    ageGroup: child?.ageGroup ?? '7yo',
+    subtitleMode: child?.subtitleMode ?? 'pinyin',
+    singleSessionReminderMin: child?.singleSessionReminderMin ?? 20,
+    dailyLimitMin: child?.dailyLimitMin ?? 45,
+    bedtimeStart: child?.bedtimeStart ?? '21:00',
+    bedtimeEnd: child?.bedtimeEnd ?? '07:00',
+    tempExtensionUntil: child?.tempExtensionUntil ?? null,
+    todayUsedMin: Math.round(guardrail.todayUsedSeconds / 60),
+    remainingMin: Math.max(0, Math.round(guardrail.remainingSeconds / 60)),
+    bedtimeActive: guardrail.bedtimeActive,
+    dailyLimitReached: guardrail.dailyLimitReached,
+    hasActiveExtension: guardrail.hasActiveExtension,
+  };
 }
 
 function buildChildOverviewSnapshot(db: BuddyDB, childId: string) {
@@ -186,9 +376,85 @@ export async function runManagerChatTurn(
           summary: `已归档悄悄话：${active.goal}`,
         });
         replyContent = `已帮您归档悄悄话「${active.goal}」。`;
+      } else if (cleaned.includes('角色') || cleaned.includes('伙伴') || cleaned.includes('人设')) {
+      const matchedChar = characters.find((c) => cleaned.includes(c.name));
+      if (matchedChar) {
+        const detail = buildCharacterDetailSnapshot(db, childId, matchedChar.name);
+        toolActions.push({
+          tool: 'get_character_detail',
+          summary: `已查询角色「${matchedChar.name}」的完整设定与互动档案`,
+        });
+        const lore = detail.found ? detail.character.lore : {};
+        replyContent = `### ${matchedChar.name}\n- **身份定位**：${lore.identity || '成长伙伴'}\n- **性格标签**：${(lore.personality ?? []).join('、') || '温暖友好'}\n- **启用状态**：${matchedChar.isActive ? '已启用' : '已停用'}`;
       } else {
+        const list = buildCharactersListSnapshot(db, childId);
+        toolActions.push({
+          tool: 'list_characters',
+          summary: `已查询全部 ${list.length} 位伙伴角色`,
+        });
+        const lines = list.map(
+          (c) => `- **${c.name}**（${c.isActive ? '已启用' : '已停用'}）：${c.identity || '成长伙伴'}`,
+        );
+        replyContent = `当前共有 **${list.length}** 位伙伴角色：\n\n${lines.join('\n')}`;
+      }
+    } else if (cleaned.includes('告警') || cleaned.includes('安全')) {
+      const alerts = buildSafetyAlertsSnapshot(db, childId, false);
+      toolActions.push({
+        tool: 'list_safety_alerts',
+        summary: `已查询 ${alerts.length} 条安全告警记录`,
+      });
+      replyContent =
+        alerts.length === 0
+          ? '近期未触发任何高敏心理或安全告警，一切安好。'
+          : `共查询到 **${alerts.length}** 条安全告警记录（其中 ${alerts.filter((a) => !a.isResolved).length} 条待关注）。`;
+    } else if (cleaned.includes('防沉迷') || cleaned.includes('时长') || cleaned.includes('休眠')) {
+      const settings = buildChildSettingsSnapshot(db, childId);
+      toolActions.push({
+        tool: 'get_child_settings',
+        summary: `已查询 ${settings.childName} 的防沉迷与今日时长状态`,
+      });
+      replyContent = `### ${settings.childName} 的护眼与作息设置\n- **今日已用**：${settings.todayUsedMin} / ${settings.dailyLimitMin} 分钟\n- **单次提醒**：${settings.singleSessionReminderMin} 分钟\n- **夜间休眠**：${settings.bedtimeStart} ~ ${settings.bedtimeEnd}`;
+    } else {
         replyContent = '当前没有进行中的悄悄话需要归档。';
       }
+    } else if (cleaned.includes('角色') || cleaned.includes('伙伴') || cleaned.includes('人设')) {
+      const matchedChar = characters.find((c) => cleaned.includes(c.name));
+      if (matchedChar) {
+        const detail = buildCharacterDetailSnapshot(db, childId, matchedChar.name);
+        toolActions.push({
+          tool: 'get_character_detail',
+          summary: `已查询角色「${matchedChar.name}」的完整设定与互动档案`,
+        });
+        const lore = detail.found ? detail.character.lore : {};
+        replyContent = `### ${matchedChar.name}\n- **身份定位**：${lore.identity || '成长伙伴'}\n- **性格标签**：${(lore.personality ?? []).join('、') || '温暖友好'}\n- **启用状态**：${matchedChar.isActive ? '已启用' : '已停用'}`;
+      } else {
+        const list = buildCharactersListSnapshot(db, childId);
+        toolActions.push({
+          tool: 'list_characters',
+          summary: `已查询全部 ${list.length} 位伙伴角色`,
+        });
+        const lines = list.map(
+          (c) => `- **${c.name}**（${c.isActive ? '已启用' : '已停用'}）：${c.identity || '成长伙伴'}`,
+        );
+        replyContent = `当前共有 **${list.length}** 位伙伴角色：\n\n${lines.join('\n')}`;
+      }
+    } else if (cleaned.includes('告警') || cleaned.includes('安全')) {
+      const alerts = buildSafetyAlertsSnapshot(db, childId, false);
+      toolActions.push({
+        tool: 'list_safety_alerts',
+        summary: `已查询 ${alerts.length} 条安全告警记录`,
+      });
+      replyContent =
+        alerts.length === 0
+          ? '近期未触发任何高敏心理或安全告警，一切安好。'
+          : `共查询到 **${alerts.length}** 条安全告警记录（其中 ${alerts.filter((a) => !a.isResolved).length} 条待关注）。`;
+    } else if (cleaned.includes('防沉迷') || cleaned.includes('时长') || cleaned.includes('休眠')) {
+      const settings = buildChildSettingsSnapshot(db, childId);
+      toolActions.push({
+        tool: 'get_child_settings',
+        summary: `已查询 ${settings.childName} 的防沉迷与今日时长状态`,
+      });
+      replyContent = `### ${settings.childName} 的护眼与作息设置\n- **今日已用**：${settings.todayUsedMin} / ${settings.dailyLimitMin} 分钟\n- **单次提醒**：${settings.singleSessionReminderMin} 分钟\n- **夜间休眠**：${settings.bedtimeStart} ~ ${settings.bedtimeEnd}`;
     } else {
       const overview = buildChildOverviewSnapshot(db, childId);
       const whispers = listWhispersForChild(db, childId).filter((w) => w.status === 'active');
@@ -320,6 +586,142 @@ export async function runManagerChatTurn(
         return {
           content: [{ type: 'text', text: JSON.stringify(created) }],
           details: created,
+        };
+      },
+    },
+    {
+      name: 'list_characters',
+      label: '查询角色列表',
+      description:
+        '查询所有伙伴角色列表，包含 ID、slug、名称、启用状态、人设简介、性格标签、擅长话题，以及与孩子的关系阶段、互动次数和今日动态。',
+      parameters: Type.Object({}),
+      execute: async () => {
+        const list = buildCharactersListSnapshot(db, childId);
+        toolActions.push({
+          tool: 'list_characters',
+          summary: `已查询 ${list.length} 位伙伴角色`,
+        });
+        return {
+          content: [{ type: 'text', text: JSON.stringify(list) }],
+          details: list,
+        };
+      },
+    },
+    {
+      name: 'get_character_detail',
+      label: '查询角色详情',
+      description:
+        '查询指定角色的完整设定（身份、性格、爱好、小习惯、口头禅、说话风格、擅长话题、语音配置、伙伴间关系）以及该角色与孩子的专属互动记忆与探索卡片。',
+      parameters: Type.Object({
+        characterQuery: Type.String({
+          description: '角色名称、slug 或 ID（支持模糊匹配，例如 奥特曼、doraemon）',
+        }),
+      }),
+      execute: async (_toolCallId, rawParams) => {
+        const params = rawParams as { characterQuery: string };
+        const detail = buildCharacterDetailSnapshot(db, childId, params.characterQuery);
+        toolActions.push({
+          tool: 'get_character_detail',
+          summary: detail.found
+            ? `已查询角色「${detail.character.name}」详情`
+            : `未找到角色「${params.characterQuery}」`,
+        });
+        return {
+          content: [{ type: 'text', text: JSON.stringify(detail) }],
+          details: detail,
+        };
+      },
+    },
+    {
+      name: 'list_safety_alerts',
+      label: '查询安全告警',
+      description: '查询孩子近期的高敏心理与安全告警记录（含未处理/已处理状态、摘要与触发上下文片段）。',
+      parameters: Type.Object({
+        onlyUnresolved: Type.Optional(
+          Type.Boolean({ description: '是否仅查询未处理告警，默认 false' }),
+        ),
+      }),
+      execute: async (_toolCallId, rawParams) => {
+        const params = (rawParams ?? {}) as { onlyUnresolved?: boolean };
+        const alerts = buildSafetyAlertsSnapshot(db, childId, Boolean(params.onlyUnresolved));
+        toolActions.push({
+          tool: 'list_safety_alerts',
+          summary: `已查询 ${alerts.length} 条安全告警`,
+        });
+        return {
+          content: [{ type: 'text', text: JSON.stringify(alerts) }],
+          details: alerts,
+        };
+      },
+    },
+    {
+      name: 'get_child_settings',
+      label: '查询防沉迷与时长设置',
+      description:
+        '查询孩子档案、今日已用时长、每日上限、剩余时长、单次护眼提醒、夜间休眠时段及当前是否处于休眠或限时锁定状态。',
+      parameters: Type.Object({}),
+      execute: async () => {
+        const settings = buildChildSettingsSnapshot(db, childId);
+        toolActions.push({
+          tool: 'get_child_settings',
+          summary: `已查询 ${settings.childName} 的防沉迷与时长状态`,
+        });
+        return {
+          content: [{ type: 'text', text: JSON.stringify(settings) }],
+          details: settings,
+        };
+      },
+    },
+    {
+      name: 'update_whisper',
+      label: '修改悄悄话',
+      description: '修改指定 ID 悄悄话的引导目标、状态或有效期天数。',
+      parameters: Type.Object({
+        whisperId: Type.String({ description: '悄悄话 ID（可先通过 list_whispers 获取）' }),
+        goal: Type.Optional(Type.String({ description: '新的软性引导目标内容' })),
+        status: Type.Optional(
+          Type.Union([
+            Type.Literal('active'),
+            Type.Literal('completed'),
+            Type.Literal('expired'),
+          ]),
+        ),
+        expiresInDays: Type.Optional(
+          Type.Number({ description: '重新设置有效期天数；传 0 表示取消到期限制' }),
+        ),
+      }),
+      execute: async (_toolCallId, rawParams) => {
+        const params = rawParams as {
+          whisperId: string;
+          goal?: string;
+          status?: 'active' | 'completed' | 'expired';
+          expiresInDays?: number;
+        };
+        const expiresAt =
+          params.expiresInDays === undefined
+            ? undefined
+            : params.expiresInDays <= 0
+              ? null
+              : new Date(Date.now() + params.expiresInDays * 86_400_000).toISOString();
+
+        const updated = updateWhisper(db, params.whisperId, {
+          goal: params.goal,
+          status: params.status,
+          expiresAt,
+        });
+        if (!updated) {
+          return {
+            content: [{ type: 'text', text: JSON.stringify({ error: 'NOT_FOUND' }) }],
+            details: { error: 'NOT_FOUND' },
+          };
+        }
+        toolActions.push({
+          tool: 'update_whisper',
+          summary: `已更新悄悄话：${updated.goal}`,
+        });
+        return {
+          content: [{ type: 'text', text: JSON.stringify(updated) }],
+          details: updated,
         };
       },
     },

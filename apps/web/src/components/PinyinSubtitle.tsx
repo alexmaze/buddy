@@ -1,19 +1,37 @@
 import type { SubtitleMode } from '@buddy/shared';
 import { pinyin } from 'pinyin-pro';
+import { cn } from '@/lib/utils';
 
 interface PinyinSubtitleProps {
   text: string;
   mode: SubtitleMode;
+  compact?: boolean;
+  align?: 'center' | 'left';
 }
 
 const CJK_RE = /[\u4e00-\u9fff]/;
 
-export function PinyinSubtitle({ text, mode }: PinyinSubtitleProps) {
+export function PinyinSubtitle({
+  text,
+  mode,
+  compact = false,
+  align = 'center',
+}: PinyinSubtitleProps) {
   if (mode === 'hidden' || !text.trim()) return null;
+
+  const alignClass = align === 'left' ? 'text-left justify-start' : 'text-center justify-center';
 
   if (mode === 'hanzi') {
     return (
-      <p className="text-center text-2xl font-bold leading-relaxed tracking-wide text-slate-800 sm:text-3xl">
+      <p
+        className={cn(
+          'font-bold tracking-wide text-slate-800 break-words',
+          alignClass,
+          compact
+            ? 'text-sm leading-relaxed sm:text-base'
+            : 'text-base leading-relaxed sm:text-xl sm:leading-relaxed',
+        )}
+      >
         {text}
       </p>
     );
@@ -24,12 +42,20 @@ export function PinyinSubtitle({ text, mode }: PinyinSubtitleProps) {
   const pinyinList = pinyin(text, { type: 'array' });
 
   return (
-    <p className="flex flex-wrap items-end justify-center gap-x-0.5 gap-y-2 text-center text-2xl font-bold leading-snug text-slate-800 sm:text-3xl">
+    <p
+      className={cn(
+        'flex flex-wrap items-end font-bold text-slate-800 break-words',
+        alignClass,
+        compact
+          ? 'gap-x-0.5 gap-y-1 text-sm leading-snug sm:text-base'
+          : 'gap-x-0.5 gap-y-1.5 text-base leading-snug sm:text-xl sm:gap-y-2',
+      )}
+    >
       {chars.map((ch, idx) => {
         if (CJK_RE.test(ch)) {
           const py = pinyinList[idx] ?? '';
           return (
-            <ruby key={`${idx}-${ch}`} className="mx-0.5">
+            <ruby key={`${idx}-${ch}`} className="mx-[1px]">
               {ch}
               <rp>(</rp>
               <rt>{py}</rt>
@@ -38,7 +64,7 @@ export function PinyinSubtitle({ text, mode }: PinyinSubtitleProps) {
           );
         }
         return (
-          <span key={`${idx}-${ch}`} className="mx-0.5">
+          <span key={`${idx}-${ch}`} className="mx-[1px]">
             {ch}
           </span>
         );

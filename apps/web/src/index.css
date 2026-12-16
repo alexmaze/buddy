@@ -1,6 +1,13 @@
 @import "tailwindcss";
 
 @layer base {
+  html,
+  body,
+  #root {
+    max-width: 100%;
+    overflow-x: hidden;
+  }
+
   body {
     font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
     -webkit-tap-highlight-color: transparent;
@@ -56,7 +63,8 @@
 }
 
 ruby rt {
-  font-size: 0.46em;
+  font-size: 0.54em;
+  line-height: 1.1;
   color: #64748b;
   font-weight: 500;
   letter-spacing: 0.02em;

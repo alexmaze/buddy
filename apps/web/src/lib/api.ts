@@ -361,4 +361,11 @@ export const api = {
         body: JSON.stringify(payload),
       },
     ),
+
+  updateDebugPanelEnabled: (pinToken: string, enabled: boolean) =>
+    requestJson<{ ok: boolean; enabled: boolean }>('/api/parent/debug-panel', {
+      method: 'PUT',
+      headers: { 'x-parent-pin-token': pinToken },
+      body: JSON.stringify({ enabled }),
+    }),
 };
