@@ -1,15 +1,25 @@
 import type {
   AuditMessageDTO,
+  BuddyConfigBundle,
   CharacterArchiveDTO,
   CharacterExpression,
   CharacterLore,
+  CharacterModelOverrideConfig,
   CharacterPublicDTO,
   ChildProfileDTO,
+  ConfigImportOptions,
+  ConfigImportResultDTO,
   ManagerMessageDTO,
+  ModelConnectionTestResultDTO,
+  ModelSettingsPublicDTO,
+  ModelSettingsUpdateInput,
+  ModelSlotId,
+  ModelThinkingLevel,
   ParentCharacterDTO,
   ParentDashboardDTO,
   SafetyAlertDTO,
   SubtitleMode,
+  VoiceConnectionTestResultDTO,
   WhisperScope,
   WhisperStatus,
   WhisperTaskDTO,
@@ -26,7 +36,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ error: `HTTP_${res.status}` }));
-    throw new Error(errBody.error || `HTTP_${res.status}`);
+    throw new Error(errBody.message || errBody.error || `HTTP_${res.status}`);
   }
   return res.json() as Promise<T>;
 }
@@ -219,7 +229,13 @@ export const api = {
 
   createCharacter: (
     pinToken: string,
-    payload: { name: string; slug?: string; voiceId: string; lore: CharacterLore },
+    payload: {
+      name: string;
+      slug?: string;
+      voiceId: string;
+      lore: CharacterLore;
+      modelOverride?: CharacterModelOverrideConfig | null;
+    },
   ) =>
     requestJson<{ character: ParentCharacterDTO }>('/api/parent/characters', {
       method: 'POST',
@@ -230,7 +246,13 @@ export const api = {
   updateCharacter: (
     pinToken: string,
     characterId: string,
-    patch: { name?: string; voiceId?: string; lore?: CharacterLore; isActive?: boolean },
+    patch: {
+      name?: string;
+      voiceId?: string;
+      lore?: CharacterLore;
+      modelOverride?: CharacterModelOverrideConfig | null;
+      isActive?: boolean;
+    },
   ) =>
     requestJson<{ character: ParentCharacterDTO }>(`/api/parent/characters/${characterId}`, {
       method: 'PATCH',
@@ -262,4 +284,60 @@ export const api = {
         body: JSON.stringify({ expression, dataUrl }),
       },
     ),
+
+  // ==========================================
+  // Model & Voice Configuration Center
+  // ==========================================
+  getModelSettings: (pinToken: string) =>
+    requestJson<ModelSettingsPublicDTO>('/api/parent/model-settings', {
+      headers: { 'x-parent-pin-token': pinToken },
+    }),
+
+  updateModelSettings: (pinToken: string, payload: ModelSettingsUpdateInput) =>
+    requestJson<ModelSettingsPublicDTO>('/api/parent/model-settings', {
+      method: 'PUT',
+      headers: { 'x-parent-pin-token': pinToken },
+      body: JSON.stringify(payload),
+    }),
+
+  testModelConnection: (
+    pinToken: string,
+    payload: {
+      slotId?: ModelSlotId;
+      providerId?: string;
+      modelId?: string;
+      thinkingLevel?: ModelThinkingLevel;
+    },
+  ) =>
+    requestJson<ModelConnectionTestResultDTO>('/api/parent/model-settings/test', {
+      method: 'POST',
+      headers: { 'x-parent-pin-token': pinToken },
+      body: JSON.stringify(payload),
+    }),
+
+  testVoiceConnection: (pinToken: string) =>
+    requestJson<VoiceConnectionTestResultDTO>('/api/parent/model-settings/test-voice', {
+      method: 'POST',
+      headers: { 'x-parent-pin-token': pinToken },
+      body: JSON.stringify({}),
+    }),
+
+  // ==========================================
+  // Full System Config Export / Import
+  // ==========================================
+  exportFullConfig: (pinToken: string) =>
+    requestJson<BuddyConfigBundle>('/api/parent/config/export', {
+      headers: { 'x-parent-pin-token': pinToken },
+    }),
+
+  importFullConfig: (
+    pinToken: string,
+    bundle: BuddyConfigBundle,
+    options: ConfigImportOptions,
+  ) =>
+    requestJson<ConfigImportResultDTO>('/api/parent/config/import', {
+      method: 'POST',
+      headers: { 'x-parent-pin-token': pinToken },
+      body: JSON.stringify({ bundle, options }),
+    }),
 };

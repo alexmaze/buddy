@@ -34,6 +34,7 @@ export const charactersTable = sqliteTable('characters', {
   voiceId: text('voice_id').notNull(),
   expressionsJson: text('expressions_json').notNull(),
   peerRelationsJson: text('peer_relations_json').notNull().default('[]'),
+  modelOverrideJson: text('model_override_json'),
   isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
   createdAt: text('created_at').notNull(),
 });

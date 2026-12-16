@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import WebSocket from 'ws';
+import type { VoiceModelStoredConfig } from '@buddy/shared';
 import type { AppConfig } from '../../config.js';
 import type {
   TtsAudioChunk,
@@ -7,6 +8,36 @@ import type {
   TTSStreamSession,
   TtsStreamSessionOptions,
 } from '../interfaces.js';
+
+export interface VolcTtsConfig {
+  apiKey: string;
+  baseUrl: string;
+  modelId: string;
+  defaultSpeedRatio?: number;
+  defaultVolumeRatio?: number;
+}
+
+function normalizeTtsConfig(input: AppConfig | VoiceModelStoredConfig | VolcTtsConfig): VolcTtsConfig {
+  if ('volcSpeechApiKey' in input) {
+    return {
+      apiKey: input.volcSpeechApiKey,
+      baseUrl: input.volcTtsBaseUrl,
+      modelId: input.volcTtsModelId,
+      defaultSpeedRatio: 1.0,
+      defaultVolumeRatio: 1.0,
+    };
+  }
+  if ('ttsBaseUrl' in input) {
+    return {
+      apiKey: input.apiKey,
+      baseUrl: input.ttsBaseUrl,
+      modelId: input.ttsModelId,
+      defaultSpeedRatio: input.defaultSpeedRatio,
+      defaultVolumeRatio: input.defaultVolumeRatio,
+    };
+  }
+  return input;
+}
 
 interface Tts3WsMessage {
   event?: string;
@@ -43,7 +74,7 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
   private readonly donePromise: Promise<void>;
 
   constructor(
-    config: AppConfig,
+    config: VolcTtsConfig,
     options: TtsStreamSessionOptions,
     private readonly onChunk: (chunk: TtsAudioChunk) => void | Promise<void>,
   ) {
@@ -52,12 +83,12 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
       this.rejectDone = reject;
     });
 
-    const wssBase = toWssBaseUrl(config.volcTtsBaseUrl);
+    const wssBase = toWssBaseUrl(config.baseUrl);
     const url = `${wssBase}/text-to-speech/${encodeURIComponent(options.voiceId)}/streaming-input`;
 
     this.ws = new WebSocket(url, {
       headers: {
-        'X-Api-Key': config.volcSpeechApiKey,
+        'X-Api-Key': config.apiKey,
       },
     });
 
@@ -78,15 +109,15 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
         JSON.stringify({
           event: 'init',
           session_id: crypto.randomUUID(),
-          model_id: config.volcTtsModelId,
+          model_id: config.modelId,
           language_code: 'zh',
           output_format: {
             format: 'pcm',
             sample_rate: 24000,
           },
           voice_settings: {
-            speed: options.speedRatio ?? 1.0,
-            volume: options.volumeRatio ?? 1.0,
+            speed: options.speedRatio ?? config.defaultSpeedRatio ?? 1.0,
+            volume: options.volumeRatio ?? config.defaultVolumeRatio ?? 1.0,
             pitch: options.pitch ?? 0,
           },
           text_normalization: true,
@@ -245,13 +276,16 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
  */
 export class VolcengineBigTtsProvider implements TTSProvider {
   readonly mode = 'volcengine' as const;
+  private readonly ttsConfig: VolcTtsConfig;
 
-  constructor(private readonly config: AppConfig) {}
+  constructor(config: AppConfig | VoiceModelStoredConfig | VolcTtsConfig) {
+    this.ttsConfig = normalizeTtsConfig(config);
+  }
 
   openStream(
     options: TtsStreamSessionOptions,
     onChunk: (chunk: TtsAudioChunk) => void | Promise<void>,
   ): TTSStreamSession {
-    return new VolcengineSeedTts3WsSession(this.config, options, onChunk);
+    return new VolcengineSeedTts3WsSession(this.ttsConfig, options, onChunk);
   }
 }

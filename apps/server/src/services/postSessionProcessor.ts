@@ -143,7 +143,7 @@ export async function processCompletedSession(
     initialState: {
       systemPrompt: ANALYZER_SYSTEM_PROMPT,
       model: runtime.model,
-      thinkingLevel: 'off',
+      thinkingLevel: runtime.thinkingLevel,
       tools: [],
       messages: [],
     },

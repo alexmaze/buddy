@@ -1,3 +1,4 @@
+import type { VoiceModelStoredConfig } from '@buddy/shared';
 import type { AppConfig } from '../../config.js';
 import type { ASRProvider, ASRStreamSession, TTSProvider, TTSStreamSession } from '../interfaces.js';
 import { VolcengineSeedAsrProvider } from '../asr/volcengineSeedAsr.js';
@@ -31,6 +32,25 @@ export class MockAsrProvider implements ASRProvider {
       },
     };
   }
+}
+
+export function createVoiceProvidersFromVoiceConfig(
+  voice: VoiceModelStoredConfig,
+  forceMock = false,
+): { asr: ASRProvider; tts: TTSProvider } {
+  const hasVolcSpeech = !forceMock && voice.enabled && voice.apiKey.trim().length > 0;
+
+  if (hasVolcSpeech) {
+    return {
+      asr: new VolcengineSeedAsrProvider(voice),
+      tts: new VolcengineBigTtsProvider(voice),
+    };
+  }
+
+  return {
+    asr: new MockAsrProvider(),
+    tts: new MockTtsProvider(),
+  };
 }
 
 export function createVoiceProviders(

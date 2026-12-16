@@ -11,7 +11,16 @@ import type {
 } from '@buddy/shared';
 import { eq } from 'drizzle-orm';
 import { CompanionAgentSession } from '../agent/companionAgent.js';
-import type { BuddyModelRuntime } from '../agent/modelFactory.js';
+import {
+  COMPANION_HISTORY_SOFT_CAP_TOKENS,
+  computeHistoryTokenBudget,
+  estimateTextTokens,
+} from '../agent/contextManager.js';
+import type {
+  BuddyModelRuntime,
+  ModelRuntimeResolver,
+  ResolvedVoiceRuntime,
+} from '../agent/modelFactory.js';
 import type { BuddyDB } from '../db/client.js';
 import {
   charactersTable,
@@ -29,6 +38,7 @@ import {
   getRecentIsolatedHistory,
   parseMemory,
 } from './memoryService.js';
+import { parseCharacterModelOverride } from './modelConfigService.js';
 import { processCompletedSession } from './postSessionProcessor.js';
 import { buildCompanionSystemPrompt } from './promptBuilder.js';
 import { SentenceChunker } from './sentenceChunker.js';
@@ -58,6 +68,12 @@ interface ActiveSessionState {
   singleSessionReminderMin: number;
   remindedSingleSession: boolean;
   agent: CompanionAgentSession;
+  voiceRuntime: {
+    asr: ASRProvider;
+    tts: TTSProvider;
+    defaultSpeedRatio: number;
+    defaultVolumeRatio: number;
+  };
   ttsAbortController: AbortController | null;
   asrStream: ASRStreamSession | null;
   activeTurnId: number;
@@ -76,8 +92,9 @@ export interface VoiceSessionLogger {
 
 export interface VoiceSessionControllerDeps {
   db: BuddyDB;
-  runtime: BuddyModelRuntime;
-  voiceProviders: { asr: ASRProvider; tts: TTSProvider };
+  modelResolver?: ModelRuntimeResolver;
+  runtime?: BuddyModelRuntime;
+  voiceProviders?: { asr: ASRProvider; tts: TTSProvider };
   sendEvent: (event: WsServerEvent) => void;
   logger: VoiceSessionLogger;
 }
@@ -103,7 +120,7 @@ export class VoiceSessionController {
   async startSession(childId: string, characterId: string): Promise<void> {
     await this.finalize();
 
-    const { db, runtime, voiceProviders, sendEvent } = this.deps;
+    const { db, sendEvent } = this.deps;
     const child = db
       .select()
       .from(childrenTable)
@@ -123,6 +140,27 @@ export class VoiceSessionController {
       });
       return;
     }
+
+    const characterOverride = parseCharacterModelOverride(character.modelOverrideJson);
+    const companionRuntime = this.deps.modelResolver
+      ? this.deps.modelResolver.resolve('companion', characterOverride)
+      : this.deps.runtime!;
+    const resolvedVoice: ResolvedVoiceRuntime | null = this.deps.modelResolver
+      ? this.deps.modelResolver.resolveVoice()
+      : null;
+    const voiceRuntime = resolvedVoice
+      ? {
+          asr: resolvedVoice.asr,
+          tts: resolvedVoice.tts,
+          defaultSpeedRatio: resolvedVoice.config.defaultSpeedRatio,
+          defaultVolumeRatio: resolvedVoice.config.defaultVolumeRatio,
+        }
+      : {
+          asr: this.deps.voiceProviders!.asr,
+          tts: this.deps.voiceProviders!.tts,
+          defaultSpeedRatio: 1.0,
+          defaultVolumeRatio: 1.0,
+        };
 
     const lore = JSON.parse(character.loreJson) as CharacterLore;
     const peerRelations = JSON.parse(character.peerRelationsJson) as PeerRelation[];
@@ -148,10 +186,29 @@ export class VoiceSessionController {
       dailyLimitWrapup: guard.dailyLimitReached,
     });
 
-    // Strictly isolated history for this (childId, characterId) pair only
-    const history = relation.hasMet
-      ? getRecentIsolatedHistory(db, child.id, character.id, 10)
+    // Strictly isolated history for this (childId, characterId) pair only.
+    // Bootstrap from recent sessions within 50% of the model's automatic history token budget.
+    const rawHistory = relation.hasMet
+      ? getRecentIsolatedHistory(db, child.id, character.id, 60)
       : [];
+    const bootstrapBudget = Math.floor(
+      computeHistoryTokenBudget({
+        contextWindow: companionRuntime.model.contextWindow,
+        maxTokens: companionRuntime.model.maxTokens,
+        systemPrompt,
+        toolCount: canRenderCanvas ? 1 : 0,
+        softCapTokens: COMPANION_HISTORY_SOFT_CAP_TOKENS,
+      }) * 0.5,
+    );
+    const history: typeof rawHistory = [];
+    let bootstrapTokens = 0;
+    for (let i = rawHistory.length - 1; i >= 0; i--) {
+      const m = rawHistory[i]!;
+      const t = 6 + estimateTextTokens(m.content);
+      if (history.length > 0 && bootstrapTokens + t > bootstrapBudget) break;
+      bootstrapTokens += t;
+      history.unshift(m);
+    }
 
     const sessionId = `sess_${crypto.randomUUID()}`;
     const nowIso = new Date().toISOString();
@@ -217,7 +274,7 @@ export class VoiceSessionController {
       sessionId,
       systemPrompt,
       history,
-      runtime,
+      runtime: companionRuntime,
       tools,
     });
 
@@ -234,6 +291,7 @@ export class VoiceSessionController {
       singleSessionReminderMin: child.singleSessionReminderMin,
       remindedSingleSession: false,
       agent,
+      voiceRuntime,
       ttsAbortController: null,
       asrStream: null,
       activeTurnId: 0,
@@ -263,7 +321,7 @@ export class VoiceSessionController {
       bedtimeActive: guard.bedtimeActive,
       dailyLimitReached: guard.dailyLimitReached,
       remainingSeconds: guard.remainingSeconds,
-      voiceMode: voiceProviders.tts.mode === 'volcengine' ? 'volcengine' : 'browser_fallback',
+      voiceMode: voiceRuntime.tts.mode === 'volcengine' ? 'volcengine' : 'browser_fallback',
     });
   }
 
@@ -273,7 +331,7 @@ export class VoiceSessionController {
     if (pcmBuf.length === 0) return;
 
     if (!this.active.asrStream) {
-      this.active.asrStream = this.deps.voiceProviders.asr.openStream();
+      this.active.asrStream = this.active.voiceRuntime.asr.openStream();
     }
     this.active.asrStream.pushPcm16(pcmBuf);
   }
@@ -286,7 +344,7 @@ export class VoiceSessionController {
     sess.asrStream = null;
 
     let transcript = '';
-    if (this.deps.voiceProviders.asr.mode === 'volcengine' && stream) {
+    if (sess.voiceRuntime.asr.mode === 'volcengine' && stream) {
       transcript = await stream.finish();
     } else if (fallbackText) {
       stream?.abort();
@@ -425,7 +483,10 @@ export class VoiceSessionController {
     });
 
     // Generate interactive HTML+SVG asynchronously so real-time voice is never stalled
-    void generateInteractiveCanvas(this.deps.runtime, {
+    const canvasRuntime = this.deps.modelResolver
+      ? this.deps.modelResolver.resolve('visual_canvas')
+      : this.deps.runtime!;
+    void generateInteractiveCanvas(canvasRuntime, {
       title: params.title,
       visualType: params.visualType,
       summary: params.summary,
@@ -485,7 +546,10 @@ export class VoiceSessionController {
 
     addDailyUsageSeconds(this.deps.db, sess.childId, durationSec);
 
-    void processCompletedSession(this.deps.db, this.deps.runtime, sess.sessionId).catch((err) => {
+    const postSessionRuntime = this.deps.modelResolver
+      ? this.deps.modelResolver.resolve('post_session')
+      : this.deps.runtime!;
+    void processCompletedSession(this.deps.db, postSessionRuntime, sess.sessionId).catch((err) => {
       this.deps.logger.error({ err, sessionId: sess.sessionId }, 'Post-session pipeline failed');
     });
   }
@@ -508,7 +572,7 @@ export class VoiceSessionController {
     if (!cleaned || sess.ended) return;
     sess.lastUserUtterance = cleaned;
 
-    const { db, voiceProviders, sendEvent, logger } = this.deps;
+    const { db, sendEvent, logger } = this.deps;
     const turnStartMs = Date.now();
     let llmFirstTokenMs: number | null = null;
     let ttsFirstAudioMs: number | null = null;
@@ -574,12 +638,16 @@ export class VoiceSessionController {
 
     // Open a single persistent Seed-TTS 3.0 bidirectional WS stream for the entire turn
     const ttsStream =
-      voiceProviders.tts.mode === 'volcengine'
-        ? voiceProviders.tts.openStream(
+      sess.voiceRuntime.tts.mode === 'volcengine'
+        ? sess.voiceRuntime.tts.openStream(
             {
               voiceId: sess.voiceId,
-              speedRatio: guard.bedtimeActive ? 0.92 : 1.0,
-              volumeRatio: guard.bedtimeActive ? 0.85 : 1.0,
+              speedRatio: guard.bedtimeActive
+                ? Math.max(0.7, sess.voiceRuntime.defaultSpeedRatio * 0.92)
+                : sess.voiceRuntime.defaultSpeedRatio,
+              volumeRatio: guard.bedtimeActive
+                ? Math.max(0.5, sess.voiceRuntime.defaultVolumeRatio * 0.85)
+                : sess.voiceRuntime.defaultVolumeRatio,
               signal: ttsController.signal,
             },
             (chunk) => {

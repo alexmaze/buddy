@@ -1,8 +1,33 @@
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import WebSocket from 'ws';
+import type { VoiceModelStoredConfig } from '@buddy/shared';
 import type { AppConfig } from '../../config.js';
 import type { ASRProvider, ASRStreamSession } from '../interfaces.js';
+
+export interface VolcAsrConfig {
+  apiKey: string;
+  endpoint: string;
+  resourceId: string;
+}
+
+function normalizeAsrConfig(input: AppConfig | VoiceModelStoredConfig | VolcAsrConfig): VolcAsrConfig {
+  if ('volcSpeechApiKey' in input) {
+    return {
+      apiKey: input.volcSpeechApiKey,
+      endpoint: 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel',
+      resourceId: input.volcAsrResourceId,
+    };
+  }
+  if ('asrEndpoint' in input) {
+    return {
+      apiKey: input.apiKey,
+      endpoint: input.asrEndpoint,
+      resourceId: input.asrResourceId,
+    };
+  }
+  return input;
+}
 
 const PROTOCOL_VERSION = 0b0001;
 const HEADER_SIZE = 0b0001; // 4 bytes
@@ -70,17 +95,17 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
   private readonly resultPromise: Promise<string>;
   private finishTimer: NodeJS.Timeout | null = null;
 
-  constructor(config: AppConfig) {
+  constructor(config: VolcAsrConfig) {
     this.resultPromise = new Promise<string>((resolve, reject) => {
       this.resolveResult = resolve;
       this.rejectResult = reject;
     });
 
     const connectId = crypto.randomUUID();
-    this.ws = new WebSocket('wss://openspeech.bytedance.com/api/v3/sauc/bigmodel', {
+    this.ws = new WebSocket(config.endpoint, {
       headers: {
-        'x-api-key': config.volcSpeechApiKey,
-        'X-Api-Resource-Id': config.volcAsrResourceId,
+        'x-api-key': config.apiKey,
+        'X-Api-Resource-Id': config.resourceId,
         'X-Api-Connect-Id': connectId,
       },
     });
@@ -233,10 +258,13 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
  */
 export class VolcengineSeedAsrProvider implements ASRProvider {
   readonly mode = 'volcengine' as const;
+  private readonly asrConfig: VolcAsrConfig;
 
-  constructor(private readonly config: AppConfig) {}
+  constructor(config: AppConfig | VoiceModelStoredConfig | VolcAsrConfig) {
+    this.asrConfig = normalizeAsrConfig(config);
+  }
 
   openStream(): ASRStreamSession {
-    return new VolcengineSeedAsrStreamSession(this.config);
+    return new VolcengineSeedAsrStreamSession(this.asrConfig);
   }
 }

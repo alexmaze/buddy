@@ -1,6 +1,13 @@
 import { useState } from 'react';
-import type { CharacterExpression, ParentCharacterDTO } from '@buddy/shared';
-import { Plus, RefreshCw, Sparkles, Upload, Wand2 } from 'lucide-react';
+import type {
+  CharacterExpression,
+  CharacterModelOverrideConfig,
+  ModelSettingsPublicDTO,
+  ModelThinkingLevel,
+  ParentCharacterDTO,
+} from '@buddy/shared';
+import { Cpu, Plus, RefreshCw, Sparkles, Upload, Wand2 } from 'lucide-react';
+import { THINKING_LEVELS } from '@/components/parent/ModelConfigTab';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -17,6 +24,7 @@ import { api } from '@/lib/api';
 interface CharacterWorkshopTabProps {
   pinToken: string;
   characters: ParentCharacterDTO[];
+  modelSettings: ModelSettingsPublicDTO | null;
   onRefresh: () => Promise<void>;
 }
 
@@ -42,6 +50,7 @@ const EXPRESSIONS: Array<{ key: CharacterExpression; label: string }> = [
 export function CharacterWorkshopTab({
   pinToken,
   characters,
+  modelSettings,
   onRefresh,
 }: CharacterWorkshopTabProps) {
   const [editorOpen, setEditorOpen] = useState(false);
@@ -60,6 +69,45 @@ export function CharacterWorkshopTab({
   const [themeColor, setThemeColor] = useState('#3B9EFF');
   const [accentColor, setAccentColor] = useState('#FFD166');
 
+  // Optional per-character model override states
+  const [overrideEnabled, setOverrideEnabled] = useState(false);
+  const [overrideProviderId, setOverrideProviderId] = useState('volcengine-ark');
+  const [overrideModelId, setOverrideModelId] = useState('');
+  const [overrideContextWindow, setOverrideContextWindow] = useState(128000);
+  const [overrideMaxTokens, setOverrideMaxTokens] = useState(4096);
+  const [overrideThinkingLevel, setOverrideThinkingLevel] = useState<ModelThinkingLevel>('off');
+  const [overrideTemperature, setOverrideTemperature] = useState<string>('');
+  const [overrideTimeoutMs, setOverrideTimeoutMs] = useState<string>('30000');
+
+  const initOverrideFromDefaults = (override: CharacterModelOverrideConfig | null) => {
+    const base = modelSettings?.slots.companion;
+    const defaultProvider =
+      override?.providerId ??
+      base?.providerId ??
+      modelSettings?.providers[0]?.id ??
+      'volcengine-ark';
+    setOverrideEnabled(Boolean(override?.enabled));
+    setOverrideProviderId(defaultProvider);
+    setOverrideModelId(override?.modelId ?? base?.modelId ?? '');
+    setOverrideContextWindow(override?.contextWindow ?? base?.contextWindow ?? 128000);
+    setOverrideMaxTokens(override?.maxTokens ?? base?.maxTokens ?? 4096);
+    setOverrideThinkingLevel(override?.thinkingLevel ?? base?.thinkingLevel ?? 'off');
+    setOverrideTemperature(
+      override?.temperature != null
+        ? String(override.temperature)
+        : base?.temperature != null
+          ? String(base.temperature)
+          : '',
+    );
+    setOverrideTimeoutMs(
+      override?.timeoutMs != null
+        ? String(override.timeoutMs)
+        : base?.timeoutMs != null
+          ? String(base.timeoutMs)
+          : '30000',
+    );
+  };
+
   const openCreate = () => {
     setEditing(null);
     setName('');
@@ -71,6 +119,7 @@ export function CharacterWorkshopTab({
     setVoiceId(VOICE_PRESETS[0]!.id);
     setThemeColor('#10B981');
     setAccentColor('#FDE047');
+    initOverrideFromDefaults(null);
     setEditorOpen(true);
   };
 
@@ -85,6 +134,7 @@ export function CharacterWorkshopTab({
     setVoiceId(ch.voiceId);
     setThemeColor(ch.lore.themeColor);
     setAccentColor(ch.lore.accentColor);
+    initOverrideFromDefaults(ch.modelOverride);
     setEditorOpen(true);
   };
 
@@ -115,10 +165,34 @@ export function CharacterWorkshopTab({
         greetingHint: editing?.lore.greetingHint ?? '',
       };
 
+      const modelOverride: CharacterModelOverrideConfig | null =
+        overrideEnabled && overrideModelId.trim()
+          ? {
+              enabled: true,
+              providerId: overrideProviderId,
+              modelId: overrideModelId.trim(),
+              contextWindow: Math.round(overrideContextWindow || 128000),
+              maxTokens: Math.round(overrideMaxTokens || 4096),
+              thinkingLevel: overrideThinkingLevel,
+              temperature: overrideTemperature === '' ? null : Number(overrideTemperature),
+              timeoutMs: overrideTimeoutMs === '' ? null : Math.round(Number(overrideTimeoutMs)),
+            }
+          : null;
+
       if (editing) {
-        await api.updateCharacter(pinToken, editing.id, { name: name.trim(), voiceId, lore });
+        await api.updateCharacter(pinToken, editing.id, {
+          name: name.trim(),
+          voiceId,
+          lore,
+          modelOverride,
+        });
       } else {
-        await api.createCharacter(pinToken, { name: name.trim(), voiceId, lore });
+        await api.createCharacter(pinToken, {
+          name: name.trim(),
+          voiceId,
+          lore,
+          modelOverride,
+        });
       }
       setEditorOpen(false);
       await onRefresh();
@@ -195,6 +269,12 @@ export function CharacterWorkshopTab({
                       <Badge variant={ch.isActive ? 'secondary' : 'outline'}>
                         {ch.isActive ? '已启用' : '已停用'}
                       </Badge>
+                      {ch.modelOverride?.enabled && (
+                        <Badge variant="outline" className="text-[10px] font-normal text-amber-700 border-amber-200 bg-amber-50">
+                          <Cpu className="mr-1 h-3 w-3" />
+                          {ch.modelOverride.modelId}
+                        </Badge>
+                      )}
                     </CardTitle>
                     <CardDescription className="text-xs">
                       音色：{VOICE_PRESETS.find((v) => v.id === ch.voiceId)?.label ?? ch.voiceId}
@@ -385,6 +465,127 @@ export function CharacterWorkshopTab({
                 </div>
               </div>
             </div>
+
+            {/* Collapsible per-character model override */}
+            <details
+              open={overrideEnabled}
+              className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-xs"
+            >
+              <summary className="flex cursor-pointer select-none items-center justify-between font-semibold text-slate-700">
+                <span className="flex items-center gap-1.5">
+                  <Cpu className="h-3.5 w-3.5 text-amber-500" />
+                  高级：自定义对话模型（默认继承全局陪伴对话）
+                </span>
+                <span className="text-[11px] font-normal text-slate-500">
+                  {overrideEnabled ? '已启用覆盖' : '继承全局'}
+                </span>
+              </summary>
+              <div className="mt-3 space-y-3">
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={overrideEnabled}
+                    onChange={(e) => setOverrideEnabled(e.target.checked)}
+                    className="rounded border-slate-300"
+                  />
+                  为该角色单独指定大模型与上下文/思考等级
+                </label>
+
+                {overrideEnabled && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <label className="space-y-1">
+                      <span className="text-slate-600">模型供应商</span>
+                      <select
+                        value={overrideProviderId}
+                        onChange={(e) => setOverrideProviderId(e.target.value)}
+                        className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                      >
+                        {(modelSettings?.providers ?? []).map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} ({p.id})
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-600">模型 ID</span>
+                      <Input
+                        value={overrideModelId}
+                        onChange={(e) => setOverrideModelId(e.target.value)}
+                        placeholder="如 doubao-seed-1-6-250615"
+                        className="h-9 text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-600">思考等级</span>
+                      <select
+                        value={overrideThinkingLevel}
+                        onChange={(e) =>
+                          setOverrideThinkingLevel(e.target.value as ModelThinkingLevel)
+                        }
+                        className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                      >
+                        {THINKING_LEVELS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-600">上下文窗口</span>
+                      <Input
+                        type="number"
+                        min={1024}
+                        max={2000000}
+                        step={1024}
+                        value={overrideContextWindow}
+                        onChange={(e) => setOverrideContextWindow(Number(e.target.value) || 128000)}
+                        className="h-9 text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-600">最大输出 Token</span>
+                      <Input
+                        type="number"
+                        min={128}
+                        max={200000}
+                        step={256}
+                        value={overrideMaxTokens}
+                        onChange={(e) => setOverrideMaxTokens(Number(e.target.value) || 4096)}
+                        className="h-9 text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-600">温度（可选）</span>
+                      <Input
+                        type="number"
+                        min={0}
+                        max={2}
+                        step={0.1}
+                        value={overrideTemperature}
+                        placeholder="留空走默认"
+                        onChange={(e) => setOverrideTemperature(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-slate-600">超时 ms（可选）</span>
+                      <Input
+                        type="number"
+                        min={1000}
+                        max={600000}
+                        step={1000}
+                        value={overrideTimeoutMs}
+                        placeholder="如 30000"
+                        onChange={(e) => setOverrideTimeoutMs(e.target.value)}
+                        className="h-9 text-xs"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
+            </details>
 
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setEditorOpen(false)}>

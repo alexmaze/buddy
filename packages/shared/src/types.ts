@@ -138,7 +138,7 @@ export interface ParentDashboardDTO {
   recentSummaries: SessionSummaryDTO[];
   unresolvedAlertCount: number;
   aiMode: {
-    llmMode: 'volcengine' | 'mock';
+    llmMode: 'volcengine' | 'live' | 'mock';
     asrMode: 'volcengine' | 'mock';
     ttsMode: 'volcengine' | 'mock';
   };
@@ -252,6 +252,279 @@ export interface ParentCharacterDTO {
   voiceId: string;
   expressions: Record<CharacterExpression, string>;
   peerRelations: PeerRelation[];
+  modelOverride: CharacterModelOverrideConfig | null;
   isActive: boolean;
   createdAt: string;
+}
+
+// ==========================================
+// Model & Voice Configuration Center
+// ==========================================
+
+export const ModelApiProtocolSchema = z.enum([
+  'openai-completions',
+  'openai-responses',
+  'anthropic-messages',
+  'google-generative-ai',
+]);
+export type ModelApiProtocol = z.infer<typeof ModelApiProtocolSchema>;
+
+export const ModelThinkingLevelSchema = z.enum([
+  'off',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+]);
+export type ModelThinkingLevel = z.infer<typeof ModelThinkingLevelSchema>;
+
+export const ModelThinkingFormatSchema = z.enum([
+  'auto',
+  'volcengine',
+  'openai',
+  'deepseek',
+  'qwen',
+  'openrouter',
+]);
+export type ModelThinkingFormat = z.infer<typeof ModelThinkingFormatSchema>;
+
+export const ModelSlotIdSchema = z.enum([
+  'companion',
+  'manager',
+  'post_session',
+  'visual_canvas',
+  'character_generator',
+]);
+export type ModelSlotId = z.infer<typeof ModelSlotIdSchema>;
+
+export const ModelProviderInputSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(80),
+  api: ModelApiProtocolSchema.default('openai-completions'),
+  baseUrl: z.string().min(1).max(500),
+  /** Empty string or undefined on update preserves the stored secret. */
+  apiKey: z.string().max(2000).optional(),
+  clearApiKey: z.boolean().optional(),
+  thinkingFormat: ModelThinkingFormatSchema.default('auto'),
+  headers: z.record(z.string(), z.string()).default({}),
+  enabled: z.boolean().default(true),
+});
+export type ModelProviderInput = z.infer<typeof ModelProviderInputSchema>;
+
+export interface ModelProviderStoredConfig {
+  id: string;
+  name: string;
+  api: ModelApiProtocol;
+  baseUrl: string;
+  apiKey: string;
+  thinkingFormat: ModelThinkingFormat;
+  headers: Record<string, string>;
+  enabled: boolean;
+}
+
+export interface ModelProviderPublicDTO {
+  id: string;
+  name: string;
+  api: ModelApiProtocol;
+  baseUrl: string;
+  hasApiKey: boolean;
+  apiKeyMasked: string;
+  thinkingFormat: ModelThinkingFormat;
+  headers: Record<string, string>;
+  enabled: boolean;
+}
+
+export const ModelSlotConfigSchema = z
+  .object({
+    /** For non-companion slots, false means inherit the global companion slot config. */
+    enabled: z.boolean().default(true),
+    providerId: z.string().min(1).max(64),
+    modelId: z.string().max(200),
+    contextWindow: z.number().int().min(512).max(10_000_000).default(128000),
+    maxTokens: z.number().int().min(1).max(1_000_000).default(8192),
+    maxHistoryMessages: z.number().int().min(0).max(500).nullable().optional(),
+    thinkingLevel: ModelThinkingLevelSchema.default('off'),
+    temperature: z.number().min(0).max(2).nullable().optional(),
+    timeoutMs: z.number().int().min(500).max(1_800_000).nullable().optional(),
+  })
+  .refine((val) => !val.enabled || val.modelId.trim().length > 0, {
+    message: '启用独立配置时模型 ID 不能为空',
+    path: ['modelId'],
+  });
+export type ModelSlotConfig = z.infer<typeof ModelSlotConfigSchema>;
+
+export const CharacterModelOverrideSchema = ModelSlotConfigSchema;
+export type CharacterModelOverrideConfig = z.infer<typeof CharacterModelOverrideSchema>;
+
+export const VoiceModelConfigInputSchema = z.object({
+  enabled: z.boolean().default(true),
+  provider: z.literal('volcengine').default('volcengine'),
+  /** Empty string or undefined on update preserves the stored secret. */
+  apiKey: z.string().max(2000).optional(),
+  clearApiKey: z.boolean().optional(),
+  asrEndpoint: z.string().max(500).default('wss://openspeech.bytedance.com/api/v3/sauc/bigmodel'),
+  asrResourceId: z.string().max(200).default('volc.seedasr.sauc.duration'),
+  ttsBaseUrl: z.string().max(500).default('https://voice.cn-beijing.volces.com/api/v3'),
+  ttsModelId: z.string().max(200).default('doubao-seed-tts-3.0'),
+  defaultSpeedRatio: z.number().min(0.5).max(2.0).default(1.0),
+  defaultVolumeRatio: z.number().min(0.1).max(2.0).default(1.0),
+});
+export type VoiceModelConfigInput = z.infer<typeof VoiceModelConfigInputSchema>;
+
+export interface VoiceModelStoredConfig {
+  enabled: boolean;
+  provider: 'volcengine';
+  apiKey: string;
+  asrEndpoint: string;
+  asrResourceId: string;
+  ttsBaseUrl: string;
+  ttsModelId: string;
+  defaultSpeedRatio: number;
+  defaultVolumeRatio: number;
+}
+
+export interface VoiceModelPublicDTO {
+  enabled: boolean;
+  provider: 'volcengine';
+  hasApiKey: boolean;
+  apiKeyMasked: string;
+  asrEndpoint: string;
+  asrResourceId: string;
+  ttsBaseUrl: string;
+  ttsModelId: string;
+  defaultSpeedRatio: number;
+  defaultVolumeRatio: number;
+}
+
+export const ModelSettingsUpdateSchema = z.object({
+  providers: z
+    .array(ModelProviderInputSchema)
+    .min(1)
+    .refine(
+      (list) => new Set(list.map((p) => p.id.trim())).size === list.length,
+      { message: '供应商 ID 不能重复' },
+    ),
+  slots: z.object({
+    companion: ModelSlotConfigSchema,
+    manager: ModelSlotConfigSchema,
+    post_session: ModelSlotConfigSchema,
+    visual_canvas: ModelSlotConfigSchema,
+    character_generator: ModelSlotConfigSchema,
+  }),
+  voice: VoiceModelConfigInputSchema,
+});
+export type ModelSettingsUpdateInput = z.infer<typeof ModelSettingsUpdateSchema>;
+
+export interface ModelSettingsPublicDTO {
+  providers: ModelProviderPublicDTO[];
+  slots: Record<ModelSlotId, ModelSlotConfig>;
+  voice: VoiceModelPublicDTO;
+  effectiveModes: {
+    slots: Record<ModelSlotId, 'live' | 'mock'>;
+    asrMode: 'volcengine' | 'mock';
+    ttsMode: 'volcengine' | 'mock';
+  };
+}
+
+export interface ModelConnectionTestResultDTO {
+  ok: boolean;
+  latencyMs: number;
+  resolvedMode: 'live' | 'mock';
+  providerName?: string;
+  modelId?: string;
+  replyPreview?: string;
+  error?: string;
+}
+
+export interface VoiceConnectionTestResultDTO {
+  ok: boolean;
+  latencyMs: number;
+  asrOk: boolean;
+  ttsOk: boolean;
+  asrMessage: string;
+  ttsMessage: string;
+}
+
+// ==========================================
+// Full System Config Export / Import Bundle
+// ==========================================
+
+export const ExportedCharacterLoreSchema = z.object({
+  identity: z.string().min(1).max(300),
+  personality: z.array(z.string()).default([]),
+  hobbies: z.array(z.string()).default([]),
+  quirks: z.array(z.string()).default([]),
+  catchphrases: z.array(z.string()).default([]),
+  speakingStyle: z.string().min(1).max(300),
+  favoriteTopics: z.array(z.string()).default([]),
+  themeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#3B9EFF'),
+  accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#FFD166'),
+  greetingHint: z.string().max(100).default(''),
+});
+
+export const ExportedPeerRelationSchema = z.object({
+  characterSlug: z.string(),
+  characterName: z.string(),
+  impression: z.string(),
+});
+
+export const ExportedCharacterSchema = z.object({
+  slug: z.string().min(1).max(60),
+  name: z.string().min(1).max(30),
+  lore: ExportedCharacterLoreSchema,
+  voiceProvider: z.string().default('volcengine'),
+  voiceId: z.string().min(1),
+  expressions: z.record(z.string(), z.string()).default({}),
+  peerRelations: z.array(ExportedPeerRelationSchema).default([]),
+  modelOverride: CharacterModelOverrideSchema.nullable().default(null),
+  isActive: z.boolean().default(true),
+});
+export type ExportedCharacter = z.infer<typeof ExportedCharacterSchema>;
+
+export const ExportedChildConfigSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(30),
+  ageGroup: AgeGroupSchema.default('7yo'),
+  subtitleMode: SubtitleModeSchema.default('pinyin'),
+  singleSessionReminderMin: z.number().int().min(5).max(120).default(20),
+  dailyLimitMin: z.number().int().min(5).max(240).default(45),
+  bedtimeStart: z.string().regex(/^\d{2}:\d{2}$/).default('21:00'),
+  bedtimeEnd: z.string().regex(/^\d{2}:\d{2}$/).default('07:00'),
+});
+export type ExportedChildConfig = z.infer<typeof ExportedChildConfigSchema>;
+
+export const BuddyConfigBundleSchema = z.object({
+  schemaVersion: z.literal(1),
+  exportedAt: z.string(),
+  modelSettings: ModelSettingsUpdateSchema.optional(),
+  characters: z.array(ExportedCharacterSchema).optional(),
+  children: z.array(ExportedChildConfigSchema).optional(),
+});
+export type BuddyConfigBundle = z.infer<typeof BuddyConfigBundleSchema>;
+
+export const ConfigImportOptionsSchema = z.object({
+  importModelSettings: z.boolean().default(true),
+  importCharacters: z.boolean().default(true),
+  importChildren: z.boolean().default(true),
+});
+export type ConfigImportOptions = z.infer<typeof ConfigImportOptionsSchema>;
+
+export const ConfigImportRequestSchema = z.object({
+  bundle: BuddyConfigBundleSchema,
+  options: ConfigImportOptionsSchema.default({
+    importModelSettings: true,
+    importCharacters: true,
+    importChildren: true,
+  }),
+});
+export type ConfigImportRequest = z.infer<typeof ConfigImportRequestSchema>;
+
+export interface ConfigImportResultDTO {
+  ok: true;
+  importedModelSettings: boolean;
+  charactersUpdated: number;
+  charactersCreated: number;
+  childrenUpdated: number;
+  childrenCreated: number;
 }

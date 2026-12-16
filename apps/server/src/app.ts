@@ -5,7 +5,10 @@ import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { createModelRuntime, type BuddyModelRuntime } from './agent/modelFactory.js';
+import {
+  ModelRuntimeResolver,
+  type BuddyModelRuntime,
+} from './agent/modelFactory.js';
 import type { AppConfig } from './config.js';
 import { openDatabase, type DatabaseHandle } from './db/client.js';
 import { seedDatabase } from './db/seed.js';
@@ -13,7 +16,6 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerChildRoutes } from './routes/child.js';
 import { registerParentRoutes } from './routes/parent.js';
 import { registerWsChatRoute } from './routes/wsChat.js';
-import { createVoiceProviders } from './voice/mock/mockVoiceProviders.js';
 
 export interface CreateAppOptions {
   config: AppConfig;
@@ -25,6 +27,7 @@ export interface BuddyAppContext {
   app: FastifyInstance;
   dbHandle: DatabaseHandle;
   aiRuntime: BuddyModelRuntime;
+  modelResolver: ModelRuntimeResolver;
 }
 
 export async function createApp(options: CreateAppOptions): Promise<BuddyAppContext> {
@@ -33,8 +36,8 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
   const dbHandle = openDatabase(config.databasePath);
   seedDatabase(dbHandle.db, config);
 
-  const aiRuntime = createModelRuntime(config, forceMockAi);
-  const voiceProviders = createVoiceProviders(config, forceMockAi);
+  const modelResolver = new ModelRuntimeResolver(dbHandle.db, config, forceMockAi);
+  const aiRuntime = modelResolver.resolve('companion');
 
   const app = Fastify({
     logger: config.nodeEnv !== 'test',
@@ -49,17 +52,21 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
   });
   await app.register(websocket);
 
-  app.get('/api/health', async () => ({
-    status: 'ok',
-    llmMode: aiRuntime.mode,
-    asrMode: voiceProviders.asr.mode,
-    ttsMode: voiceProviders.tts.mode,
-  }));
+  app.get('/api/health', async () => {
+    const companion = modelResolver.resolve('companion');
+    const voice = modelResolver.resolveVoice();
+    return {
+      status: 'ok',
+      llmMode: companion.mode,
+      asrMode: voice.asr.mode,
+      ttsMode: voice.tts.mode,
+    };
+  });
 
   registerAuthRoutes(app, dbHandle.db, config);
   registerChildRoutes(app, dbHandle.db, config);
-  registerParentRoutes(app, dbHandle.db, config, aiRuntime, voiceProviders);
-  registerWsChatRoute(app, dbHandle.db, config, aiRuntime, voiceProviders);
+  registerParentRoutes(app, dbHandle.db, config, modelResolver, forceMockAi);
+  registerWsChatRoute(app, dbHandle.db, config, modelResolver);
 
   // Serve user-uploaded & AI-generated character avatars
   fs.mkdirSync(config.uploadsDir, { recursive: true });
@@ -90,5 +97,5 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
     dbHandle.close();
   });
 
-  return { app, dbHandle, aiRuntime };
+  return { app, dbHandle, aiRuntime, modelResolver };
 }

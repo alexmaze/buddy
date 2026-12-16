@@ -3,6 +3,12 @@ import { Agent, type AgentTool } from '@mariozechner/pi-agent-core';
 import { Type } from '@mariozechner/pi-ai';
 import type { ManagerMessageDTO, ManagerToolActionDTO } from '@buddy/shared';
 import { asc, desc, eq } from 'drizzle-orm';
+import {
+  clearManagerCompactionCheckpoint,
+  createTokenBudgetTransformContext,
+  MANAGER_HISTORY_SOFT_CAP_TOKENS,
+  prepareManagerContext,
+} from './contextManager.js';
 import type { BuddyModelRuntime } from './modelFactory.js';
 import type { BuddyDB } from '../db/client.js';
 import {
@@ -55,6 +61,7 @@ export function listManagerMessages(db: BuddyDB, childId: string): ManagerMessag
 
 export function clearManagerMessages(db: BuddyDB, childId: string): void {
   db.delete(managerMessagesTable).where(eq(managerMessagesTable.childId, childId)).run();
+  clearManagerCompactionCheckpoint(db, childId);
 }
 
 function buildChildOverviewSnapshot(db: BuddyDB, childId: string) {
@@ -128,6 +135,7 @@ export async function runManagerChatTurn(
   runtime: BuddyModelRuntime,
   childId: string,
   parentText: string,
+  compactorRuntime?: BuddyModelRuntime,
 ): Promise<{ userMessage: ManagerMessageDTO; replyMessage: ManagerMessageDTO }> {
   const cleaned = parentText.trim();
   const nowIso = new Date().toISOString();
@@ -342,9 +350,25 @@ export async function runManagerChatTurn(
     },
   ];
 
-  // Load recent manager history (excluding the just-inserted user message)
-  const historyRows = listManagerMessages(db, childId).slice(0, -1).slice(-12);
-  const initialMessages = historyRows.map((m) =>
+  // Load all prior manager history (excluding the just-inserted user message)
+  // and automatically compact older turns when exceeding the model's token budget.
+  const allPrior = listManagerMessages(db, childId).slice(0, -1);
+  const compactedCtx = await prepareManagerContext({
+    db,
+    childId,
+    allPriorMessages: allPrior,
+    contextWindow: runtime.model.contextWindow,
+    maxTokens: runtime.model.maxTokens,
+    systemPrompt: MANAGER_SYSTEM_PROMPT,
+    toolCount: tools.length,
+    compactorRuntime: compactorRuntime ?? runtime,
+  });
+
+  const effectiveSystemPrompt = compactedCtx.summaryText
+    ? `${MANAGER_SYSTEM_PROMPT}\n\n【较早历史对话压缩摘要】\n${compactedCtx.summaryText}`
+    : MANAGER_SYSTEM_PROMPT;
+
+  const initialMessages = compactedCtx.keptMessages.map((m) =>
     m.role === 'parent'
       ? {
           role: 'user' as const,
@@ -374,14 +398,21 @@ export async function runManagerChatTurn(
   const manager = new Agent({
     sessionId: `mgr_${childId}`,
     initialState: {
-      systemPrompt: MANAGER_SYSTEM_PROMPT,
+      systemPrompt: effectiveSystemPrompt,
       model: runtime.model,
-      thinkingLevel: 'off',
+      thinkingLevel: runtime.thinkingLevel,
       tools,
       messages: initialMessages,
     },
     streamFn: runtime.streamFn,
     getApiKey: runtime.getApiKey,
+    transformContext: createTokenBudgetTransformContext({
+      contextWindow: runtime.model.contextWindow,
+      maxTokens: runtime.model.maxTokens,
+      getSystemPrompt: () => effectiveSystemPrompt,
+      toolCount: tools.length,
+      softCapTokens: MANAGER_HISTORY_SOFT_CAP_TOKENS,
+    }),
   });
 
   const unsub = manager.subscribe((ev) => {

@@ -1,12 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { WsClientEventSchema, type WsServerEvent } from '@buddy/shared';
 import type { WebSocket } from 'ws';
-import type { BuddyModelRuntime } from '../agent/modelFactory.js';
+import type { ModelRuntimeResolver } from '../agent/modelFactory.js';
 import type { AppConfig } from '../config.js';
 import type { BuddyDB } from '../db/client.js';
 import { FAMILY_COOKIE_NAME, verifyFamilyToken } from '../services/authService.js';
 import { VoiceSessionController } from '../services/voiceSessionController.js';
-import type { ASRProvider, TTSProvider } from '../voice/interfaces.js';
 
 function sendEvent(socket: WebSocket, event: WsServerEvent): void {
   if (socket.readyState === 1) {
@@ -18,8 +17,7 @@ export function registerWsChatRoute(
   app: FastifyInstance,
   db: BuddyDB,
   config: AppConfig,
-  runtime: BuddyModelRuntime,
-  voiceProviders: { asr: ASRProvider; tts: TTSProvider },
+  modelResolver: ModelRuntimeResolver,
 ): void {
   app.get('/ws/chat', { websocket: true }, (socket, request) => {
     const cookieToken = request.cookies?.[FAMILY_COOKIE_NAME];
@@ -35,8 +33,7 @@ export function registerWsChatRoute(
 
     const controller = new VoiceSessionController({
       db,
-      runtime,
-      voiceProviders,
+      modelResolver,
       sendEvent: (ev) => sendEvent(socket, ev),
       logger: app.log,
     });

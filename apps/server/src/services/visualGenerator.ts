@@ -196,7 +196,7 @@ export async function generateInteractiveCanvas(
     initialState: {
       systemPrompt: VISUAL_SYSTEM_PROMPT,
       model: runtime.model,
-      thinkingLevel: 'off',
+      thinkingLevel: runtime.thinkingLevel,
       tools: [],
       messages: [],
     },

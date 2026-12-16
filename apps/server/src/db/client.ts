@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS characters (
   voice_id TEXT NOT NULL,
   expressions_json TEXT NOT NULL,
   peer_relations_json TEXT NOT NULL DEFAULT '[]',
+  model_override_json TEXT,
   is_active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL
 );
@@ -159,6 +160,13 @@ export function openDatabase(dbPath: string): DatabaseHandle {
   }
   const sqlite = new Database(dbPath);
   sqlite.exec(INIT_SQL);
+
+  // Idempotent migration for existing databases created before model_override_json existed
+  const charCols = sqlite.prepare(`PRAGMA table_info(characters)`).all() as Array<{ name: string }>;
+  if (!charCols.some((c) => c.name === 'model_override_json')) {
+    sqlite.exec(`ALTER TABLE characters ADD COLUMN model_override_json TEXT`);
+  }
+
   const db = drizzle(sqlite, { schema });
   return {
     db,

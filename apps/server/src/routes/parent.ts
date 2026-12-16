@@ -20,6 +20,11 @@ import type {
 } from '@buddy/shared';
 import {
   CharacterExpressionSchema,
+  CharacterModelOverrideSchema,
+  ConfigImportRequestSchema,
+  ModelSettingsUpdateSchema,
+  ModelSlotIdSchema,
+  ModelThinkingLevelSchema,
   SubtitleModeSchema,
   WhisperScopeSchema,
   WhisperStatusSchema,
@@ -31,7 +36,7 @@ import {
   listManagerMessages,
   runManagerChatTurn,
 } from '../agent/managerAgent.js';
-import type { BuddyModelRuntime } from '../agent/modelFactory.js';
+import type { ModelRuntimeResolver } from '../agent/modelFactory.js';
 import type { AppConfig } from '../config.js';
 import type { BuddyDB } from '../db/client.js';
 import {
@@ -42,7 +47,17 @@ import {
   sessionsTable,
 } from '../db/schema.js';
 import { requireParentPin } from '../services/authService.js';
+import {
+  exportFullConfigBundle,
+  importFullConfigBundle,
+} from '../services/configTransferService.js';
 import { formatLocalDate, getGuardrailStatus } from '../services/guardrailService.js';
+import {
+  getStoredModelSettings,
+  parseCharacterModelOverride,
+  saveModelSettings,
+  toPublicModelSettingsDTO,
+} from '../services/modelConfigService.js';
 import { generateCharacterSvgExpressions } from '../services/visualGenerator.js';
 import {
   createWhisper,
@@ -50,7 +65,6 @@ import {
   listWhispersForChild,
   updateWhisper,
 } from '../services/whisperService.js';
-import type { ASRProvider, TTSProvider } from '../voice/interfaces.js';
 
 const EMPTY_EMOTION_COUNTS = (): Record<EmotionLabel, number> => ({
   happy: 0,
@@ -78,8 +92,8 @@ export function registerParentRoutes(
   app: FastifyInstance,
   db: BuddyDB,
   config: AppConfig,
-  aiRuntime: BuddyModelRuntime,
-  voiceProviders: { asr: ASRProvider; tts: TTSProvider },
+  modelResolver: ModelRuntimeResolver,
+  forceMockAi = false,
 ): void {
   const pinGuard = { preHandler: requireParentPin(config) };
 
@@ -189,15 +203,18 @@ export function registerParentRoutes(
       )
       .all();
 
+    const companionRuntime = modelResolver.resolve('companion');
+    const voiceRuntime = modelResolver.resolveVoice();
+
     const payload: ParentDashboardDTO = {
       child: childDto,
       emotionBarometer: days,
       recentSummaries,
       unresolvedAlertCount: unresolvedAlerts.length,
       aiMode: {
-        llmMode: aiRuntime.mode,
-        asrMode: voiceProviders.asr.mode,
-        ttsMode: voiceProviders.tts.mode,
+        llmMode: companionRuntime.mode,
+        asrMode: voiceRuntime.asr.mode,
+        ttsMode: voiceRuntime.tts.mode,
       },
     };
 
@@ -332,7 +349,15 @@ export function registerParentRoutes(
       .safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
 
-    const turn = await runManagerChatTurn(db, aiRuntime, body.data.childId, body.data.message);
+    const managerRuntime = modelResolver.resolve('manager');
+    const compactorRuntime = modelResolver.resolve('post_session');
+    const turn = await runManagerChatTurn(
+      db,
+      managerRuntime,
+      body.data.childId,
+      body.data.message,
+      compactorRuntime,
+    );
     return turn;
   });
 
@@ -402,8 +427,68 @@ export function registerParentRoutes(
     voiceId: ch.voiceId,
     expressions: JSON.parse(ch.expressionsJson) as Record<CharacterExpression, string>,
     peerRelations: JSON.parse(ch.peerRelationsJson) as PeerRelation[],
+    modelOverride: parseCharacterModelOverride(ch.modelOverrideJson),
     isActive: ch.isActive,
     createdAt: ch.createdAt,
+  });
+
+  // ==========================================
+  // Model & Voice Configuration Center
+  // ==========================================
+  app.get('/api/parent/model-settings', pinGuard, async () => {
+    const stored = getStoredModelSettings(db, config);
+    return toPublicModelSettingsDTO(stored, forceMockAi);
+  });
+
+  app.put('/api/parent/model-settings', pinGuard, async (request, reply) => {
+    const parsed = ModelSettingsUpdateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      const summary = parsed.error.issues
+        .map((i) => `${i.path.join('.') || 'root'}: ${i.message}`)
+        .join('；');
+      request.log.warn({ issues: parsed.error.issues }, 'Invalid model-settings payload');
+      return reply.status(400).send({
+        error: 'INVALID_PAYLOAD',
+        message: summary || 'INVALID_PAYLOAD',
+        details: parsed.error.flatten(),
+      });
+    }
+    const saved = saveModelSettings(db, config, parsed.data);
+    return toPublicModelSettingsDTO(saved, forceMockAi);
+  });
+
+  app.post('/api/parent/model-settings/test', pinGuard, async (request, reply) => {
+    const body = z
+      .object({
+        slotId: ModelSlotIdSchema.optional(),
+        providerId: z.string().min(1).max(64).optional(),
+        modelId: z.string().min(1).max(200).optional(),
+        thinkingLevel: ModelThinkingLevelSchema.optional(),
+      })
+      .safeParse(request.body ?? {});
+    if (!body.success) {
+      return reply.status(400).send({ error: 'INVALID_PAYLOAD', details: body.error.flatten() });
+    }
+    return modelResolver.testModelConnection(body.data);
+  });
+
+  app.post('/api/parent/model-settings/test-voice', pinGuard, async () => {
+    return modelResolver.testVoiceConnection();
+  });
+
+  // ==========================================
+  // Full System Config Export / Import
+  // ==========================================
+  app.get('/api/parent/config/export', pinGuard, async () => {
+    return exportFullConfigBundle(db, config);
+  });
+
+  app.post('/api/parent/config/import', pinGuard, async (request, reply) => {
+    const parsed = ConfigImportRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: 'INVALID_CONFIG_BUNDLE', details: parsed.error.flatten() });
+    }
+    return importFullConfigBundle(db, config, parsed.data);
   });
 
   app.get('/api/parent/characters', pinGuard, async () => {
@@ -418,6 +503,7 @@ export function registerParentRoutes(
         slug: z.string().min(1).max(40).optional(),
         voiceId: z.string().min(1).default('multi_female_tuanzi_v3_uranus_bigtts'),
         lore: CharacterLoreInputSchema,
+        modelOverride: CharacterModelOverrideSchema.nullable().optional(),
       })
       .safeParse(request.body);
     if (!body.success) {
@@ -455,6 +541,7 @@ export function registerParentRoutes(
         voiceId: body.data.voiceId,
         expressionsJson: JSON.stringify(expressions),
         peerRelationsJson: '[]',
+        modelOverrideJson: body.data.modelOverride ? JSON.stringify(body.data.modelOverride) : null,
         isActive: true,
         createdAt: now,
       })
@@ -478,16 +565,25 @@ export function registerParentRoutes(
         name: z.string().min(1).max(30).optional(),
         voiceId: z.string().min(1).optional(),
         lore: CharacterLoreInputSchema.optional(),
+        modelOverride: CharacterModelOverrideSchema.nullable().optional(),
         isActive: z.boolean().optional(),
       })
       .safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
+
+    const nextModelOverrideJson =
+      body.data.modelOverride === undefined
+        ? existing.modelOverrideJson
+        : body.data.modelOverride === null
+          ? null
+          : JSON.stringify(body.data.modelOverride);
 
     db.update(charactersTable)
       .set({
         name: body.data.name ? body.data.name.trim() : existing.name,
         voiceId: body.data.voiceId ?? existing.voiceId,
         loreJson: body.data.lore ? JSON.stringify(body.data.lore) : existing.loreJson,
+        modelOverrideJson: nextModelOverrideJson,
         isActive: body.data.isActive !== undefined ? body.data.isActive : existing.isActive,
       })
       .where(eq(charactersTable.id, characterId))

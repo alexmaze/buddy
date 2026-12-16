@@ -1,5 +1,9 @@
 import { Agent, type AgentMessage, type AgentTool } from '@mariozechner/pi-agent-core';
 import type { CharacterExpression } from '@buddy/shared';
+import {
+  COMPANION_HISTORY_SOFT_CAP_TOKENS,
+  createTokenBudgetTransformContext,
+} from './contextManager.js';
 import type { BuddyModelRuntime } from './modelFactory.js';
 
 const EXPRESSION_TAG_RE = /^\[expr:(idle|listening|thinking|happy|surprised|comforting|sleepy)\]\s*/;
@@ -10,7 +14,8 @@ export interface CompanionAgentOptions {
   history: Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }>;
   runtime: BuddyModelRuntime;
   tools?: AgentTool<any>[];
-  maxHistoryMessages?: number;
+  /** Optional token budget override (primarily for tests). */
+  historyBudgetTokens?: number;
 }
 
 export interface StreamTurnCallbacks {
@@ -32,11 +37,8 @@ export interface StreamTurnResult {
  */
 export class CompanionAgentSession {
   private readonly agent: Agent;
-  private readonly maxHistoryMessages: number;
 
   constructor(options: CompanionAgentOptions) {
-    this.maxHistoryMessages = options.maxHistoryMessages ?? 20;
-
     const initialMessages: AgentMessage[] = options.history.map((m) =>
       m.role === 'user'
         ? {
@@ -63,24 +65,35 @@ export class CompanionAgentSession {
           },
     );
 
+    const tools = options.tools ?? [];
+    let currentSystemPrompt = options.systemPrompt;
+
     this.agent = new Agent({
       sessionId: options.sessionId,
       initialState: {
         systemPrompt: options.systemPrompt,
         model: options.runtime.model,
-        thinkingLevel: 'off',
-        tools: options.tools ?? [],
+        thinkingLevel: options.runtime.thinkingLevel,
+        tools,
         messages: initialMessages,
       },
       streamFn: options.runtime.streamFn,
       getApiKey: options.runtime.getApiKey,
-      transformContext: async (messages) => {
-        if (messages.length <= this.maxHistoryMessages) {
-          return messages;
-        }
-        return messages.slice(-this.maxHistoryMessages);
-      },
+      transformContext: createTokenBudgetTransformContext({
+        contextWindow: options.runtime.model.contextWindow,
+        maxTokens: options.runtime.model.maxTokens,
+        getSystemPrompt: () => currentSystemPrompt,
+        toolCount: tools.length,
+        softCapTokens: COMPANION_HISTORY_SOFT_CAP_TOKENS,
+        budgetOverrideTokens: options.historyBudgetTokens,
+      }),
     });
+
+    const origUpdate = this.updateSystemPrompt.bind(this);
+    this.updateSystemPrompt = (nextPrompt: string) => {
+      currentSystemPrompt = nextPrompt;
+      origUpdate(nextPrompt);
+    };
   }
 
   updateSystemPrompt(nextPrompt: string): void {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   AuditMessageDTO,
   EmotionLabel,
+  ModelSettingsPublicDTO,
   ParentCharacterDTO,
   ParentDashboardDTO,
   SafetyAlertDTO,
@@ -10,9 +11,11 @@ import type {
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowUpDown,
   Bot,
   CheckCircle2,
   Clock,
+  Cpu,
   Eye,
   HeartPulse,
   MessageCircleHeart,
@@ -21,7 +24,9 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { CharacterWorkshopTab } from '@/components/parent/CharacterWorkshopTab';
+import { ConfigTransferDialog } from '@/components/parent/ConfigTransferDialog';
 import { ManagerChatTab } from '@/components/parent/ManagerChatTab';
+import { ModelConfigTab } from '@/components/parent/ModelConfigTab';
 import { WhispersTab } from '@/components/parent/WhispersTab';
 import {
   Bar,
@@ -64,6 +69,7 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
   const [dashboard, setDashboard] = useState<ParentDashboardDTO | null>(null);
   const [alerts, setAlerts] = useState<SafetyAlertDTO[]>([]);
   const [characters, setCharacters] = useState<ParentCharacterDTO[]>([]);
+  const [modelSettings, setModelSettings] = useState<ModelSettingsPublicDTO | null>(null);
   const [whispersRefreshTick, setWhispersRefreshTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -80,18 +86,21 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
   // 2-step Audit Mode state
   const [auditConfirmSessionId, setAuditConfirmSessionId] = useState<string | null>(null);
   const [auditMessages, setAuditMessages] = useState<AuditMessageDTO[] | null>(null);
+  const [configTransferOpen, setConfigTransferOpen] = useState(false);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [dash, alertRes, charRes] = await Promise.all([
+      const [dash, alertRes, charRes, modelRes] = await Promise.all([
         api.getParentDashboard(pinToken),
         api.getParentAlerts(pinToken),
         api.getParentCharacters(pinToken),
+        api.getModelSettings(pinToken),
       ]);
       setDashboard(dash);
       setAlerts(alertRes.alerts);
       setCharacters(charRes.characters);
+      setModelSettings(modelRes);
       setChildName(dash.child.name);
       setSubtitleMode(dash.child.subtitleMode);
       setDailyLimitMin(dash.child.dailyLimitMin);
@@ -176,7 +185,15 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setConfigTransferOpen(true)}
+            >
+              <ArrowUpDown className="h-3.5 w-3.5" />
+              导出 / 导入配置
+            </Button>
             <Badge variant="secondary" className="px-3 py-1">
               <Clock className="mr-1 h-3.5 w-3.5" />
               今日已用 {usedMin} / {dashboard.child.dailyLimitMin} 分钟
@@ -212,6 +229,10 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
               <ShieldAlert className="mr-1.5 h-4 w-4" />
               安全告警 ({dashboard.unresolvedAlertCount})
             </TabsTrigger>
+            <TabsTrigger value="models">
+              <Cpu className="mr-1.5 h-4 w-4" />
+              模型配置
+            </TabsTrigger>
             <TabsTrigger value="settings">
               <Settings className="mr-1.5 h-4 w-4" />
               防沉迷与质检
@@ -238,11 +259,37 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
             />
           </TabsContent>
 
+          {/* Tab: Model & Voice Configuration */}
+          <TabsContent value="models">
+            {modelSettings && (
+              <ModelConfigTab
+                pinToken={pinToken}
+                settings={modelSettings}
+                onUpdated={(next) => {
+                  setModelSettings(next);
+                  setDashboard((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          aiMode: {
+                            llmMode: next.effectiveModes.slots.companion,
+                            asrMode: next.effectiveModes.asrMode,
+                            ttsMode: next.effectiveModes.ttsMode,
+                          },
+                        }
+                      : prev,
+                  );
+                }}
+              />
+            )}
+          </TabsContent>
+
           {/* Tab: Character Workshop */}
           <TabsContent value="workshop">
             <CharacterWorkshopTab
               pinToken={pinToken}
               characters={characters}
+              modelSettings={modelSettings}
               onRefresh={async () => {
                 const res = await api.getParentCharacters(pinToken);
                 setCharacters(res.characters);
@@ -547,6 +594,13 @@ export function ParentConsolePage({ pinToken, onExit }: ParentConsolePageProps) 
           </div>
         </DialogContent>
       </Dialog>
+      {/* Full Config Export / Import Dialog */}
+      <ConfigTransferDialog
+        open={configTransferOpen}
+        onOpenChange={setConfigTransferOpen}
+        pinToken={pinToken}
+        onImported={loadAll}
+      />
     </div>
   );
 }
