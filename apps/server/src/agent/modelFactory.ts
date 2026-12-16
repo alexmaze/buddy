@@ -21,6 +21,8 @@ import type {
 } from '@buddy/shared';
 import WebSocket from 'ws';
 import type { AppConfig } from '../config.js';
+import { wrapStreamFnWithDebug } from '../debug/streamDecorator.js';
+import { wrapVoiceRuntimeWithDebug } from '../debug/voiceDecorator.js';
 import type { BuddyDB } from '../db/client.js';
 import {
   buildDefaultStoredModelSettings,
@@ -392,17 +394,35 @@ export class ModelRuntimeResolver {
   ): BuddyModelRuntime {
     const stored = getStoredModelSettings(this.db, this.config);
     const resolved = resolveModelSlot(stored, slotId, characterOverride);
-    return buildRuntimeFromResolved(resolved, this.forceMock);
+    const runtime = buildRuntimeFromResolved(resolved, this.forceMock);
+    if (this.config.debugPanelEnabled) {
+      return {
+        ...runtime,
+        streamFn: wrapStreamFnWithDebug(runtime.streamFn, {
+          slotId: runtime.slotId,
+          providerName: runtime.providerName,
+          modelId: runtime.model.id,
+          mode: runtime.mode,
+          thinkingLevel: runtime.thinkingLevel,
+          contextWindow: runtime.model.contextWindow,
+          maxTokens: runtime.model.maxTokens,
+        }),
+      };
+    }
+    return runtime;
   }
 
   resolveVoice(): ResolvedVoiceRuntime {
     const stored = getStoredModelSettings(this.db, this.config);
     const providers = createVoiceProvidersFromVoiceConfig(stored.voice, this.forceMock);
-    return {
+    const voiceRuntime: ResolvedVoiceRuntime = {
       asr: providers.asr,
       tts: providers.tts,
       config: stored.voice,
     };
+    return this.config.debugPanelEnabled
+      ? wrapVoiceRuntimeWithDebug(voiceRuntime)
+      : voiceRuntime;
   }
 
   async testModelConnection(params: {

@@ -10,6 +10,9 @@ import {
   type BuddyModelRuntime,
 } from './agent/modelFactory.js';
 import type { AppConfig } from './config.js';
+import { registerDebugRoutes } from './debug/debugRoutes.js';
+import { DebugTraceStore } from './debug/debugStore.js';
+import { setDebugSink } from './debug/telemetryBus.js';
 import { openDatabase, type DatabaseHandle } from './db/client.js';
 import { seedDatabase } from './db/seed.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -68,6 +71,13 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
   registerParentRoutes(app, dbHandle.db, config, modelResolver, forceMockAi);
   registerWsChatRoute(app, dbHandle.db, config, modelResolver);
 
+  let debugStore: DebugTraceStore | null = null;
+  if (config.debugPanelEnabled) {
+    debugStore = new DebugTraceStore(200);
+    setDebugSink(debugStore.handleEvent);
+    registerDebugRoutes(app, config, debugStore);
+  }
+
   // Serve user-uploaded & AI-generated character avatars
   fs.mkdirSync(config.uploadsDir, { recursive: true });
   await app.register(fastifyStatic, {
@@ -94,6 +104,11 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
   }
 
   app.addHook('onClose', async () => {
+    if (debugStore) {
+      setDebugSink(null);
+      debugStore.dispose();
+      debugStore = null;
+    }
     dbHandle.close();
   });
 

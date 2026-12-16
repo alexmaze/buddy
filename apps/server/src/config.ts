@@ -29,13 +29,20 @@ export interface AppConfig {
   volcAsrResourceId: string;
   volcTtsBaseUrl: string;
   volcTtsModelId: string;
+  debugPanelEnabled?: boolean;
 }
 
 export function loadConfig(): AppConfig {
+  const nodeEnv = process.env.NODE_ENV ?? 'development';
+  const debugPanelEnabled =
+    process.env.DEBUG_PANEL_ENABLED !== undefined
+      ? process.env.DEBUG_PANEL_ENABLED === 'true'
+      : nodeEnv !== 'production';
+
   return {
     port: Number(process.env.PORT ?? 3001),
     host: process.env.HOST ?? '0.0.0.0',
-    nodeEnv: process.env.NODE_ENV ?? 'development',
+    nodeEnv,
     databasePath: process.env.DATABASE_PATH ?? path.resolve(process.cwd(), 'data/buddy.db'),
     uploadsDir: process.env.UPLOADS_DIR ?? path.resolve(process.cwd(), 'data/uploads'),
     familyAccessPassword: process.env.FAMILY_ACCESS_PASSWORD ?? 'buddy1234',
@@ -48,5 +55,6 @@ export function loadConfig(): AppConfig {
     volcAsrResourceId: process.env.VOLC_ASR_RESOURCE_ID ?? 'volc.seedasr.sauc.duration',
     volcTtsBaseUrl: process.env.VOLC_TTS_BASE_URL ?? 'https://voice.cn-beijing.volces.com/api/v3',
     volcTtsModelId: process.env.VOLC_TTS_MODEL_ID ?? 'doubao-seed-tts-3.0',
+    debugPanelEnabled,
   };
 }

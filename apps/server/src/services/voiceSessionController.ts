@@ -44,6 +44,7 @@ import { buildCompanionSystemPrompt } from './promptBuilder.js';
 import { SentenceChunker } from './sentenceChunker.js';
 import { generateInteractiveCanvas } from './visualGenerator.js';
 import { getActiveWhispersForCharacter } from './whisperService.js';
+import { emitDebugEvent, runWithDebugScope } from '../debug/telemetryBus.js';
 import type { ASRProvider, ASRStreamSession, TTSProvider } from '../voice/interfaces.js';
 
 interface ActiveCanvasDraft {
@@ -376,6 +377,11 @@ export class VoiceSessionController {
 
   handleBargeIn(): void {
     if (!this.active || this.active.ended) return;
+    emitDebugEvent({
+      type: 'voice.barge_in',
+      sessionId: this.active.sessionId,
+      timestamp: Date.now(),
+    });
     this.active.activeTurnId++;
     this.active.ttsAbortController?.abort();
     this.active.ttsAbortController = null;
@@ -572,6 +578,37 @@ export class VoiceSessionController {
     if (!cleaned || sess.ended) return;
     sess.lastUserUtterance = cleaned;
 
+    const turnTraceId = `turn_${crypto.randomUUID()}`;
+    return runWithDebugScope(
+      {
+        turnTraceId,
+        sessionId: sess.sessionId,
+        characterName: sess.characterName,
+        slotHint: 'companion',
+      },
+      async () => {
+        emitDebugEvent({
+          type: 'turn.start',
+          traceId: turnTraceId,
+          sessionId: sess.sessionId,
+          characterName: sess.characterName,
+          userInputPreview: cleaned,
+          asrMs: asrMs > 0 ? asrMs : undefined,
+          asrMode: asrMs > 0 ? sess.voiceRuntime.asr.mode : undefined,
+          asrText: asrMs > 0 ? cleaned : undefined,
+          startedAt: Date.now(),
+        });
+        await this.executeUserTurn(sess, cleaned, asrMs, turnTraceId);
+      },
+    );
+  }
+
+  private async executeUserTurn(
+    sess: ActiveSessionState,
+    cleaned: string,
+    asrMs: number,
+    turnTraceId: string,
+  ): Promise<void> {
     const { db, sendEvent, logger } = this.deps;
     const turnStartMs = Date.now();
     let llmFirstTokenMs: number | null = null;
@@ -724,7 +761,26 @@ export class VoiceSessionController {
         .run();
     }
 
-    if (!isCurrentTurn()) return;
+    if (!isCurrentTurn()) {
+      emitDebugEvent({
+        type: 'turn.end',
+        traceId: turnTraceId,
+        aborted: true,
+        cleanOutputText: result.fullText,
+        detectedExpression: result.expression,
+        endedAt: Date.now(),
+      });
+      return;
+    }
+
+    emitDebugEvent({
+      type: 'turn.end',
+      traceId: turnTraceId,
+      aborted: result.aborted,
+      cleanOutputText: result.fullText,
+      detectedExpression: result.expression,
+      endedAt: Date.now(),
+    });
 
     logger.info(
       {

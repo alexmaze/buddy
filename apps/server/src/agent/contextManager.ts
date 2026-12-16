@@ -4,6 +4,7 @@ import type { ManagerMessageDTO } from '@buddy/shared';
 import { eq } from 'drizzle-orm';
 import type { BuddyDB } from '../db/client.js';
 import { appConfigTable } from '../db/schema.js';
+import { emitDebugEvent, getCurrentDebugScope } from '../debug/telemetryBus.js';
 import type { BuddyModelRuntime } from './modelFactory.js';
 
 export const COMPANION_HISTORY_SOFT_CAP_TOKENS = 12_000;
@@ -212,7 +213,17 @@ export function createTokenBudgetTransformContext(options: {
           softCapTokens: options.softCapTokens ?? COMPANION_HISTORY_SOFT_CAP_TOKENS,
         });
 
-      const { messages: pruned } = pruneMessagesToTokenBudget(messages, budget);
+      const { messages: pruned, prunedCount } = pruneMessagesToTokenBudget(messages, budget);
+      const scope = getCurrentDebugScope();
+      emitDebugEvent({
+        type: 'context.pruned',
+        traceId: scope?.activeLlmTraceId ?? scope?.turnTraceId,
+        sessionId: scope?.sessionId,
+        budgetTokens: budget,
+        beforeCount: messages.length,
+        afterCount: pruned.length,
+        prunedCount,
+      });
       return pruned;
     } catch {
       // pi-agent-core contract: transformContext must never throw
@@ -429,6 +440,13 @@ export async function prepareManagerContext(options: {
   );
 
   if (summaryTokens + incrementalTokens <= budgetTokens || incremental.length < 4) {
+    emitDebugEvent({
+      type: 'context.compacted',
+      sessionId: `mgr_${childId}`,
+      budgetTokens,
+      compacted: false,
+      keptCount: incremental.length,
+    });
     return {
       summaryText: checkpoint?.summaryText ?? null,
       keptMessages: incremental,
@@ -470,6 +488,14 @@ export async function prepareManagerContext(options: {
     compactedThroughMessageId: lastSummarized.id,
     compactedThroughCreatedAt: lastSummarized.createdAt,
     updatedAt: new Date().toISOString(),
+  });
+
+  emitDebugEvent({
+    type: 'context.compacted',
+    sessionId: `mgr_${childId}`,
+    budgetTokens,
+    compacted: true,
+    keptCount: keptMessages.length,
   });
 
   return {

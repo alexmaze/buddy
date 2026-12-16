@@ -17,7 +17,10 @@ export function registerAuthRoutes(app: FastifyInstance, db: BuddyDB, config: Ap
   app.get('/api/auth/me', async (request) => {
     const token = request.cookies?.[FAMILY_COOKIE_NAME];
     const authenticated = verifyFamilyToken(token, config.sessionSecret);
-    return { authenticated };
+    return {
+      authenticated,
+      debugPanelEnabled: Boolean(config.debugPanelEnabled),
+    };
   });
 
   app.post('/api/auth/login', async (request, reply) => {

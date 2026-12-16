@@ -4,6 +4,7 @@ import {
   COMPANION_HISTORY_SOFT_CAP_TOKENS,
   createTokenBudgetTransformContext,
 } from './contextManager.js';
+import { emitDebugEvent, getCurrentDebugScope, observeAgentEvent } from '../debug/telemetryBus.js';
 import type { BuddyModelRuntime } from './modelFactory.js';
 
 const EXPRESSION_TAG_RE = /^\[expr:(idle|listening|thinking|happy|surprised|comforting|sleepy)\]\s*/;
@@ -116,6 +117,7 @@ export class CompanionAgentSession {
     let wasAborted = false;
 
     const unsubscribe = this.agent.subscribe((event, signal) => {
+      observeAgentEvent(event);
       if (signal.aborted) {
         wasAborted = true;
       }
@@ -127,6 +129,13 @@ export class CompanionAgentSession {
           if (match) {
             detectedExpression = match[1] as CharacterExpression;
             tagParsed = true;
+            const scope = getCurrentDebugScope();
+            emitDebugEvent({
+              type: 'companion.expression',
+              traceId: scope?.turnTraceId ?? scope?.activeLlmTraceId,
+              sessionId: scope?.sessionId,
+              expression: detectedExpression,
+            });
             callbacks.onExpression(detectedExpression);
             const remainder = rawBuffer.slice(match[0].length);
             if (remainder) {

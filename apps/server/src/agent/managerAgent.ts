@@ -10,6 +10,7 @@ import {
   prepareManagerContext,
 } from './contextManager.js';
 import type { BuddyModelRuntime } from './modelFactory.js';
+import { observeAgentEvent, runWithDebugScope } from '../debug/telemetryBus.js';
 import type { BuddyDB } from '../db/client.js';
 import {
   charactersTable,
@@ -416,13 +417,16 @@ export async function runManagerChatTurn(
   });
 
   const unsub = manager.subscribe((ev) => {
+    observeAgentEvent(ev);
     if (ev.type === 'message_update' && ev.assistantMessageEvent.type === 'text_delta') {
       replyContent += ev.assistantMessageEvent.delta;
     }
   });
 
   try {
-    await manager.prompt(cleaned);
+    await runWithDebugScope({ sessionId: `mgr_${childId}`, slotHint: 'manager' }, () =>
+      manager.prompt(cleaned),
+    );
   } finally {
     unsub();
   }

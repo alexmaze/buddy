@@ -42,7 +42,8 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  getAuthStatus: () => requestJson<{ authenticated: boolean }>('/api/auth/me'),
+  getAuthStatus: () =>
+    requestJson<{ authenticated: boolean; debugPanelEnabled?: boolean }>('/api/auth/me'),
 
   login: (password: string) =>
     requestJson<{ ok: boolean }>('/api/auth/login', {
