@@ -199,7 +199,7 @@ describe('Phase 1b Feature Invariants', () => {
       date: '2026-12-15',
       sessionId: 'sess_1',
       characterId: 'char_ultraman',
-      characterName: '奥特曼',
+      characterName: '赛罗',
       reaction: '孩子开心地说今晚想试着自己关灯。',
     });
     const refreshed = listWhispersForChild(db, 'child_dabao').find((w) => w.id === ultraW.id)!;
@@ -217,7 +217,7 @@ describe('Phase 1b Feature Invariants', () => {
       db,
       ctx.aiRuntime,
       'child_dabao',
-      '帮我安排奥特曼这周多鼓励他克服怕黑',
+      '帮我安排赛罗这周多鼓励他克服怕黑',
     );
     expect(turn.replyMessage.toolActions.some((a) => a.tool === 'create_whisper')).toBe(true);
     expect(listManagerMessages(db, 'child_dabao')).toHaveLength(2);

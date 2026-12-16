@@ -18,6 +18,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerChildRoutes } from './routes/child.js';
 import { registerParentRoutes } from './routes/parent.js';
 import { registerWsChatRoute } from './routes/wsChat.js';
+import { PARENT_PIN_REFRESH_HEADER } from './services/authService.js';
 
 export interface CreateAppOptions {
   config: AppConfig;
@@ -54,6 +55,7 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
   await app.register(cors, {
     origin: true,
     credentials: true,
+    exposedHeaders: [PARENT_PIN_REFRESH_HEADER],
   });
   await app.register(cookie, {
     secret: config.sessionSecret,

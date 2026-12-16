@@ -30,22 +30,107 @@ import type {
   WhisperTaskDTO,
 } from '@buddy/shared';
 
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const defaultHeaders: Record<string, string> =
-    init?.body !== undefined ? { 'Content-Type': 'application/json' } : {};
+const PARENT_PIN_HEADER = 'x-parent-pin-token';
+const PARENT_PIN_REFRESH_HEADER = 'x-parent-pin-token-refresh';
+
+let activeParentPinToken: string | null = null;
+let onPinTokenRefreshedHandler: ((token: string) => void) | null = null;
+let onPinReauthRequiredHandler: (() => Promise<string | null>) | null = null;
+let pendingPinReauthPromise: Promise<string | null> | null = null;
+
+function getTokenExp(token: string | null | undefined): number {
+  if (!token) return 0;
+  const idx = token.lastIndexOf('.');
+  if (idx === -1) return 0;
+  try {
+    const base64 = token.slice(0, idx).replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
+    const parsed = JSON.parse(atob(padded)) as { exp?: unknown };
+    return typeof parsed.exp === 'number' ? parsed.exp : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setActiveParentPinToken(token: string | null): void {
+  activeParentPinToken = token;
+}
+
+export function registerParentPinHandlers(handlers: {
+  onRefreshed: (token: string) => void;
+  onReauthRequired: () => Promise<string | null>;
+}): () => void {
+  onPinTokenRefreshedHandler = handlers.onRefreshed;
+  onPinReauthRequiredHandler = handlers.onReauthRequired;
+  return () => {
+    if (onPinTokenRefreshedHandler === handlers.onRefreshed) {
+      onPinTokenRefreshedHandler = null;
+    }
+    if (onPinReauthRequiredHandler === handlers.onReauthRequired) {
+      onPinReauthRequiredHandler = null;
+    }
+  };
+}
+
+async function requestJson<T>(
+  url: string,
+  init?: RequestInit,
+  retriedForPin = false,
+): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const hasParentPinHeader = headers.has(PARENT_PIN_HEADER);
+  if (hasParentPinHeader && activeParentPinToken) {
+    const providedToken = headers.get(PARENT_PIN_HEADER);
+    if (getTokenExp(activeParentPinToken) > getTokenExp(providedToken)) {
+      headers.set(PARENT_PIN_HEADER, activeParentPinToken);
+    }
+  }
+
   const res = await fetch(url, {
     ...init,
     credentials: 'include',
-    headers: {
-      ...defaultHeaders,
-      ...(init?.headers ?? {}),
-    },
+    headers,
   });
-  if (!res.ok) {
-    const errBody = await res.json().catch(() => ({ error: `HTTP_${res.status}` }));
-    throw new Error(errBody.message || errBody.error || `HTTP_${res.status}`);
+
+  if (res.ok) {
+    const refreshedPinToken = res.headers.get(PARENT_PIN_REFRESH_HEADER);
+    if (
+      refreshedPinToken &&
+      activeParentPinToken &&
+      getTokenExp(refreshedPinToken) > getTokenExp(activeParentPinToken)
+    ) {
+      activeParentPinToken = refreshedPinToken;
+      onPinTokenRefreshedHandler?.(refreshedPinToken);
+    }
+    return res.json() as Promise<T>;
   }
-  return res.json() as Promise<T>;
+
+  const errBody = await res.json().catch(() => ({ error: `HTTP_${res.status}` }));
+  if (
+    !retriedForPin &&
+    res.status === 403 &&
+    errBody?.error === 'PARENT_PIN_REQUIRED' &&
+    hasParentPinHeader &&
+    onPinReauthRequiredHandler
+  ) {
+    if (!pendingPinReauthPromise) {
+      pendingPinReauthPromise = onPinReauthRequiredHandler().finally(() => {
+        pendingPinReauthPromise = null;
+      });
+    }
+    const freshPinToken = await pendingPinReauthPromise;
+    if (freshPinToken) {
+      const retryHeaders = new Headers(headers);
+      retryHeaders.set(PARENT_PIN_HEADER, freshPinToken);
+      return requestJson<T>(url, { ...init, headers: retryHeaders }, true);
+    }
+  }
+
+  throw new Error(errBody.message || errBody.error || `HTTP_${res.status}`);
 }
 
 export const api = {

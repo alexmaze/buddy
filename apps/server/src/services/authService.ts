@@ -4,6 +4,8 @@ import type { AppConfig } from '../config.js';
 
 export const FAMILY_COOKIE_NAME = 'buddy_family_session';
 export const PARENT_PIN_HEADER = 'x-parent-pin-token';
+export const PARENT_PIN_REFRESH_HEADER = 'x-parent-pin-token-refresh';
+export const PARENT_PIN_TTL_MS = 1000 * 60 * 30; // 30 min idle PIN session (sliding)
 
 function signPayload(payload: string, secret: string): string {
   const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
@@ -44,8 +46,8 @@ export function verifyFamilyToken(token: string | undefined, secret: string): bo
   }
 }
 
-export function issueParentPinToken(secret: string): string {
-  const exp = Date.now() + 1000 * 60 * 30; // 30 min PIN session
+export function issueParentPinToken(secret: string, ttlMs = PARENT_PIN_TTL_MS): string {
+  const exp = Date.now() + ttlMs;
   const payload = Buffer.from(JSON.stringify({ scope: 'parent_pin', exp })).toString('base64url');
   return signPayload(payload, secret);
 }
@@ -85,5 +87,7 @@ export function requireParentPin(config: AppConfig) {
     if (!verifyParentPinToken(pinToken, config.sessionSecret)) {
       return reply.status(403).send({ error: 'PARENT_PIN_REQUIRED' });
     }
+    // Sliding expiration: refresh PIN token on every authenticated parent request
+    reply.header(PARENT_PIN_REFRESH_HEADER, issueParentPinToken(config.sessionSecret));
   };
 }

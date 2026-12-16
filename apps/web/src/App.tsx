@@ -1,8 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
+import { PinInputDialog } from '@/components/PinInputDialog';
 import { ChildRosterProvider } from '@/contexts/ChildRosterContext';
 import { MainContentOverlayProvider } from '@/contexts/MainContentOverlayContext';
-import { api } from '@/lib/api';
+import { api, registerParentPinHandlers, setActiveParentPinToken } from '@/lib/api';
 import { BuddyHubPage } from '@/pages/BuddyHubPage';
 import { ChildChatPage } from '@/pages/ChildChatPage';
 import { ExplorationArchivePage } from '@/pages/ExplorationArchivePage';
@@ -86,13 +87,19 @@ export function App() {
     open: false,
     dock: 'right',
   });
-  const [parentPinToken, setParentPinToken] = useState<string | null>(readStoredPinToken);
+  const [parentPinToken, setParentPinToken] = useState<string | null>(() => {
+    const stored = readStoredPinToken();
+    setActiveParentPinToken(stored);
+    return stored;
+  });
+  const [pinReauthOpen, setPinReauthOpen] = useState(false);
+  const pinReauthResolverRef = useRef<((token: string | null) => void) | null>(null);
   const [overlayContainer, setOverlayContainer] = useState<HTMLDivElement | null>(null);
   const isMobile = useIsMobileViewport();
   const showDebugPanel = debugPanelEnabled && !isMobile;
 
-  const handleSetPinToken = useCallback((token: string) => {
-    setParentPinToken(token);
+  const persistPinToken = useCallback((token: string) => {
+    setActiveParentPinToken(token);
     try {
       sessionStorage.setItem(PARENT_PIN_STORAGE_KEY, token);
     } catch {
@@ -100,14 +107,57 @@ export function App() {
     }
   }, []);
 
+  const handleSetPinToken = useCallback(
+    (token: string) => {
+      setParentPinToken(token);
+      persistPinToken(token);
+    },
+    [persistPinToken],
+  );
+
   const handleClearPinToken = useCallback(() => {
     setParentPinToken(null);
+    setActiveParentPinToken(null);
     try {
       sessionStorage.removeItem(PARENT_PIN_STORAGE_KEY);
     } catch {
       // Ignore storage errors
     }
   }, []);
+
+  const handlePinReauthRequired = useCallback(() => {
+    return new Promise<string | null>((resolve) => {
+      pinReauthResolverRef.current = resolve;
+      setPinReauthOpen(true);
+    });
+  }, []);
+
+  const handlePinReauthVerified = useCallback(
+    (freshToken: string) => {
+      persistPinToken(freshToken);
+      setPinReauthOpen(false);
+      const resolve = pinReauthResolverRef.current;
+      pinReauthResolverRef.current = null;
+      resolve?.(freshToken);
+    },
+    [persistPinToken],
+  );
+
+  const handlePinReauthOpenChange = useCallback((open: boolean) => {
+    setPinReauthOpen(open);
+    if (!open && pinReauthResolverRef.current) {
+      const resolve = pinReauthResolverRef.current;
+      pinReauthResolverRef.current = null;
+      resolve(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    return registerParentPinHandlers({
+      onRefreshed: persistPinToken,
+      onReauthRequired: handlePinReauthRequired,
+    });
+  }, [persistPinToken, handlePinReauthRequired]);
 
   const handleDebugPanelEnabledChange = useCallback((enabled: boolean) => {
     setDebugPanelEnabled(enabled);
@@ -213,6 +263,13 @@ export function App() {
           >
             {pageContent}
           </div>
+          <PinInputDialog
+            open={pinReauthOpen}
+            onOpenChange={handlePinReauthOpenChange}
+            title="家长身份验证已过期"
+            description="由于长时间未操作，家长 PIN 已失效。请重新输入 4 位 PIN 码以继续当前操作，已填写的内容不会丢失。"
+            onVerified={handlePinReauthVerified}
+          />
           <div
             ref={setOverlayContainer}
             className={

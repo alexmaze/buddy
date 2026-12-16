@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { CharacterExpression } from '@buddy/shared';
 import { cn } from '@/lib/utils';
 import type { AssistantPhase } from '@/hooks/useVoiceSession';
@@ -97,6 +98,16 @@ export function CharacterAvatar({
   const isAnimated = size === 'lg' || size === 'md';
   const isSpeaking = phase === 'speaking';
   const isListening = phase === 'listening';
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [imageUrl]);
+
+  const canRenderImage =
+    !imgFailed &&
+    Boolean(imageUrl) &&
+    (imageUrl!.startsWith('/uploads/') || imageUrl!.startsWith('/avatars/'));
 
   const sizeClass =
     size === 'xs'
@@ -142,11 +153,12 @@ export function CharacterAvatar({
           border: `${size === 'xs' ? '2px' : '4px'} solid ${themeColor}55`,
         }}
       >
-        {imageUrl && imageUrl.startsWith('/uploads/') ? (
+        {canRenderImage ? (
           <img
             src={imageUrl}
             alt={`${name}-${expression}`}
             className="h-[92%] w-[92%] rounded-full object-cover"
+            onError={() => setImgFailed(true)}
           />
         ) : (
         <svg viewBox="0 0 220 220" className="h-[92%] w-[92%]">

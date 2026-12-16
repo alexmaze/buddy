@@ -620,7 +620,7 @@ export function CharacterWorkshopTab({
               <div className="rounded-2xl bg-slate-50 p-3">
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-600">
-                    7 态表情图集（点击单个表情可手动上传覆盖）
+                    7 态表情图集
                   </span>
                   <div className="flex items-center gap-1.5">
                     {['doraemon', 'mike-fox', 'ultraman'].includes(ch.slug) &&
@@ -652,14 +652,15 @@ export function CharacterWorkshopTab({
                 <div className="grid grid-cols-7 gap-1.5">
                   {EXPRESSIONS.map(({ key, label }) => {
                     const url = ch.expressions[key];
-                    const isCustom = url?.startsWith('/uploads/');
+                    const hasImage =
+                      url?.startsWith('/uploads/') || url?.startsWith('/avatars/');
                     return (
                       <label
                         key={key}
                         className="group relative flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5 text-center cursor-pointer hover:border-amber-400"
                         title={`上传自定义「${label}」表情图片`}
                       >
-                        {isCustom ? (
+                        {hasImage ? (
                           <img
                             src={url}
                             alt={label}

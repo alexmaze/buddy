@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="哆啦A梦 - idle">
+  <defs>
+    <!-- 背景柔和渐变 -->
+    <radialGradient id="bgGrad" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#F2F9FF"/>
+      <stop offset="65%" stop-color="#DCEEFF"/>
+      <stop offset="100%" stop-color="#C4E2FF"/>
+    </radialGradient>
+
+    <!-- 主题蓝机身立体渐变 (#3B9EFF) -->
+    <radialGradient id="blueHeadGrad" cx="38%" cy="28%" r="72%">
+      <stop offset="0%" stop-color="#66B6FF"/>
+      <stop offset="48%" stop-color="#3B9EFF"/>
+      <stop offset="88%" stop-color="#2282E6"/>
+      <stop offset="100%" stop-color="#196EC9"/>
+    </radialGradient>
+
+    <linearGradient id="blueBodyGrad" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#4AA8FF"/>
+      <stop offset="55%" stop-color="#3B9EFF"/>
+      <stop offset="100%" stop-color="#1D75D1"/>
+    </linearGradient>
+
+    <!-- 脸部微立体白底 -->
+    <radialGradient id="faceWhiteGrad" cx="50%" cy="35%" r="68%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="78%" stop-color="#F9FCFF"/>
+      <stop offset="100%" stop-color="#E6F0FA"/>
+    </radialGradient>
+
+    <!-- 红项圈渐变 -->
+    <linearGradient id="collarGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FF5A65"/>
+      <stop offset="55%" stop-color="#E63946"/>
+      <stop offset="100%" stop-color="#B81D2A"/>
+    </linearGradient>
+
+    <!-- 点缀金铃铛渐变 (#FFD166) -->
+    <radialGradient id="bellGoldGrad" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#FFF0B3"/>
+      <stop offset="45%" stop-color="#FFD166"/>
+      <stop offset="85%" stop-color="#E6A82E"/>
+      <stop offset="100%" stop-color="#C78A1A"/>
+    </radialGradient>
+
+    <!-- 红鼻子光泽渐变 -->
+    <radialGradient id="noseRedGrad" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#FF6B74"/>
+      <stop offset="50%" stop-color="#E63946"/>
+      <stop offset="100%" stop-color="#B31B27"/>
+    </radialGradient>
+
+    <!-- 腮红柔和渐变 -->
+    <radialGradient id="blushGrad" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF8DA1" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#FF8DA1" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- 头部柔和内阴影裁剪 -->
+    <clipPath id="headClip">
+      <ellipse cx="120" cy="114" rx="68" ry="64"/>
+    </clipPath>
+  </defs>
+
+  <g id="baseBehind">
+    <!-- 22世纪柔和天空背景 -->
+    <rect width="240" height="240" fill="url(#bgGrad)"/>
+
+    <!-- 背景轻科幻圆环与微星装饰（位于安全区内，增强层次） -->
+    <circle cx="120" cy="120" r="88" fill="none" stroke="#3B9EFF" stroke-opacity="0.14" stroke-width="1.5" stroke-dasharray="6 6"/>
+    <circle cx="120" cy="120" r="76" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="1.2"/>
+    <circle cx="50" cy="64" r="3" fill="#FFD166" opacity="0.65"/>
+    <circle cx="192" cy="156" r="2.5" fill="#3B9EFF" opacity="0.35"/>
+    <circle cx="48" cy="160" r="2" fill="#3B9EFF" opacity="0.3"/>
+
+    <!-- 肩颈与躯干（自然延展至画布底缘，圆形与方形展示皆饱满协调） -->
+    <path d="M 76 178 C 60 186, 51 208, 48 244 L 192 244 C 189 208, 180 186, 164 178 Z"
+          fill="url(#blueBodyGrad)" stroke="#1E293B" stroke-width="3" stroke-linejoin="round"/>
+    <!-- 躯干肩部高光 -->
+    <path d="M 73 185 C 64 192, 58 206, 55 224" fill="none" stroke="#85C7FF" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+
+    <!-- 白色圆肚皮 -->
+    <path d="M 84 180 C 78 198, 80 222, 85 244 L 155 244 C 160 222, 162 198, 156 180 Z"
+          fill="#FFFFFF" stroke="#1E293B" stroke-width="2.5"/>
+
+    <!-- 标志性四维口袋（安全区内可见上沿弧线） -->
+    <path d="M 94 205 L 146 205 C 146 222, 134 230, 120 230 C 106 230, 94 222, 94 205 Z"
+          fill="#F4F9FF" stroke="#1E293B" stroke-width="2.2" stroke-linejoin="round"/>
+    <line x1="96" y1="205" x2="144" y2="205" stroke="#3B9EFF" stroke-width="1.2" opacity="0.35"/>
+
+    <!-- 蓝色圆形机器人头部基底 -->
+    <ellipse cx="120" cy="114" rx="68" ry="64" fill="url(#blueHeadGrad)" stroke="#1E293B" stroke-width="3.2"/>
+
+    <!-- 头部顶侧平滑赛璐璐高光与底部环境阴影 -->
+    <g clip-path="url(#headClip)">
+      <path d="M 72 78 C 82 58, 108 50, 136 53" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" opacity="0.32"/>
+      <ellipse cx="86" cy="70" rx="14" ry="7" transform="rotate(-24 86 70)" fill="#FFFFFF" opacity="0.22"/>
+      <path d="M 55 154 C 76 176, 164 176, 185 154 L 190 182 L 50 182 Z" fill="#155CA8" opacity="0.2"/>
+    </g>
+
+    <!-- 经典白色脸部轮廓（位于眼睛底层） -->
+    <path d="M 120 79
+             C 92 79, 61 95, 61 128
+             C 61 155, 84 174, 120 174
+             C 156 174, 179 155, 179 128
+             C 179 95, 148 79, 120 79 Z"
+          fill="url(#faceWhiteGrad)" stroke="#1E293B" stroke-width="2.8" stroke-linejoin="round"/>
+
+    <!-- 红色项圈 -->
+    <path d="M 75 170
+             C 92 179, 148 179, 165 170
+             C 169 170, 171 176, 167 180
+             C 148 190, 92 190, 73 180
+             C 69 176, 71 170, 75 170 Z"
+          fill="url(#collarGrad)" stroke="#1E293B" stroke-width="2.8" stroke-linejoin="round"/>
+    <!-- 项圈高光线 -->
+    <path d="M 80 174 C 98 181, 142 181, 160 174" fill="none" stroke="#FF9EA5" stroke-width="1.6" stroke-linecap="round" opacity="0.65"/>
+
+    <!-- 金色铃铛 (#FFD166) -->
+    <g id="bell">
+      <ellipse cx="120" cy="191" rx="11.5" ry="11" fill="#1E293B" opacity="0.14"/>
+      <circle cx="120" cy="188" r="12" fill="url(#bellGoldGrad)" stroke="#1E293B" stroke-width="2.6"/>
+      <path d="M 108.5 185.5 C 115 187.8, 125 187.8, 131.5 185.5" fill="none" stroke="#1E293B" stroke-width="1.8"/>
+      <path d="M 108.5 188.8 C 115 191, 125 191, 131.5 188.8" fill="none" stroke="#1E293B" stroke-width="1.8"/>
+      <circle cx="120" cy="193.2" r="2.2" fill="#1E293B"/>
+      <line x1="120" y1="194.5" x2="120" y2="199.5" stroke="#1E293B" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="115.2" cy="182.2" r="2.3" fill="#FFFFFF" opacity="0.85"/>
+    </g>
+  </g>
+
+  <g id="expression-idle">
+    <ellipse cx="83" cy="134" rx="12" ry="7" fill="url(#blushGrad)"/>
+    <ellipse cx="157" cy="134" rx="12" ry="7" fill="url(#blushGrad)"/>
+
+    <ellipse cx="105.5" cy="85" rx="14.5" ry="18" fill="#FFFFFF" stroke="#1E293B" stroke-width="2.6"/>
+    <ellipse cx="134.5" cy="85" rx="14.5" ry="18" fill="#FFFFFF" stroke="#1E293B" stroke-width="2.6"/>
+
+    <ellipse cx="110.5" cy="87" rx="5.2" ry="6.8" fill="#1E293B"/>
+    <ellipse cx="129.5" cy="87" rx="5.2" ry="6.8" fill="#1E293B"/>
+    <circle cx="108.8" cy="84.2" r="2.1" fill="#FFFFFF"/>
+    <circle cx="127.8" cy="84.2" r="2.1" fill="#FFFFFF"/>
+    <circle cx="112.2" cy="89.8" r="1" fill="#FFFFFF" opacity="0.8"/>
+    <circle cx="131.2" cy="89.8" r="1" fill="#FFFFFF" opacity="0.8"/>
+
+    <line x1="120" y1="114" x2="120" y2="148" stroke="#1E293B" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M 84 139 C 93 155, 147 155, 156 139" fill="none" stroke="#1E293B" stroke-width="2.8" stroke-linecap="round"/>
+  </g>
+
+  <g id="baseFront">
+    <!-- 经典六根胡须（覆盖在腮红与脸部之上） -->
+    <g stroke="#1E293B" stroke-width="2.4" stroke-linecap="round">
+      <line x1="93" y1="115" x2="66" y2="109"/>
+      <line x1="92" y1="123" x2="63" y2="123"/>
+      <line x1="93" y1="131" x2="66" y2="137"/>
+      <line x1="147" y1="115" x2="174" y2="109"/>
+      <line x1="148" y1="123" x2="177" y2="123"/>
+      <line x1="147" y1="131" x2="174" y2="137"/>
+    </g>
+
+    <!-- 标志性光泽红鼻子（自然压在双眼下缘交界处） -->
+    <g id="nose">
+      <circle cx="120" cy="105" r="9.2" fill="url(#noseRedGrad)" stroke="#1E293B" stroke-width="2.6"/>
+      <ellipse cx="116.8" cy="101.6" rx="3" ry="2.2" transform="rotate(-25 116.8 101.6)" fill="#FFFFFF" opacity="0.9"/>
+    </g>
+  </g>
+</svg>
