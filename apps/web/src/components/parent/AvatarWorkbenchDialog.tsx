@@ -7,14 +7,11 @@ import type {
 import {
   AlertCircle,
   Check,
-  History,
   RefreshCw,
   RotateCcw,
   Sparkles,
-  Undo2,
   Wand2,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -32,12 +29,6 @@ interface AvatarWorkbenchDialogProps {
   pinToken: string;
   character: ParentCharacterDTO | null;
   onApplied: () => Promise<void>;
-}
-
-interface HistoryVersion {
-  id: number;
-  label: string;
-  preview: AvatarGenerationPreviewDTO;
 }
 
 const EXPRESSIONS: Array<{ key: CharacterExpression; label: string }> = [
@@ -88,8 +79,7 @@ export function AvatarWorkbenchDialog({
   const [targetExpression, setTargetExpression] = useState<CharacterExpression | 'all'>('all');
   const [focusedExpr, setFocusedExpr] = useState<CharacterExpression>('idle');
 
-  const [history, setHistory] = useState<HistoryVersion[]>([]);
-  const [activeIndex, setActiveIndex] = useState<number>(-1);
+  const [preview, setPreview] = useState<AvatarGenerationPreviewDTO | null>(null);
   const [busyMode, setBusyMode] = useState<'generate' | 'refine' | 'fallback' | 'apply' | 'reset' | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -100,23 +90,20 @@ export function AvatarWorkbenchDialog({
       setRevisionText('');
       setTargetExpression('all');
       setFocusedExpr('idle');
-      setHistory([]);
-      setActiveIndex(-1);
+      setPreview(null);
       setErrorMsg(null);
       setBusyMode(null);
     }
   }, [open, character?.id]);
 
-  const currentVersion = activeIndex >= 0 ? history[activeIndex] ?? null : null;
-
   const previewUrls = useMemo(() => {
-    if (!currentVersion) return null;
+    if (!preview) return null;
     const map = {} as Record<CharacterExpression, string>;
     for (const { key } of EXPRESSIONS) {
-      map[key] = svgToDataUrl(currentVersion.preview.svgs[key]);
+      map[key] = svgToDataUrl(preview.svgs[key]);
     }
     return map;
-  }, [currentVersion]);
+  }, [preview]);
 
   if (!character) return null;
 
@@ -132,27 +119,16 @@ export function AvatarWorkbenchDialog({
     );
   };
 
-  const pushVersion = (label: string, preview: AvatarGenerationPreviewDTO) => {
-    setHistory((prev) => {
-      const next = [...prev, { id: prev.length + 1, label, preview }];
-      setActiveIndex(next.length - 1);
-      return next;
-    });
-  };
-
   const handleGenerate = async (useFallback = false) => {
     setErrorMsg(null);
     setBusyMode(useFallback ? 'fallback' : 'generate');
     try {
-      const { preview } = await api.previewCharacterAvatars(pinToken, character.id, {
+      const res = await api.previewCharacterAvatars(pinToken, character.id, {
         appearancePrompt: appearancePrompt.trim(),
         styleTags: selectedTags,
         useFallbackTemplate: useFallback,
       });
-      const label = useFallback
-        ? '本地默认模板'
-        : preview.draft.summary || `AI 生成 v${history.length + 1}`;
-      pushVersion(label, preview);
+      setPreview(res.preview);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '生成失败，请稍后重试');
     } finally {
@@ -161,22 +137,21 @@ export function AvatarWorkbenchDialog({
   };
 
   const handleRefine = async (instructionOverride?: string) => {
-    if (!currentVersion) return;
+    if (!preview) return;
     const instruction = (instructionOverride ?? revisionText).trim();
     if (!instruction) return;
 
     setErrorMsg(null);
     setBusyMode('refine');
     try {
-      const { preview } = await api.previewCharacterAvatars(pinToken, character.id, {
+      const res = await api.previewCharacterAvatars(pinToken, character.id, {
         appearancePrompt: appearancePrompt.trim(),
         styleTags: selectedTags,
-        currentDraft: currentVersion.preview.draft,
+        currentDraft: preview.draft,
         revisionInstruction: instruction,
         targetExpression,
       });
-      const label = preview.draft.summary || `微调：${instruction.slice(0, 14)}`;
-      pushVersion(label, preview);
+      setPreview(res.preview);
       setRevisionText('');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '微调失败，请重试');
@@ -186,12 +161,12 @@ export function AvatarWorkbenchDialog({
   };
 
   const handleApply = async () => {
-    if (!currentVersion) return;
+    if (!preview) return;
     setErrorMsg(null);
     setBusyMode('apply');
     try {
       await api.applyCharacterAvatars(pinToken, character.id, {
-        draft: currentVersion.preview.draft,
+        draft: preview.draft,
         appearancePrompt: appearancePrompt.trim(),
       });
       await onApplied();
@@ -219,14 +194,14 @@ export function AvatarWorkbenchDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => !isBusy && onOpenChange(next)}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[90%] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Wand2 className="h-5 w-5 text-amber-500" />
             AI 头像工作台：{character.name}
           </DialogTitle>
           <DialogDescription>
-            输入外貌与风格说明，由「模型配置 → AI 头像生成」槽位生成共用基底 + 7 态卡通 SVG。预览满意后再点击应用，不会直接覆盖当前头像。
+            输入外貌与风格说明，由「模型配置 → AI 头像生成」槽位生成共用基底 + 7 态卡通 SVG。预览满意后再点击应用，不满意可重新生成或直接取消。
           </DialogDescription>
         </DialogHeader>
 
@@ -286,7 +261,7 @@ export function AvatarWorkbenchDialog({
                 )}
                 {busyMode === 'generate'
                   ? 'AI 正在绘制 7 态 SVG...'
-                  : currentVersion
+                  : preview
                     ? '按说明重新生成'
                     : 'AI 生成 7 态预览'}
               </Button>
@@ -316,58 +291,18 @@ export function AvatarWorkbenchDialog({
           )}
 
           {/* 2. Preview area */}
-          {currentVersion && previewUrls ? (
+          {preview && previewUrls ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Badge variant="secondary" className="text-xs">
-                    第 {activeIndex + 1} / {history.length} 版
-                  </Badge>
+              {(preview.draft.summary || preview.modelLabel) && (
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-medium text-slate-700">
-                    {currentVersion.label}
+                    {preview.draft.summary || '当前 7 态预览'}
                   </span>
-                  {currentVersion.preview.modelLabel && (
-                    <span className="text-[11px] text-slate-400">
-                      ({currentVersion.preview.modelLabel})
-                    </span>
+                  {preview.modelLabel && (
+                    <span className="text-[11px] text-slate-400">({preview.modelLabel})</span>
                   )}
                 </div>
-
-                {history.length > 1 && (
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 text-xs"
-                      disabled={isBusy || activeIndex <= 0}
-                      onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
-                    >
-                      <Undo2 className="h-3 w-3" />
-                      回退上一版
-                    </Button>
-                    <div className="flex items-center gap-1">
-                      <History className="h-3.5 w-3.5 text-slate-400" />
-                      {history.map((v, idx) => (
-                        <button
-                          key={v.id}
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => setActiveIndex(idx)}
-                          className={`h-6 min-w-6 rounded-md px-1.5 text-[11px] font-medium transition-colors ${
-                            idx === activeIndex
-                              ? 'bg-slate-900 text-white'
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                          }`}
-                          title={v.label}
-                        >
-                          v{v.id}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
+              )}
 
               {/* Focused large preview + 7-state grid */}
               <div className="flex flex-col sm:flex-row items-center gap-4">
@@ -420,7 +355,7 @@ export function AvatarWorkbenchDialog({
               <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-700">
-                    对当前版本提修改意见（基于本版增量微调）
+                    对当前预览提修改意见（基于当前结果增量微调）
                   </span>
                   <div className="flex items-center gap-1.5">
                     <span className="text-[11px] text-slate-500">微调范围：</span>
@@ -489,7 +424,7 @@ export function AvatarWorkbenchDialog({
             </div>
           ) : (
             <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-xs text-slate-500">
-              点击上方「AI 生成 7 态预览」后，这里会展示全套 7 个表情的圆形预览效果，并可继续输入修改意见迭代微调。
+              点击上方「AI 生成 7 态预览」后，这里会展示全套 7 个表情的圆形预览效果，并可继续输入修改意见微调。
             </div>
           )}
 
@@ -526,7 +461,7 @@ export function AvatarWorkbenchDialog({
               </Button>
               <Button
                 type="button"
-                disabled={isBusy || !currentVersion}
+                disabled={isBusy || !preview}
                 onClick={() => void handleApply()}
               >
                 {busyMode === 'apply' ? (

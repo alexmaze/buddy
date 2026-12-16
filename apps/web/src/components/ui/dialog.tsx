@@ -1,23 +1,99 @@
 import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
+import { useMainContentOverlay } from '@/contexts/MainContentOverlayContext';
 import { cn } from '@/lib/utils';
 
-export const Dialog = DialogPrimitive.Root;
+const DialogModalContext = React.createContext<boolean>(true);
+
+function isInsideDebugPanel(target: EventTarget | null): boolean {
+  if (target instanceof Element) {
+    return Boolean(target.closest('[data-debug-panel="true"]'));
+  }
+  if (target instanceof Node && target.parentElement) {
+    return Boolean(target.parentElement.closest('[data-debug-panel="true"]'));
+  }
+  return false;
+}
+
+export function Dialog({
+  modal,
+  children,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Root>) {
+  const { debugPanelEnabled } = useMainContentOverlay();
+  const resolvedModal = modal ?? !debugPanelEnabled;
+
+  return (
+    <DialogModalContext.Provider value={resolvedModal}>
+      <DialogPrimitive.Root modal={resolvedModal} {...props}>
+        {children}
+      </DialogPrimitive.Root>
+    </DialogModalContext.Provider>
+  );
+}
+
 export const DialogTrigger = DialogPrimitive.Trigger;
 export const DialogClose = DialogPrimitive.Close;
 
 export function DialogContent({
   className,
   children,
+  onPointerDownOutside,
+  onFocusOutside,
+  onInteractOutside,
   ...props
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>) {
+  const { container } = useMainContentOverlay();
+  const isModal = React.useContext(DialogModalContext);
+  const isScoped = Boolean(container);
+
+  const overlayClassName = isScoped
+    ? 'pointer-events-auto absolute inset-0 bg-slate-900/45 backdrop-blur-xs'
+    : 'fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs';
+
   return (
-    <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs" />
+    <DialogPrimitive.Portal container={container ?? undefined}>
+      {isModal ? (
+        <DialogPrimitive.Overlay className={overlayClassName} />
+      ) : (
+        <div aria-hidden="true" className={overlayClassName} />
+      )}
       <DialogPrimitive.Content
+        onPointerDownOutside={(event) => {
+          if (
+            isInsideDebugPanel(event.target) ||
+            isInsideDebugPanel(event.detail?.originalEvent?.target ?? null)
+          ) {
+            event.preventDefault();
+            return;
+          }
+          onPointerDownOutside?.(event);
+        }}
+        onFocusOutside={(event) => {
+          if (
+            isInsideDebugPanel(event.target) ||
+            isInsideDebugPanel(event.detail?.originalEvent?.target ?? null)
+          ) {
+            event.preventDefault();
+            return;
+          }
+          onFocusOutside?.(event);
+        }}
+        onInteractOutside={(event) => {
+          if (
+            isInsideDebugPanel(event.target) ||
+            isInsideDebugPanel(event.detail?.originalEvent?.target ?? null)
+          ) {
+            event.preventDefault();
+            return;
+          }
+          onInteractOutside?.(event);
+        }}
         className={cn(
-          'fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-slate-200 bg-white p-6 shadow-xl focus:outline-none',
+          isScoped
+            ? 'pointer-events-auto absolute left-1/2 top-1/2 w-[92%] max-w-lg max-h-[92%] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-slate-200 bg-white p-6 shadow-xl focus:outline-none'
+            : 'fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-lg max-h-[92vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-slate-200 bg-white p-6 shadow-xl focus:outline-none',
           className,
         )}
         {...props}

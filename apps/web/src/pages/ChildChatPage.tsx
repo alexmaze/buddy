@@ -146,7 +146,7 @@ export function ChildChatPage() {
   if (loading || !activeChar) {
     return (
       <div className="flex h-dvh items-center justify-center bg-[#FFFDF7] text-slate-500">
-        正在进入伙伴小天地...
+        正在前往好朋友的小天地...
       </div>
     );
   }
@@ -168,7 +168,7 @@ export function ChildChatPage() {
             ? `点下方按钮和 ${activeChar.name} 聊天`
             : session.reconnecting
               ? '网络重连中...'
-              : '正在连接伙伴...';
+              : '正在呼唤好朋友...';
 
   const avatarTapHandler = session.guardrailLocked
     ? undefined
@@ -250,7 +250,7 @@ export function ChildChatPage() {
             className="h-9 shrink-0 rounded-full bg-white/90 px-3 text-xs sm:text-sm"
           >
             <ArrowLeft className="h-4 w-4" />
-            <span>伙伴大厅</span>
+            <span>小小世界</span>
           </Button>
           <div className="hidden min-w-0 items-center gap-1.5 sm:flex">
             <span

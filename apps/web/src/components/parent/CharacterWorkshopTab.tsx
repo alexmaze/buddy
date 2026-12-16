@@ -1,12 +1,24 @@
 import { useState } from 'react';
-import type {
-  CharacterExpression,
-  CharacterModelOverrideConfig,
-  ModelSettingsPublicDTO,
-  ModelThinkingLevel,
-  ParentCharacterDTO,
+import {
+  CHARACTER_VOICE_PRESETS,
+  type CharacterDraftDTO,
+  type CharacterExpression,
+  type CharacterModelOverrideConfig,
+  type ModelSettingsPublicDTO,
+  type ModelThinkingLevel,
+  type ParentCharacterDTO,
 } from '@buddy/shared';
-import { Cpu, Plus, RotateCcw, Sparkles, Upload, Wand2 } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  Cpu,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Upload,
+  Wand2,
+} from 'lucide-react';
 import { AvatarWorkbenchDialog } from '@/components/parent/AvatarWorkbenchDialog';
 import { THINKING_LEVELS } from '@/components/parent/ModelConfigTab';
 import { Badge } from '@/components/ui/badge';
@@ -29,15 +41,6 @@ interface CharacterWorkshopTabProps {
   onRefresh: () => Promise<void>;
 }
 
-const VOICE_PRESETS = [
-  { id: 'multi_female_tuanzi_v3_uranus_bigtts', label: '可爱团子（女/童趣 3.0）' },
-  { id: 'multi_female_cancan_v3_uranus_bigtts', label: '灿灿（温柔女声 3.0）' },
-  { id: 'multi_male_shaonianzixin_v3_uranus_bigtts', label: '少年梓辛（机智少年 3.0）' },
-  { id: 'multi_male_yangguangqingnian_v3_uranus_bigtts', label: '阳光青年（热血男声 3.0）' },
-  { id: 'multi_male_ruyayichen_v3_uranus_bigtts', label: '儒雅逸辰（沉稳老师 3.0）' },
-  { id: 'multi_male_dayi_v3_uranus_bigtts', label: '大壹（故事大叔 3.0）' },
-];
-
 const EXPRESSIONS: Array<{ key: CharacterExpression; label: string }> = [
   { key: 'idle', label: '待机' },
   { key: 'listening', label: '倾听' },
@@ -48,6 +51,27 @@ const EXPRESSIONS: Array<{ key: CharacterExpression; label: string }> = [
   { key: 'sleepy', label: '困倦' },
 ];
 
+const AI_IDEA_PRESETS = [
+  '爱讲恐龙冷知识的古生物小博士，温和幽默爱提问',
+  '擅长讲睡前安抚故事的月亮猫头鹰，声音温柔治愈',
+  '爱做厨房科学小实验的好奇小松鼠，脑洞大爱比喻',
+  '鼓励孩子克服怕黑和挫败感的星际小骑士，热血暖心',
+];
+
+const AI_REFINE_PRESETS = [
+  '说话更幽默俏皮一点',
+  '多补充一些生活类比和启发提问风格',
+  '换成更温柔治愈的性格和女声',
+  '把外貌描述写得更有绘本辨识度',
+];
+
+function splitList(raw: string, pattern = /[、,，]/): string[] {
+  return raw
+    .split(pattern)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
 export function CharacterWorkshopTab({
   pinToken,
   characters,
@@ -56,18 +80,29 @@ export function CharacterWorkshopTab({
 }: CharacterWorkshopTabProps) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<ParentCharacterDTO | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [savingMode, setSavingMode] = useState<'save' | 'save-avatar' | null>(null);
   const [avatarBusyId, setAvatarBusyId] = useState<string | null>(null);
   const [workbenchChar, setWorkbenchChar] = useState<ParentCharacterDTO | null>(null);
+
+  // AI character assistant states
+  const [aiInput, setAiInput] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [hasDraftContent, setHasDraftContent] = useState(false);
 
   // Form states
   const [name, setName] = useState('');
   const [identity, setIdentity] = useState('');
   const [personality, setPersonality] = useState('');
   const [hobbies, setHobbies] = useState('');
+  const [quirks, setQuirks] = useState('');
   const [catchphrases, setCatchphrases] = useState('');
   const [speakingStyle, setSpeakingStyle] = useState('');
-  const [voiceId, setVoiceId] = useState(VOICE_PRESETS[0]!.id);
+  const [favoriteTopics, setFavoriteTopics] = useState('');
+  const [greetingHint, setGreetingHint] = useState('');
+  const [appearancePrompt, setAppearancePrompt] = useState('');
+  const [voiceId, setVoiceId] = useState(CHARACTER_VOICE_PRESETS[0]!.id);
   const [themeColor, setThemeColor] = useState('#3B9EFF');
   const [accentColor, setAccentColor] = useState('#FFD166');
 
@@ -110,18 +145,31 @@ export function CharacterWorkshopTab({
     );
   };
 
+  const resetAiAssistant = (isEditMode: boolean) => {
+    setAiInput('');
+    setAiBusy(false);
+    setAiError(null);
+    setAiNotice(null);
+    setHasDraftContent(isEditMode);
+  };
+
   const openCreate = () => {
     setEditing(null);
     setName('');
     setIdentity('');
     setPersonality('好奇、耐心、幽默');
     setHobbies('探索自然、讲小故事');
+    setQuirks('');
     setCatchphrases('真有趣！让我来想想看～');
     setSpeakingStyle('亲切自然、善用比喻和提问启发孩子思考');
-    setVoiceId(VOICE_PRESETS[0]!.id);
+    setFavoriteTopics('日常生活、趣味科普');
+    setGreetingHint('');
+    setAppearancePrompt('');
+    setVoiceId(CHARACTER_VOICE_PRESETS[0]!.id);
     setThemeColor('#10B981');
     setAccentColor('#FDE047');
     initOverrideFromDefaults(null);
+    resetAiAssistant(false);
     setEditorOpen(true);
   };
 
@@ -131,41 +179,104 @@ export function CharacterWorkshopTab({
     setIdentity(ch.lore.identity);
     setPersonality(ch.lore.personality.join('、'));
     setHobbies(ch.lore.hobbies.join('、'));
+    setQuirks(ch.lore.quirks.join('、'));
     setCatchphrases(ch.lore.catchphrases.join(' / '));
     setSpeakingStyle(ch.lore.speakingStyle);
+    setFavoriteTopics(ch.lore.favoriteTopics.join('、'));
+    setGreetingHint(ch.lore.greetingHint ?? '');
+    setAppearancePrompt(ch.lore.appearancePrompt ?? '');
     setVoiceId(ch.voiceId);
     setThemeColor(ch.lore.themeColor);
     setAccentColor(ch.lore.accentColor);
     initOverrideFromDefaults(ch.modelOverride);
+    resetAiAssistant(true);
     setEditorOpen(true);
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !identity.trim()) return;
-    setSaving(true);
+  const buildCurrentDraft = (): CharacterDraftDTO => ({
+    name: name.trim(),
+    voiceId,
+    lore: {
+      identity: identity.trim(),
+      personality: splitList(personality),
+      hobbies: splitList(hobbies),
+      quirks: splitList(quirks),
+      catchphrases: splitList(catchphrases, /[/、,，]/),
+      speakingStyle: speakingStyle.trim() || '温柔有趣、口语化陪伴',
+      favoriteTopics: splitList(favoriteTopics),
+      themeColor,
+      accentColor,
+      greetingHint: greetingHint.trim(),
+      appearancePrompt: appearancePrompt.trim() || undefined,
+    },
+  });
+
+  const applyDraftToForm = (draft: CharacterDraftDTO) => {
+    setName(draft.name);
+    setVoiceId(draft.voiceId);
+    setIdentity(draft.lore.identity);
+    setPersonality(draft.lore.personality.join('、'));
+    setHobbies(draft.lore.hobbies.join('、'));
+    setQuirks(draft.lore.quirks.join('、'));
+    setCatchphrases(draft.lore.catchphrases.join(' / '));
+    setSpeakingStyle(draft.lore.speakingStyle);
+    setFavoriteTopics(draft.lore.favoriteTopics.join('、'));
+    setGreetingHint(draft.lore.greetingHint ?? '');
+    setAppearancePrompt(draft.lore.appearancePrompt ?? '');
+    setThemeColor(draft.lore.themeColor);
+    setAccentColor(draft.lore.accentColor);
+  };
+
+  const isRefineMode = Boolean(editing) || hasDraftContent || Boolean(name.trim() && identity.trim());
+
+  const handleAiGenerateOrRefine = async (overrideText?: string) => {
+    const text = (overrideText ?? aiInput).trim();
+    if (!text || aiBusy || savingMode !== null) return;
+
+    setAiError(null);
+    setAiNotice(null);
+    setAiBusy(true);
     try {
+      const payload = isRefineMode
+        ? {
+            currentDraft: buildCurrentDraft(),
+            revisionInstruction: text,
+          }
+        : {
+            prompt: text,
+          };
+
+      const { result } = await api.generateCharacterDraft(pinToken, payload);
+      applyDraftToForm(result.draft);
+      setHasDraftContent(true);
+      setAiInput('');
+      const summaryPart = result.summary || (isRefineMode ? '已按意见微调表单内容' : '已生成整套角色人设');
+      const modelPart = result.modelLabel ? `（${result.modelLabel}）` : '';
+      setAiNotice(`${summaryPart}${modelPart}，可直接手动调整或继续提修改意见。`);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'AI 生成角色失败，请重试');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const persistCharacter = async (openAvatarAfter: boolean) => {
+    if (!name.trim() || !identity.trim()) return;
+    setSavingMode(openAvatarAfter ? 'save-avatar' : 'save');
+    try {
+      const favoriteTopicsList = splitList(favoriteTopics);
       const lore = {
         identity: identity.trim(),
-        personality: personality
-          .split(/[、,，]/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-        hobbies: hobbies
-          .split(/[、,，]/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-        quirks: editing?.lore.quirks ?? [],
-        catchphrases: catchphrases
-          .split(/[/、,，]/)
-          .map((s) => s.trim())
-          .filter(Boolean),
+        personality: splitList(personality),
+        hobbies: splitList(hobbies),
+        quirks: splitList(quirks),
+        catchphrases: splitList(catchphrases, /[/、,，]/),
         speakingStyle: speakingStyle.trim() || '温柔有趣、口语化陪伴',
-        favoriteTopics: editing?.lore.favoriteTopics ?? ['日常生活', '趣味科普'],
+        favoriteTopics: favoriteTopicsList.length > 0 ? favoriteTopicsList : ['日常生活', '趣味科普'],
         themeColor,
         accentColor,
-        greetingHint: editing?.lore.greetingHint ?? '',
-        appearancePrompt: editing?.lore.appearancePrompt,
+        greetingHint: greetingHint.trim(),
+        appearancePrompt: appearancePrompt.trim() || undefined,
       };
 
       const modelOverride: CharacterModelOverrideConfig | null =
@@ -182,26 +293,38 @@ export function CharacterWorkshopTab({
             }
           : null;
 
+      let savedCharacter: ParentCharacterDTO;
       if (editing) {
-        await api.updateCharacter(pinToken, editing.id, {
+        const res = await api.updateCharacter(pinToken, editing.id, {
           name: name.trim(),
           voiceId,
           lore,
           modelOverride,
         });
+        savedCharacter = res.character;
       } else {
-        await api.createCharacter(pinToken, {
+        const res = await api.createCharacter(pinToken, {
           name: name.trim(),
           voiceId,
           lore,
           modelOverride,
         });
+        savedCharacter = res.character;
       }
+
       setEditorOpen(false);
       await onRefresh();
+      if (openAvatarAfter) {
+        setWorkbenchChar(savedCharacter);
+      }
     } finally {
-      setSaving(false);
+      setSavingMode(null);
     }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await persistCharacter(false);
   };
 
   const handleToggleActive = async (ch: ParentCharacterDTO) => {
@@ -239,13 +362,15 @@ export function CharacterWorkshopTab({
     reader.readAsDataURL(file);
   };
 
+  const isEditorBusy = aiBusy || savingMode !== null;
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-lg font-bold text-slate-900">角色工坊</h3>
           <p className="text-sm text-slate-500">
-            自由新增或编辑伙伴人设、配置豆包 3.0 专属音色、用 AI 按外貌说明生成和微调 7 态卡通 SVG，或手动上传图片覆盖。新启用角色默认走统一初见机制。
+            自由新增或编辑伙伴，支持用 AI 一句话生成和微调完整人设与外貌说明、配置豆包 3.0 专属音色、AI 生成 7 态卡通 SVG 或手动上传覆盖。新启用角色默认走统一初见机制。
           </p>
         </div>
         <Button onClick={openCreate}>
@@ -273,14 +398,18 @@ export function CharacterWorkshopTab({
                         {ch.isActive ? '已启用' : '已停用'}
                       </Badge>
                       {ch.modelOverride?.enabled && (
-                        <Badge variant="outline" className="text-[10px] font-normal text-amber-700 border-amber-200 bg-amber-50">
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] font-normal text-amber-700 border-amber-200 bg-amber-50"
+                        >
                           <Cpu className="mr-1 h-3 w-3" />
                           {ch.modelOverride.modelId}
                         </Badge>
                       )}
                     </CardTitle>
                     <CardDescription className="text-xs">
-                      音色：{VOICE_PRESETS.find((v) => v.id === ch.voiceId)?.label ?? ch.voiceId}
+                      音色：
+                      {CHARACTER_VOICE_PRESETS.find((v) => v.id === ch.voiceId)?.label ?? ch.voiceId}
                     </CardDescription>
                   </div>
                 </div>
@@ -388,23 +517,106 @@ export function CharacterWorkshopTab({
       />
 
       {/* Create / Edit Character Dialog */}
-      <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+      <Dialog open={editorOpen} onOpenChange={(next) => !isEditorBusy && setEditorOpen(next)}>
+        <DialogContent className="max-w-2xl max-h-[88%] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Sparkles className="h-5 w-5 text-amber-500" />
               {editing ? `编辑伙伴：${editing.name}` : '新建自定义成长伙伴'}
             </DialogTitle>
             <DialogDescription>
-              保存后会自动按主题色生成一套 7 态矢量 SVG 表情图集，也可随时上传自定义图片。
+              可用上方 AI 助手一句话生成或微调人设并直接填入表单，也可随时手动修改任意字段。
             </DialogDescription>
           </DialogHeader>
+
+          {/* AI Character Assistant Panel */}
+          <div className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                <Wand2 className="h-3.5 w-3.5 text-amber-500" />
+                {isRefineMode
+                  ? 'AI 助手（基于当前表单按意见微调）'
+                  : 'AI 助手（一句话生成完整角色人设与外貌说明）'}
+              </span>
+              <span className="text-[11px] text-slate-400">
+                模型配置 → 角色生成
+              </span>
+            </div>
+
+            <div className="flex gap-2">
+              <Input
+                value={aiInput}
+                disabled={isEditorBusy}
+                onChange={(e) => setAiInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleAiGenerateOrRefine();
+                  }
+                }}
+                placeholder={
+                  isRefineMode
+                    ? '例如：说话更幽默一点、换成沉稳老师音色、补充喜欢收集石头的小习惯...'
+                    : '例如：一只戴着圆眼镜的绿恐龙博士，最喜欢用探险故事讲古生物和自然知识...'
+                }
+                className="bg-white text-sm"
+              />
+              <Button
+                type="button"
+                size="sm"
+                disabled={isEditorBusy || !aiInput.trim()}
+                onClick={() => void handleAiGenerateOrRefine()}
+                className="shrink-0"
+              >
+                {aiBusy ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                {aiBusy
+                  ? '生成中...'
+                  : isRefineMode
+                    ? '按意见微调'
+                    : 'AI 一键生成'}
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(isRefineMode ? AI_REFINE_PRESETS : AI_IDEA_PRESETS).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={isEditorBusy}
+                  onClick={() => setAiInput(preset)}
+                  className="rounded-full border border-amber-200 bg-white px-2.5 py-0.5 text-[11px] text-slate-600 transition-colors hover:border-amber-400 hover:text-amber-700"
+                >
+                  + {preset}
+                </button>
+              ))}
+            </div>
+
+            {aiError && (
+              <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{aiError}</span>
+              </div>
+            )}
+
+            {aiNotice && (
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                <Check className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{aiNotice}</span>
+              </div>
+            )}
+          </div>
+
           <form onSubmit={handleSave} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">角色名称</label>
                 <Input
                   required
+                  disabled={isEditorBusy}
                   placeholder="例如：恐龙博士"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -416,10 +628,11 @@ export function CharacterWorkshopTab({
                 </label>
                 <select
                   value={voiceId}
+                  disabled={isEditorBusy}
                   onChange={(e) => setVoiceId(e.target.value)}
                   className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
                 >
-                  {VOICE_PRESETS.map((v) => (
+                  {CHARACTER_VOICE_PRESETS.map((v) => (
                     <option key={v.id} value={v.id}>
                       {v.label}
                     </option>
@@ -432,6 +645,7 @@ export function CharacterWorkshopTab({
               <label className="mb-1 block text-xs font-semibold text-slate-600">身份与背景故事</label>
               <Input
                 required
+                disabled={isEditorBusy}
                 placeholder="例如：热爱古生物学的恐龙博物馆馆长，最喜欢带孩子穿越到侏罗纪"
                 value={identity}
                 onChange={(e) => setIdentity(e.target.value)}
@@ -443,13 +657,46 @@ export function CharacterWorkshopTab({
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   性格特质（顿号分隔）
                 </label>
-                <Input value={personality} onChange={(e) => setPersonality(e.target.value)} />
+                <Input
+                  disabled={isEditorBusy}
+                  value={personality}
+                  onChange={(e) => setPersonality(e.target.value)}
+                />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   爱好特点（顿号分隔）
                 </label>
-                <Input value={hobbies} onChange={(e) => setHobbies(e.target.value)} />
+                <Input
+                  disabled={isEditorBusy}
+                  value={hobbies}
+                  onChange={(e) => setHobbies(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  小习惯 / 可爱弱点（顿号分隔）
+                </label>
+                <Input
+                  disabled={isEditorBusy}
+                  placeholder="例如：思考时会推一推圆眼镜、超怕打雷"
+                  value={quirks}
+                  onChange={(e) => setQuirks(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                  擅长话题（顿号分隔）
+                </label>
+                <Input
+                  disabled={isEditorBusy}
+                  placeholder="例如：恐龙化石、十万个为什么、情绪小烦恼"
+                  value={favoriteTopics}
+                  onChange={(e) => setFavoriteTopics(e.target.value)}
+                />
               </div>
             </div>
 
@@ -457,12 +704,46 @@ export function CharacterWorkshopTab({
               <label className="mb-1 block text-xs font-semibold text-slate-600">
                 常用口头禅（斜杠分隔）
               </label>
-              <Input value={catchphrases} onChange={(e) => setCatchphrases(e.target.value)} />
+              <Input
+                disabled={isEditorBusy}
+                value={catchphrases}
+                onChange={(e) => setCatchphrases(e.target.value)}
+              />
             </div>
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-600">说话与引导风格</label>
-              <Input value={speakingStyle} onChange={(e) => setSpeakingStyle(e.target.value)} />
+              <Input
+                disabled={isEditorBusy}
+                value={speakingStyle}
+                onChange={(e) => setSpeakingStyle(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                今日开场小状态（增强活人感，可选）
+              </label>
+              <Input
+                disabled={isEditorBusy}
+                placeholder="例如：刚在博物馆擦亮了一颗亮晶晶的三角龙化石"
+                value={greetingHint}
+                onChange={(e) => setGreetingHint(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-600">
+                外貌与风格说明（自动带入 AI 头像工作台，可选）
+              </label>
+              <textarea
+                rows={2}
+                disabled={isEditorBusy}
+                value={appearancePrompt}
+                onChange={(e) => setAppearancePrompt(e.target.value)}
+                placeholder="例如：戴着圆形金丝眼镜的小绿恐龙博士，头顶有一撮呆毛，脖子系着小领结，温暖绘本风格"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -471,11 +752,16 @@ export function CharacterWorkshopTab({
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
+                    disabled={isEditorBusy}
                     value={themeColor}
                     onChange={(e) => setThemeColor(e.target.value)}
                     className="h-9 w-12 cursor-pointer rounded-lg border border-slate-200"
                   />
-                  <Input value={themeColor} onChange={(e) => setThemeColor(e.target.value)} />
+                  <Input
+                    disabled={isEditorBusy}
+                    value={themeColor}
+                    onChange={(e) => setThemeColor(e.target.value)}
+                  />
                 </div>
               </div>
               <div>
@@ -483,11 +769,16 @@ export function CharacterWorkshopTab({
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
+                    disabled={isEditorBusy}
                     value={accentColor}
                     onChange={(e) => setAccentColor(e.target.value)}
                     className="h-9 w-12 cursor-pointer rounded-lg border border-slate-200"
                   />
-                  <Input value={accentColor} onChange={(e) => setAccentColor(e.target.value)} />
+                  <Input
+                    disabled={isEditorBusy}
+                    value={accentColor}
+                    onChange={(e) => setAccentColor(e.target.value)}
+                  />
                 </div>
               </div>
             </div>
@@ -613,13 +904,40 @@ export function CharacterWorkshopTab({
               </div>
             </details>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="outline" onClick={() => setEditorOpen(false)}>
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isEditorBusy}
+                onClick={() => setEditorOpen(false)}
+              >
                 取消
               </Button>
-              <Button type="submit" disabled={saving}>
-                {saving ? '保存中...' : '保存角色'}
+              <Button
+                type="submit"
+                variant={editing ? 'default' : 'outline'}
+                disabled={isEditorBusy || !name.trim() || !identity.trim()}
+              >
+                {savingMode === 'save'
+                  ? '保存中...'
+                  : editing
+                    ? '保存修改'
+                    : '仅保存角色'}
               </Button>
+              {!editing && (
+                <Button
+                  type="button"
+                  disabled={isEditorBusy || !name.trim() || !identity.trim()}
+                  onClick={() => void persistCharacter(true)}
+                >
+                  {savingMode === 'save-avatar' ? (
+                    <RefreshCw className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Wand2 className="h-4 w-4" />
+                  )}
+                  {savingMode === 'save-avatar' ? '保存中...' : '保存并去生成 AI 头像'}
+                </Button>
+              )}
             </div>
           </form>
         </DialogContent>

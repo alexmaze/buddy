@@ -61,7 +61,7 @@ export function ParentPinGatePage({ onVerified }: ParentPinGatePageProps) {
             onClick={() => navigate('/')}
           >
             <ArrowLeft className="h-4 w-4" />
-            返回伙伴大厅
+            返回小小世界
           </Button>
         </CardContent>
       </Card>

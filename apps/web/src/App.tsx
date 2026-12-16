@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
 import { ChildRosterProvider } from '@/contexts/ChildRosterContext';
+import { MainContentOverlayProvider } from '@/contexts/MainContentOverlayContext';
 import { api } from '@/lib/api';
 import { BuddyHubPage } from '@/pages/BuddyHubPage';
 import { ChildChatPage } from '@/pages/ChildChatPage';
@@ -12,6 +13,24 @@ import { ParentPinGatePage } from '@/pages/ParentPinGatePage';
 const DebugPanelRoot = lazy(() => import('@/debug/DebugPanelRoot'));
 
 const PARENT_PIN_STORAGE_KEY = 'buddy_parent_pin_token';
+const MOBILE_MEDIA_QUERY = '(max-width: 767px)';
+
+function useIsMobileViewport(): boolean {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia(MOBILE_MEDIA_QUERY).matches : false,
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mql = window.matchMedia(MOBILE_MEDIA_QUERY);
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mql.matches);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
+  }, []);
+
+  return isMobile;
+}
 
 function readStoredPinToken(): string | null {
   try {
@@ -68,6 +87,9 @@ export function App() {
     dock: 'right',
   });
   const [parentPinToken, setParentPinToken] = useState<string | null>(readStoredPinToken);
+  const [overlayContainer, setOverlayContainer] = useState<HTMLDivElement | null>(null);
+  const isMobile = useIsMobileViewport();
+  const showDebugPanel = debugPanelEnabled && !isMobile;
 
   const handleSetPinToken = useCallback((token: string) => {
     setParentPinToken(token);
@@ -104,6 +126,12 @@ export function App() {
   );
 
   useEffect(() => {
+    if (isMobile) {
+      setDebugDock({ open: false, dock: 'right' });
+    }
+  }, [isMobile]);
+
+  useEffect(() => {
     api
       .getAuthStatus()
       .then((res) => {
@@ -117,7 +145,7 @@ export function App() {
   if (!authChecked) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-[#FFFDF7] text-slate-500">
-        正在唤醒伙伴们...
+        正在打开小小世界...
       </div>
     );
   }
@@ -154,31 +182,52 @@ export function App() {
   );
 
   return (
-    <div
-      className={
-        debugDock.open
-          ? `flex h-dvh w-screen overflow-hidden ${
-              debugDock.dock === 'right' ? 'flex-row' : 'flex-col'
-            }`
-          : 'min-h-dvh w-full max-w-full overflow-x-hidden'
-      }
+    <MainContentOverlayProvider
+      container={overlayContainer}
+      debugPanelEnabled={showDebugPanel}
     >
       <div
         className={
-          debugDock.open
-            ? `min-h-0 min-w-0 flex-1 overflow-y-auto ${
-                debugDock.dock === 'bottom' ? '[&>*]:!min-h-full' : ''
+          debugDock.open && showDebugPanel
+            ? `flex h-dvh w-screen overflow-hidden ${
+                debugDock.dock === 'right' ? 'flex-row' : 'flex-col'
               }`
-            : 'min-w-0 w-full'
+            : 'min-h-dvh w-full max-w-full overflow-x-hidden'
         }
       >
-        {pageContent}
+        <div
+          className={
+            debugDock.open && showDebugPanel
+              ? 'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden [contain:layout]'
+              : 'min-w-0 w-full'
+          }
+        >
+          <div
+            className={
+              debugDock.open && showDebugPanel
+                ? `min-h-0 min-w-0 flex-1 overflow-y-auto ${
+                    debugDock.dock === 'bottom' ? '[&>*]:!min-h-full' : ''
+                  }`
+                : 'min-w-0 w-full'
+            }
+          >
+            {pageContent}
+          </div>
+          <div
+            ref={setOverlayContainer}
+            className={
+              debugDock.open && showDebugPanel
+                ? 'pointer-events-none absolute inset-0 z-50'
+                : 'pointer-events-none fixed inset-0 z-50'
+            }
+          />
+        </div>
+        {showDebugPanel && (
+          <Suspense fallback={null}>
+            <DebugPanelRoot onDockStateChange={handleDebugDockChange} />
+          </Suspense>
+        )}
       </div>
-      {debugPanelEnabled && (
-        <Suspense fallback={null}>
-          <DebugPanelRoot onDockStateChange={handleDebugDockChange} />
-        </Suspense>
-      )}
-    </div>
+    </MainContentOverlayProvider>
   );
 }

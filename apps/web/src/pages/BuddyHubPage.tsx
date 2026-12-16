@@ -11,7 +11,7 @@ export function BuddyHubPage() {
   if (loading) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-[#FFFDF7] px-4 text-slate-500">
-        正在唤醒伙伴们...
+        好朋友们正在赶来...
       </div>
     );
   }
@@ -44,20 +44,20 @@ export function BuddyHubPage() {
         <header className="flex flex-col items-center gap-2 text-center">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-100/80 px-3.5 py-1 text-xs font-bold text-amber-800">
             <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-            AI 成长伙伴圈
+            {child ? `${child.name}的小小世界` : '小小世界'}
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
-            {child ? `${child.name}，今天想找谁聊聊天？` : '今天想找哪位伙伴聊聊天？'}
+            {child ? `${child.name}，今天想去找谁玩？` : '今天想去找哪位好朋友玩？'}
           </h1>
           <p className="max-w-md text-sm text-slate-500">
-            点一下你喜欢的伙伴，进入你们的专属小天地吧
+            点一下想见的好朋友，开启你们的专属时光吧
           </p>
         </header>
 
         {/* Character Cards Grid */}
         {characters.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-amber-200 bg-white/80 p-10 text-center text-sm text-slate-500">
-            还没有开启的伙伴哦～
+            小小世界里暂时还没有好朋友入住哦～
           </div>
         ) : (
           <section className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

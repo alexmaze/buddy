@@ -839,7 +839,7 @@ export function ParentConsolePage({
           if (!open) setAuditMessages(null);
         }}
       >
-        <DialogContent className="max-h-[75vh] overflow-y-auto">
+        <DialogContent className="max-h-[75%] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>会话原始记录（质检视图）</DialogTitle>
           </DialogHeader>

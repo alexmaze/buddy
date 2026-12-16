@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type {
   ModelApiProtocol,
   ModelConnectionTestResultDTO,
@@ -11,20 +11,31 @@ import type {
   VoiceConnectionTestResultDTO,
 } from '@buddy/shared';
 import {
+  ArrowUpRight,
   CheckCircle2,
+  ClipboardList,
   Cpu,
+  KeyRound,
+  MessageCircle,
   Mic,
   Play,
   Plus,
+  Presentation,
+  Radio,
   RefreshCw,
   Save,
   Server,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
   Trash2,
+  Volume2,
+  Wand2,
   XCircle,
+  type LucideIcon,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
 
@@ -33,6 +44,8 @@ interface ModelConfigTabProps {
   settings: ModelSettingsPublicDTO;
   onUpdated: (next: ModelSettingsPublicDTO) => void;
 }
+
+type ConfigSectionTab = 'slots' | 'providers' | 'voice';
 
 interface EditableProvider {
   id: string;
@@ -63,11 +76,11 @@ interface EditableVoice {
   defaultVolumeRatio: number;
 }
 
-const API_PROTOCOLS: Array<{ value: ModelApiProtocol; label: string }> = [
-  { value: 'openai-completions', label: 'OpenAI 兼容 (Chat Completions)' },
-  { value: 'openai-responses', label: 'OpenAI Responses API' },
-  { value: 'anthropic-messages', label: 'Anthropic Messages (Claude)' },
-  { value: 'google-generative-ai', label: 'Google Gemini 原生' },
+const API_PROTOCOLS: Array<{ value: ModelApiProtocol; label: string; short: string }> = [
+  { value: 'openai-completions', label: 'OpenAI 兼容 (Chat Completions)', short: 'OpenAI' },
+  { value: 'openai-responses', label: 'OpenAI Responses API', short: 'Responses' },
+  { value: 'anthropic-messages', label: 'Anthropic Messages (Claude)', short: 'Claude' },
+  { value: 'google-generative-ai', label: 'Google Gemini 原生', short: 'Gemini' },
 ];
 
 const THINKING_FORMATS: Array<{ value: ModelThinkingFormat; label: string }> = [
@@ -98,7 +111,7 @@ const PROVIDER_PRESETS: Array<{
 }> = [
   {
     key: 'volcengine',
-    label: '+ 火山方舟',
+    label: '火山方舟',
     name: '火山方舟',
     api: 'openai-completions',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
@@ -106,7 +119,7 @@ const PROVIDER_PRESETS: Array<{
   },
   {
     key: 'deepseek',
-    label: '+ DeepSeek',
+    label: 'DeepSeek',
     name: 'DeepSeek',
     api: 'openai-completions',
     baseUrl: 'https://api.deepseek.com/v1',
@@ -114,7 +127,7 @@ const PROVIDER_PRESETS: Array<{
   },
   {
     key: 'openai',
-    label: '+ OpenAI',
+    label: 'OpenAI',
     name: 'OpenAI',
     api: 'openai-responses',
     baseUrl: 'https://api.openai.com/v1',
@@ -122,7 +135,7 @@ const PROVIDER_PRESETS: Array<{
   },
   {
     key: 'anthropic',
-    label: '+ Anthropic',
+    label: 'Anthropic Claude',
     name: 'Anthropic Claude',
     api: 'anthropic-messages',
     baseUrl: 'https://api.anthropic.com',
@@ -130,7 +143,7 @@ const PROVIDER_PRESETS: Array<{
   },
   {
     key: 'gemini',
-    label: '+ Gemini',
+    label: 'Google Gemini',
     name: 'Google Gemini',
     api: 'google-generative-ai',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
@@ -138,7 +151,7 @@ const PROVIDER_PRESETS: Array<{
   },
   {
     key: 'custom',
-    label: '+ 自定义渠道',
+    label: '自定义渠道',
     name: '自定义 OpenAI 兼容渠道',
     api: 'openai-completions',
     baseUrl: 'https://api.example.com/v1',
@@ -146,42 +159,92 @@ const PROVIDER_PRESETS: Array<{
   },
 ];
 
-const SLOT_META: Array<{
+interface SlotMetaItem {
   id: ModelSlotId;
+  shortTitle: string;
   title: string;
   description: string;
   alwaysEnabled?: boolean;
-}> = [
+  icon: LucideIcon;
+  accentBg: string;
+  accentText: string;
+  accentBorder: string;
+  accentRing: string;
+}
+
+const SLOT_META: SlotMetaItem[] = [
   {
     id: 'companion',
+    shortTitle: '陪伴对话',
     title: '陪伴对话（全局默认）',
-    description: '孩子与角色语音/文本日常陪伴对话；单角色可在「角色工坊」中单独覆写。上下文历史由 Agent 层按模型窗口自动管理。',
+    description:
+      '孩子与角色语音/文本日常陪伴对话；单角色可在「角色工坊」中单独覆写。其余未开启独立配置的场景均自动继承此配置。',
     alwaysEnabled: true,
+    icon: MessageCircle,
+    accentBg: 'bg-sky-50',
+    accentText: 'text-sky-600',
+    accentBorder: 'border-sky-200',
+    accentRing: 'ring-sky-200',
   },
   {
     id: 'manager',
+    shortTitle: '家长管家',
     title: '家长端管理者 AI',
-    description: '家长控制台的幕后成长管家，负责分析成长摘要与调用悄悄话工具，上下文超预算时自动压缩摘要。',
+    description:
+      '家长控制台的幕后成长管家，负责分析成长摘要与调用悄悄话工具，上下文超预算时自动压缩摘要。',
+    icon: ShieldCheck,
+    accentBg: 'bg-violet-50',
+    accentText: 'text-violet-600',
+    accentBorder: 'border-violet-200',
+    accentRing: 'ring-violet-200',
   },
   {
     id: 'post_session',
+    shortTitle: '会后复盘',
     title: '会话后复盘与安全分析',
-    description: '会话结束后异步提取专属记忆、情绪晴雨表与高敏安全告警（同时用于管理者 AI 自动摘要压缩）。',
+    description:
+      '会话结束后异步提取专属记忆、情绪晴雨表与高敏安全告警（同时用于管理者 AI 自动摘要压缩）。',
+    icon: ClipboardList,
+    accentBg: 'bg-amber-50',
+    accentText: 'text-amber-600',
+    accentBorder: 'border-amber-200',
+    accentRing: 'ring-amber-200',
   },
   {
     id: 'visual_canvas',
+    shortTitle: '科普画布',
     title: '互动科普画布生成',
-    description: '异步生成 7 岁儿童互动科普 HTML + SVG 示意图，适合代码/前端能力较强的模型。',
+    description:
+      '异步生成 7 岁儿童互动科普 HTML + SVG 示意图，推荐配置代码/前端绘图能力较强的模型。',
+    icon: Presentation,
+    accentBg: 'bg-emerald-50',
+    accentText: 'text-emerald-600',
+    accentBorder: 'border-emerald-200',
+    accentRing: 'ring-emerald-200',
   },
   {
     id: 'character_generator',
-    title: '角色生成器（预留槽位）',
-    description: '用于角色工坊后续 AI 角色人设/创意生成的独立模型配置。',
+    shortTitle: '角色生成',
+    title: '角色生成（AI 辅助人设）',
+    description:
+      '用于角色工坊按一句话想法生成和微调伙伴人设、音色推荐与外貌说明；未启用时自动继承主对话模型。',
+    icon: Sparkles,
+    accentBg: 'bg-pink-50',
+    accentText: 'text-pink-600',
+    accentBorder: 'border-pink-200',
+    accentRing: 'ring-pink-200',
   },
   {
     id: 'avatar_generator',
+    shortTitle: 'AI 头像生成',
     title: 'AI 头像生成（7 态卡通 SVG）',
-    description: '用于角色工坊按外貌说明生成和微调 7 态卡通矢量 SVG 头像，推荐配置擅长 SVG/前端绘图的模型；未启用时自动继承主对话模型。',
+    description:
+      '用于角色工坊按外貌说明生成和微调 7 态卡通矢量 SVG 头像，推荐配置擅长 SVG/前端绘图的模型；未启用时自动继承主对话模型。',
+    icon: Wand2,
+    accentBg: 'bg-cyan-50',
+    accentText: 'text-cyan-600',
+    accentBorder: 'border-cyan-200',
+    accentRing: 'ring-cyan-200',
   },
 ];
 
@@ -239,10 +302,23 @@ function toEditableVoice(settings: ModelSettingsPublicDTO): EditableVoice {
   };
 }
 
+function formatCompactWindow(n: number): string {
+  if (n >= 1000) return `${Math.round(n / 1000)}k`;
+  return String(n);
+}
+
 export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTabProps) {
   const [providers, setProviders] = useState<EditableProvider[]>(() => toEditableProviders(settings));
   const [slots, setSlots] = useState<Record<ModelSlotId, ModelSlotConfig>>(() => settings.slots);
   const [voice, setVoice] = useState<EditableVoice>(() => toEditableVoice(settings));
+
+  const [sectionTab, setSectionTab] = useState<ConfigSectionTab>('slots');
+  const [activeSlotId, setActiveSlotId] = useState<ModelSlotId>('companion');
+  const [activeProviderId, setActiveProviderId] = useState<string>(
+    () => settings.providers[0]?.id ?? '',
+  );
+  const [showPresetPicker, setShowPresetPicker] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
 
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(
@@ -259,7 +335,34 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
     setProviders(toEditableProviders(settings));
     setSlots(settings.slots);
     setVoice(toEditableVoice(settings));
+    setIsDirty(false);
+    setActiveProviderId((prev) =>
+      settings.providers.some((p) => p.id === prev) ? prev : (settings.providers[0]?.id ?? ''),
+    );
   }, [settings]);
+
+  const activeProviderIndex = useMemo(() => {
+    const idx = providers.findIndex((p) => p.id === activeProviderId);
+    return idx >= 0 ? idx : 0;
+  }, [providers, activeProviderId]);
+
+  const activeProvider = providers[activeProviderIndex] ?? providers[0] ?? null;
+
+  const activeSlotMeta = useMemo(
+    () => SLOT_META.find((m) => m.id === activeSlotId) ?? SLOT_META[0]!,
+    [activeSlotId],
+  );
+  const activeSlot = slots[activeSlotMeta.id];
+
+  const configuredProviderCount = useMemo(
+    () => providers.filter((p) => p.enabled && ((p.hasApiKey && !p.clearApiKey) || p.apiKeyDraft.trim())).length,
+    [providers],
+  );
+
+  const customSlotCount = useMemo(
+    () => SLOT_META.filter((m) => !m.alwaysEnabled && slots[m.id]?.enabled).length,
+    [slots],
+  );
 
   const addProviderPreset = (presetKey: string) => {
     const preset = PROVIDER_PRESETS.find((p) => p.key === presetKey) ?? PROVIDER_PRESETS[0]!;
@@ -281,10 +384,14 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
         enabled: true,
       },
     ]);
+    setActiveProviderId(id);
+    setShowPresetPicker(false);
+    setIsDirty(true);
   };
 
   const updateProvider = (index: number, patch: Partial<EditableProvider>) => {
     setProviders((prev) => prev.map((p, i) => (i === index ? { ...p, ...patch } : p)));
+    setIsDirty(true);
   };
 
   const removeProvider = (index: number) => {
@@ -292,7 +399,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
     const removed = providers[index]!;
     const remaining = providers.filter((_, i) => i !== index);
     setProviders(remaining);
-    const fallbackId = remaining[0]!.id;
+    const fallbackId = remaining[Math.max(0, index - 1)]?.id ?? remaining[0]!.id;
+    setActiveProviderId(fallbackId);
     setSlots((prev) => {
       const next = { ...prev };
       (Object.keys(next) as ModelSlotId[]).forEach((slotId) => {
@@ -302,6 +410,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
       });
       return next;
     });
+    setIsDirty(true);
   };
 
   const updateSlot = (slotId: ModelSlotId, patch: Partial<ModelSlotConfig>) => {
@@ -309,6 +418,12 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
       ...prev,
       [slotId]: { ...prev[slotId], ...patch },
     }));
+    setIsDirty(true);
+  };
+
+  const updateVoice = (patch: Partial<EditableVoice>) => {
+    setVoice((prev) => ({ ...prev, ...patch }));
+    setIsDirty(true);
   };
 
   const handleSaveAll = async () => {
@@ -372,6 +487,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
         },
       });
       onUpdated(updated);
+      setIsDirty(false);
       setStatusMessage({
         type: 'ok',
         text: '模型与语音配置已保存并热生效（新建对话与后续调用将立即使用新配置）',
@@ -390,11 +506,12 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
     setTestingSlot(slotId);
     try {
       const slot = slots[slotId];
+      const useOwn = slot.enabled || slotId === 'companion';
       const res = await api.testModelConnection(pinToken, {
         slotId,
-        providerId: slot.enabled || slotId === 'companion' ? slot.providerId : slots.companion.providerId,
-        modelId: slot.enabled || slotId === 'companion' ? slot.modelId : slots.companion.modelId,
-        thinkingLevel: slot.enabled || slotId === 'companion' ? slot.thinkingLevel : slots.companion.thinkingLevel,
+        providerId: useOwn ? slot.providerId : slots.companion.providerId,
+        modelId: useOwn ? slot.modelId : slots.companion.modelId,
+        thinkingLevel: useOwn ? slot.thinkingLevel : slots.companion.thinkingLevel,
       });
       setSlotTestResults((prev) => ({ ...prev, [slotId]: res }));
     } catch (err) {
@@ -431,20 +548,36 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
     }
   };
 
+  const getProviderName = (providerId: string) =>
+    providers.find((p) => p.id === providerId)?.name ?? providerId;
+
+  const ActiveSlotIcon = activeSlotMeta.icon;
+  const activeSlotEffectiveMode = settings.effectiveModes.slots[activeSlotMeta.id];
+  const activeSlotTestRes = slotTestResults[activeSlotMeta.id];
+  const isActiveSlotOwn = Boolean(activeSlotMeta.alwaysEnabled || activeSlot.enabled);
+
   return (
-    <div className="space-y-6">
-      {/* Top action bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4">
+    <div className="space-y-4">
+      {/* Top action header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-2xs">
         <div>
-          <h3 className="text-base font-bold text-slate-900">大模型与语音模型配置中心</h3>
+          <h3 className="text-base font-bold text-slate-900">大模型与语音配置中心</h3>
           <p className="text-xs text-slate-500">
-            先配置模型供应商渠道，再为 5 个业务场景分配模型、上下文窗口与思考等级；保存后即时热生效，API Key 仅后端存储并脱敏展示。
+            按业务域分标签管理渠道密钥、6 个场景模型与实时语音；切换标签不丢草稿，点击右侧统一保存热生效。
           </p>
         </div>
-        <Button variant="warm" onClick={() => void handleSaveAll()} disabled={saving}>
-          {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-          {saving ? '保存中...' : '保存全部配置'}
-        </Button>
+        <div className="flex items-center gap-2.5">
+          {isDirty && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
+              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+              有未保存修改
+            </span>
+          )}
+          <Button variant="warm" onClick={() => void handleSaveAll()} disabled={saving}>
+            {saving ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+            {saving ? '保存中...' : '保存全部配置'}
+          </Button>
+        </div>
       </div>
 
       {statusMessage && (
@@ -464,267 +597,311 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
         </div>
       )}
 
-      {/* Section 1: Providers */}
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Server className="h-4 w-4 text-amber-500" />
-                一、大模型供应商 / 渠道（Providers）
-              </CardTitle>
-              <CardDescription>
-                支持 OpenAI 兼容、Responses、Anthropic Claude、Google Gemini 原生协议；留空 API Key 将保留已保存密钥。
-              </CardDescription>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {PROVIDER_PRESETS.map((preset) => (
-                <Button
-                  key={preset.key}
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  className="h-8 text-xs"
-                  onClick={() => addProviderPreset(preset.key)}
-                >
-                  <Plus className="h-3 w-3" />
-                  {preset.label.replace(/^\+\s*/, '')}
-                </Button>
-              ))}
+      {/* Level 1: 3 Domain Tabs */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <button
+          type="button"
+          onClick={() => setSectionTab('slots')}
+          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition-all cursor-pointer ${
+            sectionTab === 'slots'
+              ? 'border-amber-400 bg-white shadow-sm ring-2 ring-amber-100'
+              : 'border-slate-200 bg-slate-50/70 hover:border-slate-300 hover:bg-white'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                sectionTab === 'slots'
+                  ? 'bg-amber-500 text-white'
+                  : 'bg-slate-200/80 text-slate-600'
+              }`}
+            >
+              <Cpu className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-900">场景模型分配</div>
+              <div className="truncate text-[11px] text-slate-500">
+                6 个场景 · {customSlotCount} 项独立配置
+              </div>
             </div>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {providers.map((provider, idx) => (
-            <div
-              key={provider.id}
-              className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4"
+          <Badge variant={sectionTab === 'slots' ? 'secondary' : 'outline'} className="shrink-0 text-[11px]">
+            6 槽位
+          </Badge>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSectionTab('providers')}
+          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition-all cursor-pointer ${
+            sectionTab === 'providers'
+              ? 'border-amber-400 bg-white shadow-sm ring-2 ring-amber-100'
+              : 'border-slate-200 bg-slate-50/70 hover:border-slate-300 hover:bg-white'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                sectionTab === 'providers'
+                  ? 'bg-amber-500 text-white'
+                  : 'bg-slate-200/80 text-slate-600'
+              }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Badge variant={provider.enabled ? 'secondary' : 'outline'}>
-                    {provider.enabled ? '已启用' : '已停用'}
-                  </Badge>
-                  <span className="text-sm font-bold text-slate-800">{provider.name}</span>
-                  <span className="font-mono text-xs text-slate-400">({provider.id})</span>
-                  {provider.hasApiKey && !provider.clearApiKey ? (
-                    <Badge variant="outline" className="text-[11px] text-emerald-700 border-emerald-200 bg-emerald-50">
-                      密钥已配置: {provider.apiKeyMasked}
+              <Server className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-900">模型渠道 (Providers)</div>
+              <div className="truncate text-[11px] text-slate-500">
+                {providers.length} 个渠道 · {configuredProviderCount} 个已就绪
+              </div>
+            </div>
+          </div>
+          <Badge variant={sectionTab === 'providers' ? 'secondary' : 'outline'} className="shrink-0 text-[11px]">
+            {providers.length} 渠道
+          </Badge>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSectionTab('voice')}
+          className={`flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left transition-all cursor-pointer ${
+            sectionTab === 'voice'
+              ? 'border-amber-400 bg-white shadow-sm ring-2 ring-amber-100'
+              : 'border-slate-200 bg-slate-50/70 hover:border-slate-300 hover:bg-white'
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                sectionTab === 'voice'
+                  ? 'bg-amber-500 text-white'
+                  : 'bg-slate-200/80 text-slate-600'
+              }`}
+            >
+              <Mic className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-900">语音模型 (ASR / TTS)</div>
+              <div className="truncate text-[11px] text-slate-500">
+                豆包 Seed-ASR 2.0 / TTS 3.0
+              </div>
+            </div>
+          </div>
+          <Badge
+            variant={settings.effectiveModes.ttsMode === 'volcengine' ? 'secondary' : 'outline'}
+            className="shrink-0 text-[11px]"
+          >
+            {settings.effectiveModes.ttsMode === 'volcengine' ? '豆包实时' : '浏览器降级'}
+          </Badge>
+        </button>
+      </div>
+
+      {/* ============================================================
+          TAB 1: 场景模型分配 (Master-Detail Vertical Tabs)
+         ============================================================ */}
+      {sectionTab === 'slots' && (
+        <div className="flex flex-col gap-4 md:flex-row">
+          {/* Left rail: 6 slot tabs */}
+          <div className="flex gap-2 overflow-x-auto pb-1 md:w-64 md:shrink-0 md:flex-col md:overflow-visible md:pb-0">
+            {SLOT_META.map((meta) => {
+              const Icon = meta.icon;
+              const slot = slots[meta.id];
+              const selected = activeSlotMeta.id === meta.id;
+              const effectiveMode = settings.effectiveModes.slots[meta.id];
+              const isOwn = Boolean(meta.alwaysEnabled || slot.enabled);
+              const subText = meta.alwaysEnabled
+                ? slot.modelId || '未填模型 ID'
+                : isOwn
+                  ? `独立 · ${slot.modelId || '未填模型'}`
+                  : '继承全局默认';
+
+              return (
+                <button
+                  key={meta.id}
+                  type="button"
+                  onClick={() => setActiveSlotId(meta.id)}
+                  className={`group flex min-w-[168px] md:min-w-0 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
+                    selected
+                      ? `${meta.accentBorder} bg-white shadow-xs ring-2 ${meta.accentRing}`
+                      : 'border-slate-200/90 bg-slate-50/70 hover:border-slate-300 hover:bg-white'
+                  }`}
+                >
+                  <span
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${meta.accentBg} ${meta.accentText}`}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="truncate text-xs font-bold text-slate-900">
+                        {meta.shortTitle}
+                      </span>
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          effectiveMode === 'live' ? 'bg-emerald-500' : 'bg-slate-300'
+                        }`}
+                        title={effectiveMode === 'live' ? 'Live 实时模式' : 'Mock 模式'}
+                      />
+                    </div>
+                    <div className="truncate text-[11px] text-slate-500">{subText}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Right detail panel */}
+          <div className="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-5">
+            {/* Slot header */}
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="flex items-start gap-3">
+                <span
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${activeSlotMeta.accentBg} ${activeSlotMeta.accentText}`}
+                >
+                  <ActiveSlotIcon className="h-5 w-5" />
+                </span>
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-base font-bold text-slate-900">{activeSlotMeta.title}</h4>
+                    <Badge
+                      variant={activeSlotEffectiveMode === 'live' ? 'secondary' : 'outline'}
+                      className="text-[11px]"
+                    >
+                      {activeSlotEffectiveMode === 'live' ? 'Live' : 'Mock'}
                     </Badge>
-                  ) : (
-                    <Badge variant="outline" className="text-[11px] text-amber-700 border-amber-200 bg-amber-50">
-                      未配置密钥（将走 Mock）
-                    </Badge>
-                  )}
+                    {!activeSlotMeta.alwaysEnabled && (
+                      <Badge
+                        variant="outline"
+                        className={
+                          activeSlot.enabled
+                            ? 'border-amber-200 bg-amber-50 text-[11px] text-amber-700'
+                            : 'text-[11px] text-slate-500'
+                        }
+                      >
+                        {activeSlot.enabled ? '独立配置' : '继承默认'}
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-xs leading-relaxed text-slate-500">
+                    {activeSlotMeta.description}
+                  </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={provider.enabled}
-                      onChange={(e) => updateProvider(idx, { enabled: e.target.checked })}
-                      className="rounded border-slate-300"
-                    />
-                    启用
-                  </label>
-                  {providers.length > 1 && (
+              </div>
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={testingSlot === activeSlotMeta.id}
+                onClick={() => void handleTestSlot(activeSlotMeta.id)}
+              >
+                {testingSlot === activeSlotMeta.id ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
+                测试连接
+              </Button>
+            </div>
+
+            {/* Mode selector for non-companion slots */}
+            {!activeSlotMeta.alwaysEnabled && (
+              <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => updateSlot(activeSlotMeta.id, { enabled: false })}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                    !activeSlot.enabled
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  继承陪伴对话默认
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateSlot(activeSlotMeta.id, { enabled: true })}
+                  className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                    activeSlot.enabled
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-500 hover:text-slate-700'
+                  }`}
+                >
+                  使用独立模型配置
+                </button>
+              </div>
+            )}
+
+            {/* Inherited read-only preview OR Editable fields */}
+            {!isActiveSlotOwn ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-700">
+                    当前实际生效配置（继承自「陪伴对话 · 全局默认」）
+                  </span>
+                  <div className="flex items-center gap-2">
                     <Button
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-7 text-xs text-rose-600 hover:text-rose-700"
-                      onClick={() => removeProvider(idx)}
+                      className="h-7 text-xs text-slate-600"
+                      onClick={() => setActiveSlotId('companion')}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      删除
+                      去编辑全局默认
+                      <ArrowUpRight className="h-3.5 w-3.5" />
                     </Button>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <label className="space-y-1 text-xs font-medium text-slate-600">
-                  <span>渠道名称</span>
-                  <Input
-                    value={provider.name}
-                    onChange={(e) => updateProvider(idx, { name: e.target.value })}
-                    placeholder="例如：火山方舟 / DeepSeek"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-medium text-slate-600">
-                  <span>API 协议</span>
-                  <select
-                    value={provider.api}
-                    onChange={(e) =>
-                      updateProvider(idx, { api: e.target.value as ModelApiProtocol })
-                    }
-                    className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
-                  >
-                    {API_PROTOCOLS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="space-y-1 text-xs font-medium text-slate-600">
-                  <span>思考协议格式</span>
-                  <select
-                    value={provider.thinkingFormat}
-                    onChange={(e) =>
-                      updateProvider(idx, {
-                        thinkingFormat: e.target.value as ModelThinkingFormat,
-                      })
-                    }
-                    className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
-                  >
-                    {THINKING_FORMATS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="space-y-1 text-xs font-medium text-slate-600 sm:col-span-2">
-                  <span>Base URL</span>
-                  <Input
-                    value={provider.baseUrl}
-                    onChange={(e) => updateProvider(idx, { baseUrl: e.target.value })}
-                    placeholder="https://ark.cn-beijing.volces.com/api/v3"
-                  />
-                </label>
-
-                <label className="space-y-1 text-xs font-medium text-slate-600">
-                  <div className="flex items-center justify-between">
-                    <span>API Key（留空保持不变）</span>
-                    {provider.hasApiKey && (
-                      <button
-                        type="button"
-                        className="text-[11px] text-rose-500 hover:underline"
-                        onClick={() =>
-                          updateProvider(idx, {
-                            clearApiKey: !provider.clearApiKey,
-                            apiKeyDraft: '',
-                          })
-                        }
-                      >
-                        {provider.clearApiKey ? '撤销清空' : '清空密钥'}
-                      </button>
-                    )}
-                  </div>
-                  <Input
-                    type="password"
-                    value={provider.apiKeyDraft}
-                    disabled={provider.clearApiKey}
-                    onChange={(e) => updateProvider(idx, { apiKeyDraft: e.target.value })}
-                    placeholder={
-                      provider.clearApiKey
-                        ? '保存后将清空密钥'
-                        : provider.hasApiKey
-                          ? `已保存 (${provider.apiKeyMasked})，输入新密钥可覆盖`
-                          : '输入 API Key'
-                    }
-                  />
-                </label>
-              </div>
-
-              <details className="text-xs text-slate-500">
-                <summary className="cursor-pointer select-none font-medium hover:text-slate-700">
-                  高级：自定义请求头（可选，每行 Key: Value）
-                </summary>
-                <textarea
-                  rows={2}
-                  value={provider.headersText}
-                  onChange={(e) => updateProvider(idx, { headersText: e.target.value })}
-                  placeholder={'HTTP-Referer: https://your-domain.example\nX-Title: Buddy'}
-                  className="mt-2 w-full rounded-xl border border-slate-200 bg-white p-2.5 font-mono text-xs text-slate-700"
-                />
-              </details>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
-      {/* Section 2: 5 Model Slots */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Cpu className="h-4 w-4 text-amber-500" />
-            二、业务场景模型分配（含上下文、思考等级与采样参数）
-          </CardTitle>
-          <CardDescription>
-            未开启独立配置的场景会自动继承「陪伴对话（全局默认）」。修改参数后点击顶部「保存全部配置」即可生效；测试连接使用已保存的渠道密钥。
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {SLOT_META.map((meta) => {
-            const slot = slots[meta.id];
-            const isActive = meta.alwaysEnabled || slot.enabled;
-            const effectiveMode = settings.effectiveModes.slots[meta.id];
-            const testRes = slotTestResults[meta.id];
-
-            return (
-              <div
-                key={meta.id}
-                className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-2xs"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-slate-900">{meta.title}</span>
-                      <Badge variant={effectiveMode === 'live' ? 'secondary' : 'outline'}>
-                        {effectiveMode === 'live' ? 'Live' : 'Mock'}
-                      </Badge>
-                      {!meta.alwaysEnabled && !slot.enabled && (
-                        <Badge variant="outline" className="text-[11px] text-slate-500">
-                          继承陪伴对话默认
-                        </Badge>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-500">{meta.description}</p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {!meta.alwaysEnabled && (
-                      <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={slot.enabled}
-                          onChange={(e) => updateSlot(meta.id, { enabled: e.target.checked })}
-                          className="rounded border-slate-300"
-                        />
-                        使用独立配置
-                      </label>
-                    )}
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-8 text-xs"
-                      disabled={testingSlot === meta.id}
-                      onClick={() => void handleTestSlot(meta.id)}
+                      className="h-7 text-xs"
+                      onClick={() => updateSlot(activeSlotMeta.id, { enabled: true })}
                     >
-                      {testingSlot === meta.id ? (
-                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5" />
-                      )}
-                      测试连接
+                      开启独立配置
                     </Button>
                   </div>
                 </div>
-
-                {isActive && (
-                  <div className="grid gap-3 pt-1 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2">
+                    <div className="text-[11px] text-slate-400">模型渠道</div>
+                    <div className="mt-0.5 truncate text-xs font-semibold text-slate-800">
+                      {getProviderName(slots.companion.providerId)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2">
+                    <div className="text-[11px] text-slate-400">模型 ID</div>
+                    <div className="mt-0.5 truncate font-mono text-xs font-semibold text-slate-800">
+                      {slots.companion.modelId || '未设置'}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2">
+                    <div className="text-[11px] text-slate-400">思考等级</div>
+                    <div className="mt-0.5 truncate text-xs font-semibold text-slate-800">
+                      {slots.companion.thinkingLevel}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2">
+                    <div className="text-[11px] text-slate-400">窗口 / 输出</div>
+                    <div className="mt-0.5 truncate text-xs font-semibold text-slate-800">
+                      {formatCompactWindow(slots.companion.contextWindow)} / {slots.companion.maxTokens}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {/* Primary model config */}
+                <div className="rounded-2xl border border-slate-200/90 bg-slate-50/50 p-4 space-y-3">
+                  <div className="text-xs font-bold text-slate-700">核心模型选择</div>
+                  <div className="grid gap-3 sm:grid-cols-3">
                     <label className="space-y-1 text-xs font-medium text-slate-600">
-                      <span>模型供应商</span>
+                      <span>模型渠道</span>
                       <select
-                        value={slot.providerId}
-                        onChange={(e) => updateSlot(meta.id, { providerId: e.target.value })}
-                        className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
+                        value={activeSlot.providerId}
+                        onChange={(e) =>
+                          updateSlot(activeSlotMeta.id, { providerId: e.target.value })
+                        }
+                        className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
                       >
                         {providers.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -737,22 +914,25 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                     <label className="space-y-1 text-xs font-medium text-slate-600">
                       <span>模型 ID (Model ID)</span>
                       <Input
-                        value={slot.modelId}
-                        onChange={(e) => updateSlot(meta.id, { modelId: e.target.value })}
+                        value={activeSlot.modelId}
+                        onChange={(e) =>
+                          updateSlot(activeSlotMeta.id, { modelId: e.target.value })
+                        }
                         placeholder="如 doubao-seed-1-6-250615 / deepseek-chat"
+                        className="bg-white font-mono text-xs"
                       />
                     </label>
 
                     <label className="space-y-1 text-xs font-medium text-slate-600">
                       <span>思考等级 (Thinking Level)</span>
                       <select
-                        value={slot.thinkingLevel}
+                        value={activeSlot.thinkingLevel}
                         onChange={(e) =>
-                          updateSlot(meta.id, {
+                          updateSlot(activeSlotMeta.id, {
                             thinkingLevel: e.target.value as ModelThinkingLevel,
                           })
                         }
-                        className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs"
+                        className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
                       >
                         {THINKING_LEVELS.map((opt) => (
                           <option key={opt.value} value={opt.value}>
@@ -761,31 +941,51 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                         ))}
                       </select>
                     </label>
+                  </div>
+                </div>
 
+                {/* Collapsible advanced params */}
+                <details className="rounded-2xl border border-slate-200/80 bg-white px-4 py-3 text-xs">
+                  <summary className="flex cursor-pointer select-none flex-wrap items-center justify-between gap-2 font-semibold text-slate-700">
+                    <span className="flex items-center gap-1.5">
+                      <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
+                      高级参数（上下文、输出上限、采样温度与超时）
+                    </span>
+                    <span className="font-normal text-[11px] text-slate-400">
+                      {formatCompactWindow(activeSlot.contextWindow)} 上下文 · {activeSlot.maxTokens}{' '}
+                      输出 · {activeSlot.temperature == null ? '默认温度' : `温度 ${activeSlot.temperature}`}{' '}
+                      · {activeSlot.timeoutMs == null ? '默认超时' : `${Math.round(activeSlot.timeoutMs / 1000)}s`}
+                    </span>
+                  </summary>
+                  <div className="mt-3 grid gap-3 pt-2 border-t border-slate-100 sm:grid-cols-2 lg:grid-cols-4">
                     <label className="space-y-1 text-xs font-medium text-slate-600">
-                      <span>上下文窗口 (Context Window)</span>
+                      <span>上下文窗口</span>
                       <Input
                         type="number"
                         min={1024}
                         max={2000000}
                         step={1024}
-                        value={slot.contextWindow}
+                        value={activeSlot.contextWindow}
                         onChange={(e) =>
-                          updateSlot(meta.id, { contextWindow: Number(e.target.value) || 128000 })
+                          updateSlot(activeSlotMeta.id, {
+                            contextWindow: Number(e.target.value) || 128000,
+                          })
                         }
                       />
                     </label>
 
                     <label className="space-y-1 text-xs font-medium text-slate-600">
-                      <span>最大输出 Token (Max Tokens)</span>
+                      <span>最大输出 Token</span>
                       <Input
                         type="number"
                         min={128}
                         max={200000}
                         step={256}
-                        value={slot.maxTokens}
+                        value={activeSlot.maxTokens}
                         onChange={(e) =>
-                          updateSlot(meta.id, { maxTokens: Number(e.target.value) || 4096 })
+                          updateSlot(activeSlotMeta.id, {
+                            maxTokens: Number(e.target.value) || 4096,
+                          })
                         }
                       />
                     </label>
@@ -797,10 +997,10 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                         min={0}
                         max={2}
                         step={0.1}
-                        value={slot.temperature ?? ''}
+                        value={activeSlot.temperature ?? ''}
                         placeholder="留空走模型默认"
                         onChange={(e) =>
-                          updateSlot(meta.id, {
+                          updateSlot(activeSlotMeta.id, {
                             temperature: e.target.value === '' ? null : Number(e.target.value),
                           })
                         }
@@ -814,115 +1014,401 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                         min={1000}
                         max={600000}
                         step={1000}
-                        value={slot.timeoutMs ?? ''}
-                        placeholder="如 30000"
+                        value={activeSlot.timeoutMs ?? ''}
+                        placeholder="如 60000"
                         onChange={(e) =>
-                          updateSlot(meta.id, {
+                          updateSlot(activeSlotMeta.id, {
                             timeoutMs: e.target.value === '' ? null : Number(e.target.value),
                           })
                         }
                       />
                     </label>
                   </div>
-                )}
+                </details>
+              </div>
+            )}
 
-                {testRes && (
-                  <div
-                    className={`rounded-xl px-3 py-2 text-xs ${
-                      testRes.ok
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                        : 'bg-rose-50 text-rose-800 border border-rose-200'
-                    }`}
-                  >
-                    {testRes.ok ? (
-                      <span>
-                        ✓ 连接正常（{testRes.resolvedMode} · {testRes.latencyMs}ms ·{' '}
-                        {testRes.modelId}）：{testRes.replyPreview}
-                      </span>
-                    ) : (
-                      <span>
-                        ✕ 连接失败（{testRes.latencyMs}ms · {testRes.modelId}）：{testRes.error}
-                      </span>
-                    )}
-                  </div>
+            {/* Connection test result */}
+            {activeSlotTestRes && (
+              <div
+                className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+                  activeSlotTestRes.ok
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-rose-200 bg-rose-50 text-rose-800'
+                }`}
+              >
+                {activeSlotTestRes.ok ? (
+                  <span>
+                    ✓ 连接正常（{activeSlotTestRes.resolvedMode} · {activeSlotTestRes.latencyMs}ms ·{' '}
+                    {activeSlotTestRes.modelId}）：{activeSlotTestRes.replyPreview}
+                  </span>
+                ) : (
+                  <span>
+                    ✕ 连接失败（{activeSlotTestRes.latencyMs}ms · {activeSlotTestRes.modelId}）：
+                    {activeSlotTestRes.error}
+                  </span>
                 )}
               </div>
-            );
-          })}
-        </CardContent>
-      </Card>
+            )}
+          </div>
+        </div>
+      )}
 
-      {/* Section 3: Voice Models (ASR / TTS) */}
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Mic className="h-4 w-4 text-amber-500" />
-                三、语音模型配置（豆包 Seed-ASR 2.0 / Seed-TTS 3.0）
-              </CardTitle>
-              <CardDescription>
-                统一管理语音识别与语音合成配置，留空 API Key 或关闭开关将自动降级为前端浏览器语音模式。
-              </CardDescription>
+      {/* ============================================================
+          TAB 2: 模型渠道 (Master-Detail Vertical Tabs)
+         ============================================================ */}
+      {sectionTab === 'providers' && (
+        <div className="flex flex-col gap-4 md:flex-row">
+          {/* Left rail: Provider list + Add preset */}
+          <div className="flex flex-col gap-2 md:w-64 md:shrink-0">
+            <div className="flex gap-2 overflow-x-auto pb-1 md:flex-col md:overflow-visible md:pb-0">
+              {providers.map((provider) => {
+                const selected = activeProvider?.id === provider.id;
+                const hasKey = (provider.hasApiKey && !provider.clearApiKey) || Boolean(provider.apiKeyDraft.trim());
+                const protoShort =
+                  API_PROTOCOLS.find((a) => a.value === provider.api)?.short ?? provider.api;
+
+                return (
+                  <button
+                    key={provider.id}
+                    type="button"
+                    onClick={() => setActiveProviderId(provider.id)}
+                    className={`flex min-w-[170px] md:min-w-0 items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-left transition-all cursor-pointer ${
+                      selected
+                        ? 'border-amber-400 bg-white shadow-xs ring-2 ring-amber-100'
+                        : 'border-slate-200/90 bg-slate-50/70 hover:border-slate-300 hover:bg-white'
+                    } ${!provider.enabled ? 'opacity-65' : ''}`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`h-2 w-2 shrink-0 rounded-full ${
+                            !provider.enabled
+                              ? 'bg-slate-300'
+                              : hasKey
+                                ? 'bg-emerald-500'
+                                : 'bg-amber-400'
+                          }`}
+                        />
+                        <span className="truncate text-xs font-bold text-slate-900">
+                          {provider.name || provider.id}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 truncate pl-3.5 text-[11px] text-slate-500">
+                        {protoShort} · {!provider.enabled ? '已停用' : hasKey ? '密钥已配' : '未配密钥'}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-            <div className="flex items-center gap-2">
-              <Badge variant={settings.effectiveModes.ttsMode === 'volcengine' ? 'secondary' : 'outline'}>
-                ASR: {settings.effectiveModes.asrMode} / TTS: {settings.effectiveModes.ttsMode}
-              </Badge>
+
+            {/* Compact preset adder */}
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 p-2">
               <Button
                 type="button"
                 size="sm"
-                variant="outline"
-                className="h-8 text-xs"
-                disabled={testingVoice}
-                onClick={() => void handleTestVoice()}
+                variant="ghost"
+                className="h-8 w-full justify-center text-xs text-slate-700"
+                onClick={() => setShowPresetPicker((prev) => !prev)}
               >
-                {testingVoice ? (
-                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Play className="h-3.5 w-3.5" />
-                )}
-                测试语音连接
+                <Plus className="h-3.5 w-3.5" />
+                {showPresetPicker ? '收起渠道模板' : '添加模型渠道'}
               </Button>
+              {showPresetPicker && (
+                <div className="mt-2 grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-200/80">
+                  {PROVIDER_PRESETS.map((preset) => (
+                    <button
+                      key={preset.key}
+                      type="button"
+                      onClick={() => addProviderPreset(preset.key)}
+                      className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-left text-[11px] font-medium text-slate-700 transition-colors hover:border-amber-400 hover:text-amber-700 cursor-pointer"
+                    >
+                      + {preset.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 text-sm font-medium text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={voice.enabled}
-                onChange={(e) => setVoice((prev) => ({ ...prev, enabled: e.target.checked }))}
-                className="rounded border-slate-300"
-              />
-              启用火山豆包实时语音（ASR + TTS）
-            </label>
-            {voice.hasApiKey && !voice.clearApiKey ? (
-              <Badge variant="outline" className="text-[11px] text-emerald-700 border-emerald-200 bg-emerald-50">
-                语音密钥已配置: {voice.apiKeyMasked}
-              </Badge>
-            ) : (
-              <Badge variant="outline" className="text-[11px] text-amber-700 border-amber-200 bg-amber-50">
-                未配置语音密钥（走浏览器语音）
-              </Badge>
-            )}
+
+          {/* Right detail panel for selected provider */}
+          {activeProvider && (
+            <div className="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-5">
+              {/* Provider header */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="text-base font-bold text-slate-900">
+                      {activeProvider.name || activeProvider.id}
+                    </h4>
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-500">
+                      {activeProvider.id}
+                    </span>
+                    {activeProvider.hasApiKey && !activeProvider.clearApiKey ? (
+                      <Badge
+                        variant="outline"
+                        className="border-emerald-200 bg-emerald-50 text-[11px] text-emerald-700"
+                      >
+                        密钥已配置: {activeProvider.apiKeyMasked}
+                      </Badge>
+                    ) : (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-200 bg-amber-50 text-[11px] text-amber-700"
+                      >
+                        未配置密钥（将走 Mock）
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    留空 API Key 将保留后端已保存的密钥；API Key 仅后端存储并脱敏展示。
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={activeProvider.enabled}
+                      onChange={(e) =>
+                        updateProvider(activeProviderIndex, { enabled: e.target.checked })
+                      }
+                      className="rounded border-slate-300"
+                    />
+                    启用该渠道
+                  </label>
+                  {providers.length > 1 && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                      onClick={() => removeProvider(activeProviderIndex)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      删除渠道
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {/* Block A: Connection & Credentials */}
+              <div className="rounded-2xl border border-slate-200/90 bg-slate-50/50 p-4 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                  <KeyRound className="h-3.5 w-3.5 text-amber-500" />
+                  基础连接与密钥
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs font-medium text-slate-600">
+                    <span>渠道名称</span>
+                    <Input
+                      value={activeProvider.name}
+                      onChange={(e) =>
+                        updateProvider(activeProviderIndex, { name: e.target.value })
+                      }
+                      placeholder="例如：火山方舟 / DeepSeek"
+                      className="bg-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1 text-xs font-medium text-slate-600">
+                    <div className="flex items-center justify-between">
+                      <span>API Key（留空保持不变）</span>
+                      {activeProvider.hasApiKey && (
+                        <button
+                          type="button"
+                          className="text-[11px] text-rose-500 hover:underline cursor-pointer"
+                          onClick={() =>
+                            updateProvider(activeProviderIndex, {
+                              clearApiKey: !activeProvider.clearApiKey,
+                              apiKeyDraft: '',
+                            })
+                          }
+                        >
+                          {activeProvider.clearApiKey ? '撤销清空' : '清空密钥'}
+                        </button>
+                      )}
+                    </div>
+                    <Input
+                      type="password"
+                      value={activeProvider.apiKeyDraft}
+                      disabled={activeProvider.clearApiKey}
+                      onChange={(e) =>
+                        updateProvider(activeProviderIndex, { apiKeyDraft: e.target.value })
+                      }
+                      placeholder={
+                        activeProvider.clearApiKey
+                          ? '保存后将清空密钥'
+                          : activeProvider.hasApiKey
+                            ? `已保存 (${activeProvider.apiKeyMasked})，输入新密钥可覆盖`
+                            : '输入 API Key'
+                      }
+                      className="bg-white"
+                    />
+                  </label>
+
+                  <label className="space-y-1 text-xs font-medium text-slate-600 sm:col-span-2">
+                    <span>Base URL</span>
+                    <Input
+                      value={activeProvider.baseUrl}
+                      onChange={(e) =>
+                        updateProvider(activeProviderIndex, { baseUrl: e.target.value })
+                      }
+                      placeholder="https://ark.cn-beijing.volces.com/api/v3"
+                      className="bg-white font-mono text-xs"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Block B: Protocol & Thinking format */}
+              <div className="rounded-2xl border border-slate-200/80 bg-white p-4 space-y-3">
+                <div className="text-xs font-bold text-slate-700">协议与思考参数兼容</div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs font-medium text-slate-600">
+                    <span>API 协议</span>
+                    <select
+                      value={activeProvider.api}
+                      onChange={(e) =>
+                        updateProvider(activeProviderIndex, {
+                          api: e.target.value as ModelApiProtocol,
+                        })
+                      }
+                      className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
+                    >
+                      {API_PROTOCOLS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <label className="space-y-1 text-xs font-medium text-slate-600">
+                    <span>思考协议格式</span>
+                    <select
+                      value={activeProvider.thinkingFormat}
+                      onChange={(e) =>
+                        updateProvider(activeProviderIndex, {
+                          thinkingFormat: e.target.value as ModelThinkingFormat,
+                        })
+                      }
+                      className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
+                    >
+                      {THINKING_FORMATS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              {/* Block C: Custom headers */}
+              <details className="rounded-2xl border border-slate-200/80 bg-slate-50/40 px-4 py-3 text-xs text-slate-600">
+                <summary className="cursor-pointer select-none font-semibold text-slate-700">
+                  高级：自定义请求头（可选，每行 Key: Value）
+                </summary>
+                <textarea
+                  rows={3}
+                  value={activeProvider.headersText}
+                  onChange={(e) =>
+                    updateProvider(activeProviderIndex, { headersText: e.target.value })
+                  }
+                  placeholder={'HTTP-Referer: https://your-domain.example\nX-Title: Buddy'}
+                  className="mt-2.5 w-full rounded-xl border border-slate-200 bg-white p-2.5 font-mono text-xs text-slate-700"
+                />
+              </details>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ============================================================
+          TAB 3: 语音模型 (ASR / TTS)
+         ============================================================ */}
+      {sectionTab === 'voice' && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs space-y-5">
+          {/* Header & master switch */}
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-base font-bold text-slate-900">
+                  豆包实时语音（Seed-ASR 2.0 / Seed-TTS 3.0）
+                </h4>
+                <Badge
+                  variant={settings.effectiveModes.ttsMode === 'volcengine' ? 'secondary' : 'outline'}
+                >
+                  ASR: {settings.effectiveModes.asrMode} / TTS: {settings.effectiveModes.ttsMode}
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-500">
+                留空 API Key 或关闭总开关时，会自动降级为前端浏览器语音模式。
+              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={voice.enabled}
+                    onChange={(e) => updateVoice({ enabled: e.target.checked })}
+                    className="rounded border-slate-300"
+                  />
+                  启用火山豆包实时语音（ASR + TTS）
+                </label>
+                {voice.hasApiKey && !voice.clearApiKey ? (
+                  <Badge
+                    variant="outline"
+                    className="border-emerald-200 bg-emerald-50 text-[11px] text-emerald-700"
+                  >
+                    语音密钥已配置: {voice.apiKeyMasked}
+                  </Badge>
+                ) : (
+                  <Badge
+                    variant="outline"
+                    className="border-amber-200 bg-amber-50 text-[11px] text-amber-700"
+                  >
+                    未配置语音密钥（走浏览器语音）
+                  </Badge>
+                )}
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={testingVoice}
+              onClick={() => void handleTestVoice()}
+            >
+              {testingVoice ? (
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5" />
+              )}
+              测试语音连接
+            </Button>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="space-y-1 text-xs font-medium text-slate-600">
+          {/* Group 1: Credentials */}
+          <div className="rounded-2xl border border-slate-200/90 bg-slate-50/50 p-4 space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+              <KeyRound className="h-3.5 w-3.5 text-amber-500" />
+              鉴权凭证
+            </div>
+            <label className="block max-w-md space-y-1 text-xs font-medium text-slate-600">
               <div className="flex items-center justify-between">
                 <span>语音 API Key（留空保持不变）</span>
                 {voice.hasApiKey && (
                   <button
                     type="button"
-                    className="text-[11px] text-rose-500 hover:underline"
+                    className="text-[11px] text-rose-500 hover:underline cursor-pointer"
                     onClick={() =>
-                      setVoice((prev) => ({
-                        ...prev,
-                        clearApiKey: !prev.clearApiKey,
+                      updateVoice({
+                        clearApiKey: !voice.clearApiKey,
                         apiKeyDraft: '',
-                      }))
+                      })
                     }
                   >
                     {voice.clearApiKey ? '撤销清空' : '清空密钥'}
@@ -933,7 +1419,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                 type="password"
                 value={voice.apiKeyDraft}
                 disabled={voice.clearApiKey}
-                onChange={(e) => setVoice((prev) => ({ ...prev, apiKeyDraft: e.target.value }))}
+                onChange={(e) => updateVoice({ apiKeyDraft: e.target.value })}
                 placeholder={
                   voice.clearApiKey
                     ? '保存后将清空密钥'
@@ -941,44 +1427,65 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                       ? `已保存 (${voice.apiKeyMasked})`
                       : '输入豆包语音 API Key'
                 }
+                className="bg-white"
               />
             </label>
+          </div>
 
-            <label className="space-y-1 text-xs font-medium text-slate-600">
-              <span>ASR WebSocket 端点</span>
-              <Input
-                value={voice.asrEndpoint}
-                onChange={(e) => setVoice((prev) => ({ ...prev, asrEndpoint: e.target.value }))}
-              />
-            </label>
-
-            <label className="space-y-1 text-xs font-medium text-slate-600">
-              <span>ASR Resource ID</span>
-              <Input
-                value={voice.asrResourceId}
-                onChange={(e) => setVoice((prev) => ({ ...prev, asrResourceId: e.target.value }))}
-              />
-            </label>
-
-            <label className="space-y-1 text-xs font-medium text-slate-600">
-              <span>TTS Base URL</span>
-              <Input
-                value={voice.ttsBaseUrl}
-                onChange={(e) => setVoice((prev) => ({ ...prev, ttsBaseUrl: e.target.value }))}
-              />
-            </label>
-
-            <label className="space-y-1 text-xs font-medium text-slate-600">
-              <span>TTS Model ID</span>
-              <Input
-                value={voice.ttsModelId}
-                onChange={(e) => setVoice((prev) => ({ ...prev, ttsModelId: e.target.value }))}
-              />
-            </label>
-
-            <div className="grid grid-cols-2 gap-2">
+          {/* Group 2: Endpoints */}
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+              <Radio className="h-3.5 w-3.5 text-amber-500" />
+              ASR / TTS 接入点
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="space-y-1 text-xs font-medium text-slate-600">
-                <span>默认语速 (0.5~2.0)</span>
+                <span>ASR WebSocket 端点</span>
+                <Input
+                  value={voice.asrEndpoint}
+                  onChange={(e) => updateVoice({ asrEndpoint: e.target.value })}
+                  className="font-mono text-xs"
+                />
+              </label>
+
+              <label className="space-y-1 text-xs font-medium text-slate-600">
+                <span>ASR Resource ID</span>
+                <Input
+                  value={voice.asrResourceId}
+                  onChange={(e) => updateVoice({ asrResourceId: e.target.value })}
+                  className="font-mono text-xs"
+                />
+              </label>
+
+              <label className="space-y-1 text-xs font-medium text-slate-600">
+                <span>TTS Base URL</span>
+                <Input
+                  value={voice.ttsBaseUrl}
+                  onChange={(e) => updateVoice({ ttsBaseUrl: e.target.value })}
+                  className="font-mono text-xs"
+                />
+              </label>
+
+              <label className="space-y-1 text-xs font-medium text-slate-600">
+                <span>TTS Model ID</span>
+                <Input
+                  value={voice.ttsModelId}
+                  onChange={(e) => updateVoice({ ttsModelId: e.target.value })}
+                  className="font-mono text-xs"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Group 3: Playback parameters */}
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+              <Volume2 className="h-3.5 w-3.5 text-amber-500" />
+              默认播报参数
+            </div>
+            <div className="grid max-w-md grid-cols-2 gap-3">
+              <label className="space-y-1 text-xs font-medium text-slate-600">
+                <span>默认语速 (0.5 ~ 2.0)</span>
                 <Input
                   type="number"
                   min={0.5}
@@ -986,15 +1493,14 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                   step={0.05}
                   value={voice.defaultSpeedRatio}
                   onChange={(e) =>
-                    setVoice((prev) => ({
-                      ...prev,
+                    updateVoice({
                       defaultSpeedRatio: Number(e.target.value) || 1.0,
-                    }))
+                    })
                   }
                 />
               </label>
               <label className="space-y-1 text-xs font-medium text-slate-600">
-                <span>默认音量 (0.1~2.0)</span>
+                <span>默认音量 (0.1 ~ 2.0)</span>
                 <Input
                   type="number"
                   min={0.1}
@@ -1002,10 +1508,9 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                   step={0.05}
                   value={voice.defaultVolumeRatio}
                   onChange={(e) =>
-                    setVoice((prev) => ({
-                      ...prev,
+                    updateVoice({
                       defaultVolumeRatio: Number(e.target.value) || 1.0,
-                    }))
+                    })
                   }
                 />
               </label>
@@ -1014,10 +1519,10 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
 
           {voiceTestResult && (
             <div
-              className={`rounded-xl px-3 py-2 text-xs space-y-1 ${
+              className={`space-y-1 rounded-xl border px-3.5 py-2.5 text-xs ${
                 voiceTestResult.ok
-                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                  : 'bg-rose-50 text-rose-800 border border-rose-200'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-rose-200 bg-rose-50 text-rose-800'
               }`}
             >
               <div>
@@ -1029,8 +1534,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
               </div>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      )}
     </div>
   );
 }

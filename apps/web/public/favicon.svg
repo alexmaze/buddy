@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="badgeBg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+    <linearGradient id="planetBg" x1="20" y1="18" x2="46" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8" />
+      <stop offset="100%" stop-color="#0284C7" />
+    </linearGradient>
+  </defs>
+  <!-- Warm rounded badge -->
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#badgeBg)" />
+  <!-- Mini world planet -->
+  <circle cx="32" cy="33" r="16" fill="url(#planetBg)" />
+  <!-- Soft land patches on the mini world -->
+  <path
+    d="M22 25c2.8-2.2 6.8-2.4 9.2-.6 1.8 1.3 1.4 3.8-.5 4.9-2.2 1.2-3.4 2.8-2.5 4.8.7 1.6-1.1 3.3-3 2.5-3.2-1.4-5.2-4.8-5-8.4.1-1.3.7-2.4 1.8-3.2z"
+    fill="#34D399"
+  />
+  <path
+    d="M39 28c2.2-.8 4.9.5 6.2 2.9 1.3 2.4 1 5.8-.9 8.2-1.7 2.1-4.5 2.7-6.3 1.3-1.4-1.1-.8-3.2.5-4.4 1.3-1.2 1.2-2.7-.2-3.8-1.4-1.1-1.2-3.5.7-4.2z"
+    fill="#6EE7B7"
+  />
+  <!-- Playful orbit ring -->
+  <path
+    d="M11 39c3.5 5.4 13.8 6.8 25.3 3.2 11.5-3.6 19.2-10.4 17.5-15.6-.8-2.5-3.9-3.9-8.3-4.1"
+    stroke="#FFFDF7"
+    stroke-width="3"
+    stroke-linecap="round"
+  />
+  <!-- Sparkle stars -->
+  <path
+    d="M49 12l1.4 3.4L53.8 16.8l-3.4 1.4L49 21.6l-1.4-3.4-3.4-1.4 3.4-1.4L49 12z"
+    fill="#FFFDF7"
+  />
+  <circle cx="15" cy="18" r="2.2" fill="#FFFDF7" />
+</svg>

@@ -62,6 +62,10 @@ import {
   toPublicModelSettingsDTO,
 } from '../services/modelConfigService.js';
 import {
+  CharacterGenerationError,
+  generateAiCharacterDraft,
+} from '../services/characterGenerator.js';
+import {
   AvatarGenerationError,
   buildFallbackAvatarDraft,
   composeAvatarSvgs,
@@ -534,6 +538,65 @@ export function registerParentRoutes(
   app.get('/api/parent/characters', pinGuard, async () => {
     const rows = db.select().from(charactersTable).orderBy(asc(charactersTable.createdAt)).all();
     return { characters: rows.map(mapCharacterRow) };
+  });
+
+  app.post('/api/parent/characters/generate-draft', pinGuard, async (request, reply) => {
+    const partialLoreSchema = z.object({
+      identity: z.string().max(300).optional(),
+      personality: z.array(z.string()).optional(),
+      hobbies: z.array(z.string()).optional(),
+      quirks: z.array(z.string()).optional(),
+      catchphrases: z.array(z.string()).optional(),
+      speakingStyle: z.string().max(300).optional(),
+      favoriteTopics: z.array(z.string()).optional(),
+      themeColor: z.string().max(20).optional(),
+      accentColor: z.string().max(20).optional(),
+      greetingHint: z.string().max(100).optional(),
+      appearancePrompt: z.string().max(600).optional(),
+    });
+
+    const body = z
+      .object({
+        prompt: z.string().max(600).optional(),
+        revisionInstruction: z.string().max(600).optional(),
+        currentDraft: z
+          .object({
+            name: z.string().max(30).optional(),
+            voiceId: z.string().max(100).optional(),
+            lore: partialLoreSchema.optional(),
+          })
+          .optional(),
+      })
+      .refine(
+        (val) => Boolean(val.prompt?.trim() || val.revisionInstruction?.trim()),
+        { message: '请输入角色想法或修改意见' },
+      )
+      .safeParse(request.body ?? {});
+
+    if (!body.success) {
+      return reply.status(400).send({
+        error: 'INVALID_PAYLOAD',
+        message: '请输入角色想法或修改意见',
+        details: body.error.flatten(),
+      });
+    }
+
+    try {
+      const runtime = modelResolver.resolve('character_generator');
+      const result = await generateAiCharacterDraft(runtime, {
+        prompt: body.data.prompt,
+        revisionInstruction: body.data.revisionInstruction,
+        currentDraft: body.data.currentDraft,
+      });
+      return { result };
+    } catch (err) {
+      if (err instanceof CharacterGenerationError) {
+        const status = err.code === 'CHARACTER_AI_UNAVAILABLE' ? 400 : 502;
+        return reply.status(status).send({ error: err.code, message: err.message });
+      }
+      const message = err instanceof Error ? err.message : 'AI 生成角色失败';
+      return reply.status(502).send({ error: 'CHARACTER_GENERATION_FAILED', message });
+    }
   });
 
   app.post('/api/parent/characters', pinGuard, async (request, reply) => {

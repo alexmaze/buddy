@@ -56,6 +56,57 @@ export interface CharacterLore {
   appearancePrompt?: string;
 }
 
+export interface CharacterVoicePreset {
+  id: string;
+  label: string;
+  hint: string;
+}
+
+export const CHARACTER_VOICE_PRESETS: readonly CharacterVoicePreset[] = [
+  {
+    id: 'multi_female_tuanzi_v3_uranus_bigtts',
+    label: '可爱团子（女/童趣 3.0）',
+    hint: '活泼可爱、童趣萌系、亲切陪伴',
+  },
+  {
+    id: 'multi_female_cancan_v3_uranus_bigtts',
+    label: '灿灿（温柔女声 3.0）',
+    hint: '温柔治愈、细腻耐心、适合讲故事或姐姐型伙伴',
+  },
+  {
+    id: 'multi_male_shaonianzixin_v3_uranus_bigtts',
+    label: '少年梓辛（机智少年 3.0）',
+    hint: '机智清亮、有少年感、适合侦探/探索/科普伙伴',
+  },
+  {
+    id: 'multi_male_yangguangqingnian_v3_uranus_bigtts',
+    label: '阳光青年（热血男声 3.0）',
+    hint: '热血阳光、元气勇敢、适合英雄/运动/冒险伙伴',
+  },
+  {
+    id: 'multi_male_ruyayichen_v3_uranus_bigtts',
+    label: '儒雅逸辰（沉稳老师 3.0）',
+    hint: '儒雅博学、温和沉稳、适合博士/老师/科学家伙伴',
+  },
+  {
+    id: 'multi_male_dayi_v3_uranus_bigtts',
+    label: '大壹（故事大叔 3.0）',
+    hint: '浑厚有趣、幽默慈祥、适合故事大王/老船长/守护者',
+  },
+] as const;
+
+export interface CharacterDraftDTO {
+  name: string;
+  voiceId: string;
+  lore: CharacterLore;
+}
+
+export interface CharacterGenerationResultDTO {
+  draft: CharacterDraftDTO;
+  summary?: string;
+  modelLabel?: string;
+}
+
 export interface AvatarSvgDraft {
   defs?: string;
   baseBehind: string;

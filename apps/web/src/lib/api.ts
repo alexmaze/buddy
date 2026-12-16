@@ -4,7 +4,9 @@ import type {
   AvatarSvgDraft,
   BuddyConfigBundle,
   CharacterArchiveDTO,
+  CharacterDraftDTO,
   CharacterExpression,
+  CharacterGenerationResultDTO,
   CharacterLore,
   CharacterModelOverrideConfig,
   CharacterPublicDTO,
@@ -228,6 +230,20 @@ export const api = {
   getParentCharacters: (pinToken: string) =>
     requestJson<{ characters: ParentCharacterDTO[] }>('/api/parent/characters', {
       headers: { 'x-parent-pin-token': pinToken },
+    }),
+
+  generateCharacterDraft: (
+    pinToken: string,
+    payload: {
+      prompt?: string;
+      revisionInstruction?: string;
+      currentDraft?: Partial<Omit<CharacterDraftDTO, 'lore'>> & { lore?: Partial<CharacterLore> };
+    },
+  ) =>
+    requestJson<{ result: CharacterGenerationResultDTO }>('/api/parent/characters/generate-draft', {
+      method: 'POST',
+      headers: { 'x-parent-pin-token': pinToken },
+      body: JSON.stringify(payload),
     }),
 
   createCharacter: (

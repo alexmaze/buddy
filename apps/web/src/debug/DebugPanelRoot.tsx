@@ -127,6 +127,7 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
     return (
       <button
         type="button"
+        data-debug-panel="true"
         onClick={() => setOpen(true)}
         title="打开 Debug 面板 (Ctrl+Shift+D)"
         className="fixed right-3 bottom-3 z-[60] flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-900/90 px-3 py-1.5 font-mono text-xs text-slate-200 shadow-lg backdrop-blur transition hover:border-sky-500/60 hover:bg-slate-900"
@@ -159,6 +160,7 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
 
   return (
     <aside
+      data-debug-panel="true"
       style={drawerStyle}
       className={`relative z-30 flex shrink-0 flex-col border-slate-800 bg-slate-950 text-slate-100 shadow-2xl ${
         dock === 'right'

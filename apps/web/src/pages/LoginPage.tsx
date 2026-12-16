@@ -35,8 +35,8 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
           <div className="mb-2 flex h-14 w-14 items-center justify-center rounded-3xl bg-amber-400 text-slate-900 shadow-sm">
             <Sparkles className="h-7 w-7" />
           </div>
-          <CardTitle className="text-2xl">Buddy · 成长伙伴圈</CardTitle>
-          <CardDescription>家庭私密空间 · 一次登录后在 iPad 上持久保持</CardDescription>
+          <CardTitle className="text-2xl">小小世界</CardTitle>
+          <CardDescription>家庭专属空间 · 一次登录后在 iPad 上持久保持</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -53,7 +53,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
             </div>
             {error && <p className="text-center text-sm text-rose-500">{error}</p>}
             <Button type="submit" variant="warm" size="lg" className="w-full" disabled={loading || !password}>
-              {loading ? '正在进入...' : '进入伙伴圈'}
+              {loading ? '正在进入...' : '进入小小世界'}
             </Button>
           </form>
         </CardContent>
