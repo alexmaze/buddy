@@ -16,6 +16,7 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Trash2,
   Upload,
   Wand2,
 } from 'lucide-react';
@@ -39,6 +40,7 @@ interface CharacterWorkshopTabProps {
   characters: ParentCharacterDTO[];
   modelSettings: ModelSettingsPublicDTO | null;
   onRefresh: () => Promise<void>;
+  onDeleted?: () => Promise<void>;
 }
 
 const EXPRESSIONS: Array<{ key: CharacterExpression; label: string }> = [
@@ -77,12 +79,16 @@ export function CharacterWorkshopTab({
   characters,
   modelSettings,
   onRefresh,
+  onDeleted,
 }: CharacterWorkshopTabProps) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<ParentCharacterDTO | null>(null);
   const [savingMode, setSavingMode] = useState<'save' | 'save-avatar' | null>(null);
   const [avatarBusyId, setAvatarBusyId] = useState<string | null>(null);
   const [workbenchChar, setWorkbenchChar] = useState<ParentCharacterDTO | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ParentCharacterDTO | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // AI character assistant states
   const [aiInput, setAiInput] = useState('');
@@ -332,6 +338,33 @@ export function CharacterWorkshopTab({
     await onRefresh();
   };
 
+  const openDeleteConfirm = (ch: ParentCharacterDTO) => {
+    setDeleteError(null);
+    setDeleteTarget(ch);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api.deleteCharacter(pinToken, deleteTarget.id);
+      if (workbenchChar?.id === deleteTarget.id) {
+        setWorkbenchChar(null);
+      }
+      setDeleteTarget(null);
+      if (onDeleted) {
+        await onDeleted();
+      } else {
+        await onRefresh();
+      }
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : '删除角色失败，请重试');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const handleResetBuiltinAvatars = async (ch: ParentCharacterDTO) => {
     setAvatarBusyId(ch.id);
     try {
@@ -419,6 +452,16 @@ export function CharacterWorkshopTab({
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => void handleToggleActive(ch)}>
                     {ch.isActive ? '停用' : '启用'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => openDeleteConfirm(ch)}
+                    className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                    title={`删除角色「${ch.name}」`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    删除
                   </Button>
                 </div>
               </div>
@@ -515,6 +558,71 @@ export function CharacterWorkshopTab({
         character={workbenchChar}
         onApplied={onRefresh}
       />
+
+      {/* Delete Character Confirmation Dialog */}
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !deleting) {
+            setDeleteTarget(null);
+            setDeleteError(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-rose-600">
+              <Trash2 className="h-5 w-5" />
+              确认删除角色「{deleteTarget?.name}」？
+            </DialogTitle>
+            <DialogDescription>
+              此操作为永久删除且无法恢复，删除后以下数据将被一并清除：
+            </DialogDescription>
+          </DialogHeader>
+
+          <ul className="list-disc space-y-1.5 rounded-2xl border border-rose-100 bg-rose-50/60 px-6 py-3 text-xs text-slate-700">
+            <li>角色设定、音色配置及自定义上传或生成的头像文件</li>
+            <li>孩子与该角色的专属记忆、关系进度与全部历史对话记录</li>
+            <li>该角色名下的探索卡片、安全告警与专属悄悄话</li>
+          </ul>
+
+          {deleteError && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{deleteError}</span>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={deleting}
+              onClick={() => {
+                setDeleteTarget(null);
+                setDeleteError(null);
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={deleting}
+              onClick={() => void handleConfirmDelete()}
+            >
+              {deleting ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  删除中...
+                </>
+              ) : (
+                '确认永久删除'
+              )}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Create / Edit Character Dialog */}
       <Dialog open={editorOpen} onOpenChange={(next) => !isEditorBusy && setEditorOpen(next)}>

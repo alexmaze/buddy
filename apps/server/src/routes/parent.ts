@@ -29,7 +29,7 @@ import {
   WhisperScopeSchema,
   WhisperStatusSchema,
 } from '@buddy/shared';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   clearManagerMessages,
@@ -47,6 +47,7 @@ import {
   messagesTable,
   safetyAlertsTable,
   sessionsTable,
+  whispersTable,
 } from '../db/schema.js';
 import { hashSecret, verifySecret } from '../db/seed.js';
 import { requireParentPin } from '../services/authService.js';
@@ -698,6 +699,61 @@ export function registerParentRoutes(
       .where(eq(charactersTable.id, characterId))
       .get()!;
     return { character: mapCharacterRow(updated) };
+  });
+
+  app.delete('/api/parent/characters/:characterId', pinGuard, async (request, reply) => {
+    const { characterId } = request.params as { characterId: string };
+    const existing = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get();
+    if (!existing) return reply.status(404).send({ error: 'NOT_FOUND' });
+
+    db.transaction((tx) => {
+      // Remove character-scoped whispers so they don't become orphaned when character_id is SET NULL
+      tx.delete(whispersTable).where(eq(whispersTable.characterId, characterId)).run();
+
+      // Remove references to the deleted character from other characters' peerRelations
+      const otherChars = tx
+        .select({ id: charactersTable.id, peerRelationsJson: charactersTable.peerRelationsJson })
+        .from(charactersTable)
+        .where(ne(charactersTable.id, characterId))
+        .all();
+
+      for (const other of otherChars) {
+        try {
+          const peers = JSON.parse(other.peerRelationsJson) as PeerRelation[];
+          if (!Array.isArray(peers)) continue;
+          const filtered = peers.filter((p) => p.characterSlug !== existing.slug);
+          if (filtered.length !== peers.length) {
+            tx.update(charactersTable)
+              .set({ peerRelationsJson: JSON.stringify(filtered) })
+              .where(eq(charactersTable.id, other.id))
+              .run();
+          }
+        } catch {
+          // ignore malformed peerRelationsJson
+        }
+      }
+
+      // Hard delete the character (cascades relations, sessions, messages, safety_alerts, exploration_cards)
+      tx.delete(charactersTable).where(eq(charactersTable.id, characterId)).run();
+    });
+
+    // Clean up any uploaded/generated custom avatar files on disk
+    const safeSlug = existing.slug.replace(/[^a-z0-9_-]/gi, '-').toLowerCase();
+    const avatarsRoot = path.resolve(config.uploadsDir, 'avatars');
+    const targetDir = path.resolve(avatarsRoot, safeSlug);
+    if (safeSlug && targetDir.startsWith(`${avatarsRoot}${path.sep}`)) {
+      try {
+        fs.rmSync(targetDir, { recursive: true, force: true });
+      } catch (err) {
+        request.log.warn({ err, targetDir }, 'Failed to clean up deleted character avatar directory');
+      }
+    }
+
+    return { ok: true, deletedId: characterId };
   });
 
   app.post('/api/parent/characters/:characterId/generate-avatars', pinGuard, async (request, reply) => {

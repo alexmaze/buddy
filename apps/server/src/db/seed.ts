@@ -203,30 +203,56 @@ export function seedDatabase(db: BuddyDB, config: AppConfig): void {
       .run();
   }
 
-  // 3. Seed starter 3 characters (idempotent)
+  // 3. Seed starter 3 characters (only once on initial setup, so deleted built-in characters stay deleted)
+  const seededFlag = db
+    .select()
+    .from(appConfigTable)
+    .where(eq(appConfigTable.key, 'starter_characters_seeded'))
+    .get();
+
+  if (!seededFlag) {
+    const existingCharacters = db
+      .select({ id: charactersTable.id })
+      .from(charactersTable)
+      .limit(1)
+      .all();
+
+    if (existingCharacters.length === 0) {
+      for (const char of STARTER_CHARACTERS) {
+        db.insert(charactersTable)
+          .values({
+            id: char.id,
+            slug: char.slug,
+            name: char.name,
+            loreJson: JSON.stringify(char.lore),
+            voiceProvider: 'volcengine',
+            voiceId: char.voiceId,
+            expressionsJson: JSON.stringify(buildExpressions(char.slug)),
+            peerRelationsJson: JSON.stringify(char.peerRelations),
+            isActive: true,
+            createdAt: now,
+          })
+          .run();
+      }
+    }
+
+    db.insert(appConfigTable)
+      .values({
+        key: 'starter_characters_seeded',
+        value: 'true',
+        updatedAt: now,
+      })
+      .run();
+  }
+
+  // Auto-upgrade legacy v2 starter speaker IDs to Seed-TTS 3.0 speaker IDs for any starter character still present
   for (const char of STARTER_CHARACTERS) {
     const exists = db
       .select()
       .from(charactersTable)
       .where(eq(charactersTable.slug, char.slug))
       .get();
-    if (!exists) {
-      db.insert(charactersTable)
-        .values({
-          id: char.id,
-          slug: char.slug,
-          name: char.name,
-          loreJson: JSON.stringify(char.lore),
-          voiceProvider: 'volcengine',
-          voiceId: char.voiceId,
-          expressionsJson: JSON.stringify(buildExpressions(char.slug)),
-          peerRelationsJson: JSON.stringify(char.peerRelations),
-          isActive: true,
-          createdAt: now,
-        })
-        .run();
-    } else if (!exists.voiceId.includes('_v3_')) {
-      // Auto-upgrade legacy v2 starter speaker IDs to Seed-TTS 3.0 speaker IDs
+    if (exists && !exists.voiceId.includes('_v3_')) {
       db.update(charactersTable)
         .set({ voiceId: char.voiceId })
         .where(eq(charactersTable.id, exists.id))

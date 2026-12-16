@@ -30,11 +30,13 @@ import type {
 } from '@buddy/shared';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const defaultHeaders: Record<string, string> =
+    init?.body !== undefined ? { 'Content-Type': 'application/json' } : {};
   const res = await fetch(url, {
     ...init,
     credentials: 'include',
     headers: {
-      'Content-Type': 'application/json',
+      ...defaultHeaders,
       ...(init?.headers ?? {}),
     },
   });
@@ -277,6 +279,12 @@ export const api = {
       method: 'PATCH',
       headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify(patch),
+    }),
+
+  deleteCharacter: (pinToken: string, characterId: string) =>
+    requestJson<{ ok: boolean; deletedId: string }>(`/api/parent/characters/${characterId}`, {
+      method: 'DELETE',
+      headers: { 'x-parent-pin-token': pinToken },
     }),
 
   generateCharacterAvatars: (pinToken: string, characterId: string) =>

@@ -443,6 +443,16 @@ export function ParentConsolePage({
                 const res = await api.getParentCharacters(pinToken);
                 setCharacters(res.characters);
               }}
+              onDeleted={async () => {
+                const [dash, alertRes, charRes] = await Promise.all([
+                  api.getParentDashboard(pinToken),
+                  api.getParentAlerts(pinToken),
+                  api.getParentCharacters(pinToken),
+                ]);
+                setDashboard(dash);
+                setAlerts(alertRes.alerts);
+                setCharacters(charRes.characters);
+              }}
             />
           </TabsContent>
 
