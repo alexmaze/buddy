@@ -1,5 +1,7 @@
 import type {
   AuditMessageDTO,
+  AvatarGenerationPreviewDTO,
+  AvatarSvgDraft,
   BuddyConfigBundle,
   CharacterArchiveDTO,
   CharacterExpression,
@@ -264,6 +266,54 @@ export const api = {
   generateCharacterAvatars: (pinToken: string, characterId: string) =>
     requestJson<{ character: ParentCharacterDTO }>(
       `/api/parent/characters/${characterId}/generate-avatars`,
+      {
+        method: 'POST',
+        headers: { 'x-parent-pin-token': pinToken },
+        body: JSON.stringify({}),
+      },
+    ),
+
+  previewCharacterAvatars: (
+    pinToken: string,
+    characterId: string,
+    payload: {
+      appearancePrompt?: string;
+      styleTags?: string[];
+      currentDraft?: AvatarSvgDraft;
+      revisionInstruction?: string;
+      targetExpression?: CharacterExpression | 'all';
+      useFallbackTemplate?: boolean;
+    },
+  ) =>
+    requestJson<{ preview: AvatarGenerationPreviewDTO }>(
+      `/api/parent/characters/${characterId}/avatars/preview`,
+      {
+        method: 'POST',
+        headers: { 'x-parent-pin-token': pinToken },
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  applyCharacterAvatars: (
+    pinToken: string,
+    characterId: string,
+    payload: {
+      draft: AvatarSvgDraft;
+      appearancePrompt?: string;
+    },
+  ) =>
+    requestJson<{ character: ParentCharacterDTO }>(
+      `/api/parent/characters/${characterId}/avatars/apply`,
+      {
+        method: 'POST',
+        headers: { 'x-parent-pin-token': pinToken },
+        body: JSON.stringify(payload),
+      },
+    ),
+
+  resetBuiltinCharacterAvatars: (pinToken: string, characterId: string) =>
+    requestJson<{ character: ParentCharacterDTO }>(
+      `/api/parent/characters/${characterId}/avatars/reset-builtin`,
       {
         method: 'POST',
         headers: { 'x-parent-pin-token': pinToken },

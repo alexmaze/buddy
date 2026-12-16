@@ -61,7 +61,14 @@ import {
   saveModelSettings,
   toPublicModelSettingsDTO,
 } from '../services/modelConfigService.js';
-import { generateCharacterSvgExpressions } from '../services/visualGenerator.js';
+import {
+  AvatarGenerationError,
+  buildFallbackAvatarDraft,
+  composeAvatarSvgs,
+  generateAiCharacterAvatarDraft,
+  generateCharacterSvgExpressions,
+  saveCharacterAvatarSvgs,
+} from '../services/visualGenerator.js';
 import {
   createWhisper,
   deleteWhisper,
@@ -89,7 +96,26 @@ const CharacterLoreInputSchema = z.object({
   themeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#3B9EFF'),
   accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#FFD166'),
   greetingHint: z.string().max(100).optional(),
+  appearancePrompt: z.string().max(600).optional(),
 });
+
+const AvatarSvgDraftSchema = z.object({
+  defs: z.string().max(20_000).optional(),
+  baseBehind: z.string().min(10).max(40_000),
+  baseFront: z.string().max(20_000).optional(),
+  expressions: z.object({
+    idle: z.string().min(1).max(20_000),
+    listening: z.string().min(1).max(20_000),
+    thinking: z.string().min(1).max(20_000),
+    happy: z.string().min(1).max(20_000),
+    surprised: z.string().min(1).max(20_000),
+    comforting: z.string().min(1).max(20_000),
+    sleepy: z.string().min(1).max(20_000),
+  }),
+  summary: z.string().max(120).optional(),
+});
+
+const BUILTIN_CHARACTER_SLUGS = new Set(['doraemon', 'mike-fox', 'ultraman']);
 
 export function registerParentRoutes(
   app: FastifyInstance,
@@ -628,6 +654,147 @@ export function registerParentRoutes(
       lore.themeColor,
       lore.accentColor,
     );
+
+    db.update(charactersTable)
+      .set({ expressionsJson: JSON.stringify(expressions) })
+      .where(eq(charactersTable.id, characterId))
+      .run();
+
+    const updated = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get()!;
+    return { character: mapCharacterRow(updated) };
+  });
+
+  app.post('/api/parent/characters/:characterId/avatars/preview', pinGuard, async (request, reply) => {
+    const { characterId } = request.params as { characterId: string };
+    const existing = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get();
+    if (!existing) return reply.status(404).send({ error: 'NOT_FOUND' });
+
+    const body = z
+      .object({
+        appearancePrompt: z.string().max(600).optional(),
+        styleTags: z.array(z.string().min(1).max(30)).max(8).optional(),
+        currentDraft: AvatarSvgDraftSchema.optional(),
+        revisionInstruction: z.string().max(500).optional(),
+        targetExpression: z.union([CharacterExpressionSchema, z.literal('all')]).optional(),
+        useFallbackTemplate: z.boolean().optional(),
+      })
+      .safeParse(request.body ?? {});
+    if (!body.success) {
+      return reply.status(400).send({ error: 'INVALID_PAYLOAD', details: body.error.flatten() });
+    }
+
+    const lore = JSON.parse(existing.loreJson) as CharacterLore;
+    if (body.data.useFallbackTemplate) {
+      const draft = buildFallbackAvatarDraft(existing.name, lore.themeColor, lore.accentColor);
+      return {
+        preview: {
+          draft,
+          svgs: composeAvatarSvgs(draft),
+          promptUsed: body.data.appearancePrompt ?? lore.appearancePrompt ?? '',
+          mode: 'fallback' as const,
+          modelLabel: '本地默认模板',
+        },
+      };
+    }
+
+    try {
+      const runtime = modelResolver.resolve('avatar_generator');
+      const preview = await generateAiCharacterAvatarDraft(runtime, {
+        name: existing.name,
+        lore,
+        appearancePrompt: body.data.appearancePrompt ?? lore.appearancePrompt,
+        styleTags: body.data.styleTags,
+        currentDraft: body.data.currentDraft,
+        revisionInstruction: body.data.revisionInstruction,
+        targetExpression: body.data.targetExpression,
+      });
+      return { preview };
+    } catch (err) {
+      if (err instanceof AvatarGenerationError) {
+        const status = err.code === 'AVATAR_AI_UNAVAILABLE' ? 400 : 502;
+        return reply.status(status).send({ error: err.code, message: err.message });
+      }
+      const message = err instanceof Error ? err.message : '生成头像失败';
+      return reply.status(502).send({ error: 'AVATAR_GENERATION_FAILED', message });
+    }
+  });
+
+  app.post('/api/parent/characters/:characterId/avatars/apply', pinGuard, async (request, reply) => {
+    const { characterId } = request.params as { characterId: string };
+    const existing = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get();
+    if (!existing) return reply.status(404).send({ error: 'NOT_FOUND' });
+
+    const body = z
+      .object({
+        draft: AvatarSvgDraftSchema,
+        appearancePrompt: z.string().max(600).optional(),
+      })
+      .safeParse(request.body);
+    if (!body.success) {
+      return reply.status(400).send({ error: 'INVALID_PAYLOAD', details: body.error.flatten() });
+    }
+
+    const svgs = composeAvatarSvgs(body.data.draft);
+    const expressions = saveCharacterAvatarSvgs(config.uploadsDir, existing.slug, svgs);
+
+    const lore = JSON.parse(existing.loreJson) as CharacterLore;
+    const nextLore: CharacterLore =
+      body.data.appearancePrompt !== undefined
+        ? {
+            ...lore,
+            appearancePrompt: body.data.appearancePrompt.trim() || undefined,
+          }
+        : lore;
+
+    db.update(charactersTable)
+      .set({
+        expressionsJson: JSON.stringify(expressions),
+        loreJson: JSON.stringify(nextLore),
+      })
+      .where(eq(charactersTable.id, characterId))
+      .run();
+
+    const updated = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get()!;
+    return { character: mapCharacterRow(updated) };
+  });
+
+  app.post('/api/parent/characters/:characterId/avatars/reset-builtin', pinGuard, async (request, reply) => {
+    const { characterId } = request.params as { characterId: string };
+    const existing = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get();
+    if (!existing) return reply.status(404).send({ error: 'NOT_FOUND' });
+    if (!BUILTIN_CHARACTER_SLUGS.has(existing.slug)) {
+      return reply.status(400).send({ error: 'NOT_BUILTIN_CHARACTER', message: '该角色不是内置角色，无法恢复内置形象' });
+    }
+
+    const expressions: Record<CharacterExpression, string> = {
+      idle: `/avatars/${existing.slug}/idle.svg`,
+      listening: `/avatars/${existing.slug}/listening.svg`,
+      thinking: `/avatars/${existing.slug}/thinking.svg`,
+      happy: `/avatars/${existing.slug}/happy.svg`,
+      surprised: `/avatars/${existing.slug}/surprised.svg`,
+      comforting: `/avatars/${existing.slug}/comforting.svg`,
+      sleepy: `/avatars/${existing.slug}/sleepy.svg`,
+    };
 
     db.update(charactersTable)
       .set({ expressionsJson: JSON.stringify(expressions) })

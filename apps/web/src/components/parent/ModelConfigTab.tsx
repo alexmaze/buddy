@@ -178,6 +178,11 @@ const SLOT_META: Array<{
     title: '角色生成器（预留槽位）',
     description: '用于角色工坊后续 AI 角色人设/创意生成的独立模型配置。',
   },
+  {
+    id: 'avatar_generator',
+    title: 'AI 头像生成（7 态卡通 SVG）',
+    description: '用于角色工坊按外貌说明生成和微调 7 态卡通矢量 SVG 头像，推荐配置擅长 SVG/前端绘图的模型；未启用时自动继承主对话模型。',
+  },
 ];
 
 function serializeHeaders(headers: Record<string, string>): string {
@@ -347,6 +352,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           post_session: sanitizeSlot(slots.post_session),
           visual_canvas: sanitizeSlot(slots.visual_canvas),
           character_generator: sanitizeSlot(slots.character_generator),
+          avatar_generator: sanitizeSlot(slots.avatar_generator),
         },
         voice: {
           enabled: voice.enabled,

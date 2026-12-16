@@ -110,6 +110,16 @@ export function buildDefaultStoredModelSettings(config: AppConfig): StoredModelS
         temperature: 0.7,
         timeoutMs: 60_000,
       },
+      avatar_generator: {
+        enabled: false,
+        providerId: DEFAULT_VOLC_PROVIDER_ID,
+        modelId: baseModelId,
+        contextWindow: 128000,
+        maxTokens: 6144,
+        thinkingLevel: 'off',
+        temperature: 0.6,
+        timeoutMs: 90_000,
+      },
     },
     voice: {
       enabled: true,
@@ -203,6 +213,7 @@ export function getStoredModelSettings(db: BuddyDB, config: AppConfig): StoredMo
         post_session: mergeSlot('post_session'),
         visual_canvas: mergeSlot('visual_canvas'),
         character_generator: mergeSlot('character_generator'),
+        avatar_generator: mergeSlot('avatar_generator'),
       },
       voice,
     };
@@ -254,6 +265,7 @@ export function saveModelSettings(
       post_session: input.slots.post_session,
       visual_canvas: input.slots.visual_canvas,
       character_generator: input.slots.character_generator,
+      avatar_generator: input.slots.avatar_generator ?? existing.slots.avatar_generator,
     },
     voice: {
       enabled: input.voice.enabled,
@@ -382,6 +394,7 @@ export function toPublicModelSettingsDTO(
     'post_session',
     'visual_canvas',
     'character_generator',
+    'avatar_generator',
   ];
   const slotModes = {} as Record<ModelSlotId, 'live' | 'mock'>;
   for (const id of slotIds) {

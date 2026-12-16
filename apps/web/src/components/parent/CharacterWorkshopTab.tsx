@@ -6,7 +6,8 @@ import type {
   ModelThinkingLevel,
   ParentCharacterDTO,
 } from '@buddy/shared';
-import { Cpu, Plus, RefreshCw, Sparkles, Upload, Wand2 } from 'lucide-react';
+import { Cpu, Plus, RotateCcw, Sparkles, Upload, Wand2 } from 'lucide-react';
+import { AvatarWorkbenchDialog } from '@/components/parent/AvatarWorkbenchDialog';
 import { THINKING_LEVELS } from '@/components/parent/ModelConfigTab';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -57,6 +58,7 @@ export function CharacterWorkshopTab({
   const [editing, setEditing] = useState<ParentCharacterDTO | null>(null);
   const [saving, setSaving] = useState(false);
   const [avatarBusyId, setAvatarBusyId] = useState<string | null>(null);
+  const [workbenchChar, setWorkbenchChar] = useState<ParentCharacterDTO | null>(null);
 
   // Form states
   const [name, setName] = useState('');
@@ -163,6 +165,7 @@ export function CharacterWorkshopTab({
         themeColor,
         accentColor,
         greetingHint: editing?.lore.greetingHint ?? '',
+        appearancePrompt: editing?.lore.appearancePrompt,
       };
 
       const modelOverride: CharacterModelOverrideConfig | null =
@@ -206,10 +209,10 @@ export function CharacterWorkshopTab({
     await onRefresh();
   };
 
-  const handleGenerateAvatars = async (ch: ParentCharacterDTO) => {
+  const handleResetBuiltinAvatars = async (ch: ParentCharacterDTO) => {
     setAvatarBusyId(ch.id);
     try {
-      await api.generateCharacterAvatars(pinToken, ch.id);
+      await api.resetBuiltinCharacterAvatars(pinToken, ch.id);
       await onRefresh();
     } finally {
       setAvatarBusyId(null);
@@ -242,7 +245,7 @@ export function CharacterWorkshopTab({
         <div>
           <h3 className="text-lg font-bold text-slate-900">角色工坊</h3>
           <p className="text-sm text-slate-500">
-            自由新增或编辑伙伴人设、配置豆包 3.0 专属音色、一键生成 7 态卡通 SVG 或手动上传图片覆盖。新启用角色默认走统一初见机制。
+            自由新增或编辑伙伴人设、配置豆包 3.0 专属音色、用 AI 按外貌说明生成和微调 7 态卡通 SVG，或手动上传图片覆盖。新启用角色默认走统一初见机制。
           </p>
         </div>
         <Button onClick={openCreate}>
@@ -296,24 +299,36 @@ export function CharacterWorkshopTab({
 
               {/* 7-expression SVG / Upload strip */}
               <div className="rounded-2xl bg-slate-50 p-3">
-                <div className="mb-2 flex items-center justify-between">
+                <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-600">
                     7 态表情图集（点击单个表情可手动上传覆盖）
                   </span>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={avatarBusyId === ch.id}
-                    onClick={() => void handleGenerateAvatars(ch)}
-                    className="h-7 text-xs"
-                  >
-                    {avatarBusyId === ch.id ? (
-                      <RefreshCw className="h-3 w-3 animate-spin" />
-                    ) : (
+                  <div className="flex items-center gap-1.5">
+                    {['doraemon', 'mike-fox', 'ultraman'].includes(ch.slug) &&
+                      Object.values(ch.expressions).some((u) => u?.startsWith('/uploads/')) && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={avatarBusyId === ch.id}
+                          onClick={() => void handleResetBuiltinAvatars(ch)}
+                          className="h-7 px-2 text-xs text-slate-500"
+                          title="恢复内置手绘形象"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          恢复内置
+                        </Button>
+                      )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={avatarBusyId === ch.id}
+                      onClick={() => setWorkbenchChar(ch)}
+                      className="h-7 text-xs"
+                    >
                       <Wand2 className="h-3 w-3 text-amber-500" />
-                    )}
-                    一键生成矢量 SVG
-                  </Button>
+                      AI 生成 / 修改头像
+                    </Button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-7 gap-1.5">
                   {EXPRESSIONS.map(({ key, label }) => {
@@ -360,6 +375,17 @@ export function CharacterWorkshopTab({
           </Card>
         ))}
       </div>
+
+      {/* AI Avatar Workbench Dialog */}
+      <AvatarWorkbenchDialog
+        open={Boolean(workbenchChar)}
+        onOpenChange={(open) => {
+          if (!open) setWorkbenchChar(null);
+        }}
+        pinToken={pinToken}
+        character={workbenchChar}
+        onApplied={onRefresh}
+      />
 
       {/* Create / Edit Character Dialog */}
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>

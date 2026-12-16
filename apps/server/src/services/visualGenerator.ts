@@ -1,7 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Agent } from '@mariozechner/pi-agent-core';
-import type { CanvasVisualType, CharacterExpression } from '@buddy/shared';
+import type {
+  AvatarGenerationPreviewDTO,
+  AvatarSvgDraft,
+  CanvasVisualType,
+  CharacterExpression,
+  CharacterLore,
+} from '@buddy/shared';
 import type { BuddyModelRuntime } from '../agent/modelFactory.js';
 
 export interface CanvasGenerationInput {
@@ -346,4 +352,351 @@ export function generateCharacterSvgExpressions(
   });
 
   return result;
+}
+
+const ALL_EXPRESSIONS: CharacterExpression[] = [
+  'idle',
+  'listening',
+  'thinking',
+  'happy',
+  'surprised',
+  'comforting',
+  'sleepy',
+];
+
+/**
+ * Strips potentially unsafe tags, inline event handlers, and external URLs
+ * from an SVG inner fragment while preserving vector drawing primitives.
+ */
+export function sanitizeSvgFragment(raw: string): string {
+  if (!raw || typeof raw !== 'string') return '';
+  return raw
+    .replace(/<script\b[\s\S]*?<\/script>/gi, '')
+    .replace(/<(script|iframe|object|embed|foreignObject|base|link|meta|audio|video)\b[^>]*\/?>/gi, '')
+    .replace(/<\/(script|iframe|object|embed|foreignObject|audio|video)>/gi, '')
+    .replace(/<image\b[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(?:xlink:)?href\s*=\s*["']\s*(?:https?:|javascript:|data:(?!image\/))[^"']*["']/gi, '')
+    .replace(/src\s*=\s*["']\s*(?:https?:|javascript:)[^"']*["']/gi, '')
+    .replace(/url\(\s*['"]?\s*https?:\/\/[^)'"]*['"]?\s*\)/gi, 'none')
+    .trim();
+}
+
+function stripOuterSvgWrapper(fragment: string): string {
+  const trimmed = fragment.trim();
+  const match = trimmed.match(/^<svg\b[^>]*>([\s\S]*)<\/svg>$/i);
+  return match?.[1]?.trim() ?? trimmed;
+}
+
+function stripOuterDefsWrapper(defs: string): string {
+  const trimmed = defs.trim();
+  const match = trimmed.match(/^<defs\b[^>]*>([\s\S]*)<\/defs>$/i);
+  return match?.[1]?.trim() ?? trimmed;
+}
+
+/**
+ * Composes a shared-base + 7-expression-layer draft into 7 standalone,
+ * sanitized 240x240 SVG documents.
+ */
+export function composeAvatarSvgs(draft: AvatarSvgDraft): Record<CharacterExpression, string> {
+  const safeDefs = sanitizeSvgFragment(stripOuterDefsWrapper(draft.defs ?? ''));
+  const safeBehind = sanitizeSvgFragment(stripOuterSvgWrapper(draft.baseBehind));
+  const safeFront = sanitizeSvgFragment(stripOuterSvgWrapper(draft.baseFront ?? ''));
+
+  const svgs = {} as Record<CharacterExpression, string>;
+  for (const expr of ALL_EXPRESSIONS) {
+    const safeExpr = sanitizeSvgFragment(stripOuterSvgWrapper(draft.expressions[expr] ?? ''));
+    const defsBlock = safeDefs ? `\n  <defs>\n    ${safeDefs}\n  </defs>` : '';
+    const frontBlock = safeFront ? `\n  <g id="layer-front">\n    ${safeFront}\n  </g>` : '';
+    svgs[expr] = `<svg viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">${defsBlock}
+  <g id="layer-base">
+    ${safeBehind}
+  </g>
+  <g id="layer-expression-${expr}">
+    ${safeExpr}
+  </g>${frontBlock}
+</svg>`;
+  }
+  return svgs;
+}
+
+/**
+ * Builds the local cartoon fallback template as an editable AvatarSvgDraft.
+ */
+export function buildFallbackAvatarDraft(
+  name: string,
+  themeColor: string,
+  accentColor: string,
+): AvatarSvgDraft {
+  const initial = escapeHtml(name.slice(0, 1) || '★');
+  const expressions = {} as Record<CharacterExpression, string>;
+  for (const expr of ALL_EXPRESSIONS) {
+    const m = EXPRESSION_META[expr];
+    expressions[expr] = `<ellipse cx="74" cy="128" rx="12" ry="7" fill="#FB7185" opacity="${m.blush}"/>
+<ellipse cx="166" cy="128" rx="12" ry="7" fill="#FB7185" opacity="${m.blush}"/>
+${m.eyeL}
+${m.eyeR}
+${m.mouth}
+${m.badge}`;
+  }
+
+  return {
+    summary: '本地默认卡通头像模板',
+    defs: `<radialGradient id="avatar_bg" cx="40%" cy="30%" r="70%">
+  <stop offset="0%" stop-color="#FFFFFF"/>
+  <stop offset="100%" stop-color="${themeColor}22"/>
+</radialGradient>`,
+    baseBehind: `<rect width="240" height="240" rx="56" fill="url(#avatar_bg)"/>
+<circle cx="62" cy="64" r="24" fill="${themeColor}"/>
+<circle cx="178" cy="64" r="24" fill="${themeColor}"/>
+<circle cx="62" cy="64" r="12" fill="${accentColor}"/>
+<circle cx="178" cy="64" r="12" fill="${accentColor}"/>
+<circle cx="120" cy="126" r="76" fill="${themeColor}"/>
+<ellipse cx="120" cy="134" rx="60" ry="54" fill="#FFFDF9"/>`,
+    baseFront: `<circle cx="120" cy="66" r="14" fill="${accentColor}"/>
+<text x="120" y="71" text-anchor="middle" font-size="14" font-weight="800" fill="#1F2937">${initial}</text>`,
+    expressions,
+  };
+}
+
+/**
+ * Persists a set of 7 SVG strings to data/uploads/avatars/<slug>/<expr>.svg
+ * and returns versioned public URLs.
+ */
+export function saveCharacterAvatarSvgs(
+  uploadsDir: string,
+  slug: string,
+  svgs: Record<CharacterExpression, string>,
+): Record<CharacterExpression, string> {
+  const safeSlug = slug.replace(/[^a-z0-9_-]/gi, '-').toLowerCase();
+  const dir = path.join(uploadsDir, 'avatars', safeSlug);
+  fs.mkdirSync(dir, { recursive: true });
+
+  const version = Date.now();
+  const result = {} as Record<CharacterExpression, string>;
+  for (const expr of ALL_EXPRESSIONS) {
+    const rawSvg = svgs[expr] ?? '';
+    const safeInner = sanitizeSvgFragment(stripOuterSvgWrapper(rawSvg));
+    const finalSvg = `<svg viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">\n${safeInner}\n</svg>`;
+    const filePath = path.join(dir, `${expr}.svg`);
+    fs.writeFileSync(filePath, finalSvg, 'utf-8');
+    result[expr] = `/uploads/avatars/${safeSlug}/${expr}.svg?v=${version}`;
+  }
+  return result;
+}
+
+export interface AiAvatarGenerationInput {
+  name: string;
+  lore: CharacterLore;
+  appearancePrompt?: string;
+  styleTags?: string[];
+  currentDraft?: AvatarSvgDraft;
+  revisionInstruction?: string;
+  targetExpression?: CharacterExpression | 'all';
+}
+
+export class AvatarGenerationError extends Error {
+  readonly code: 'AVATAR_AI_UNAVAILABLE' | 'AVATAR_GENERATION_FAILED';
+  constructor(code: 'AVATAR_AI_UNAVAILABLE' | 'AVATAR_GENERATION_FAILED', message: string) {
+    super(message);
+    this.name = 'AvatarGenerationError';
+    this.code = code;
+  }
+}
+
+const AVATAR_SVG_SYSTEM_PROMPT = `AVATAR_SVG_GENERATOR
+你是面向 7 岁儿童成长伙伴的「绘本角色矢量插画师」。
+你的任务是根据角色人设和家长提供的外貌/风格说明，设计一套风格统一、可爱精致的 7 态卡通 SVG 头像。
+
+技术规范（必须严格遵守）：
+1. 画布尺寸为 viewBox="0 0 240 240"，头像最终会以圆形裁剪展示，因此所有重要元素（头、耳朵、帽子、五官、装饰）必须落在以 (120, 120) 为圆心、半径约 96 的安全区域内。
+2. 采用「共用基底 + 7 态表情层」分层结构，保证 7 个表情的角色外形、配色、配饰 100% 一致：
+   - defs：可选的渐变/滤镜等 <defs> 内部元素（不要写 <defs> 外壳标签，id 请简洁唯一）
+   - baseBehind：背景底色、身体/肩颈、耳朵、后发、头部轮廓、脸部底色、帽子主体、服装配饰等共用底层（不要画眼睛和嘴巴）
+   - baseFront：可选的覆盖在五官之上的共用前景元素（例如半透明眼镜框、刘海尖、帽檐、额头徽章等）
+   - expressions：7 个表情键（idle, listening, thinking, happy, surprised, comforting, sleepy），每个键只放该表情专属的五官（眼睛、眉毛、腮红、嘴巴）与小型情绪角标/特效（如 👂/💭/✨/❗/💛/Zzz 或矢量小星星/气泡）。
+3. 坐标参考建议：头部中心约在 (120, 126)，左眼约 (92, 114)，右眼约 (148, 114)，嘴巴约 (120, 146)，腮红约 (76, 130) 与 (164, 130)，情绪小装饰放在右上角约 (178, 56)。你可以按具体物种/造型合理微调，但 7 个表情的五官坐标必须与 baseBehind 的脸部完美对齐。
+4. 视觉品质要求：造型辨识度高（例如恐龙有背鳍/小角、狐狸有尖耳/毛领、宇航员有头盔面罩、猫咪有胡须等），线条圆润柔和，层次丰富（高光、阴影、渐变、细节配饰），符合温暖绘本审美。
+5. 严禁包含 <script>、<iframe>、<foreignObject>、<image>、on* 事件属性或任何外部 URL。
+6. 必须只输出一个合法 JSON 对象（不要输出任何额外解释文字），格式如下：
+{
+  "summary": "20字以内概括造型或本次修改点",
+  "defs": "...",
+  "baseBehind": "...",
+  "baseFront": "...",
+  "expressions": {
+    "idle": "...",
+    "listening": "...",
+    "thinking": "...",
+    "happy": "...",
+    "surprised": "...",
+    "comforting": "...",
+    "sleepy": "..."
+  }
+}`;
+
+function extractJsonObject(raw: string): Record<string, unknown> | null {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced?.[1]?.trim() ?? trimmed;
+  try {
+    const parsed = JSON.parse(candidate);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Try extracting the outermost { ... } block
+    const start = candidate.indexOf('{');
+    const end = candidate.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        const parsed = JSON.parse(candidate.slice(start, end + 1));
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+function parseAvatarDraft(raw: string): AvatarSvgDraft | null {
+  const obj = extractJsonObject(raw);
+  if (!obj) return null;
+
+  const baseBehind = typeof obj.baseBehind === 'string' ? obj.baseBehind.trim() : '';
+  if (baseBehind.length < 20) return null;
+
+  const rawExpr = obj.expressions;
+  if (!rawExpr || typeof rawExpr !== 'object' || Array.isArray(rawExpr)) return null;
+  const exprRecord = rawExpr as Record<string, unknown>;
+
+  const expressions = {} as Record<CharacterExpression, string>;
+  for (const key of ALL_EXPRESSIONS) {
+    const val = exprRecord[key];
+    if (typeof val !== 'string' || val.trim().length < 5) {
+      return null;
+    }
+    expressions[key] = val.trim();
+  }
+
+  return {
+    summary: typeof obj.summary === 'string' ? obj.summary.trim().slice(0, 80) : undefined,
+    defs: typeof obj.defs === 'string' ? obj.defs.trim() : '',
+    baseBehind,
+    baseFront: typeof obj.baseFront === 'string' ? obj.baseFront.trim() : '',
+    expressions,
+  };
+}
+
+/**
+ * Calls the configured avatar_generator LLM runtime to generate or refine
+ * a cohesive 7-expression cartoon SVG avatar set.
+ */
+export async function generateAiCharacterAvatarDraft(
+  runtime: BuddyModelRuntime,
+  input: AiAvatarGenerationInput,
+): Promise<AvatarGenerationPreviewDTO> {
+  if (runtime.mode === 'mock') {
+    throw new AvatarGenerationError(
+      'AVATAR_AI_UNAVAILABLE',
+      '当前未配置可用的实时大模型（处于 Mock 模式）。请先在「模型配置」中配置 API Key，或点击下方「使用本地默认模板」。',
+    );
+  }
+
+  const trimmedAppearance = (input.appearancePrompt ?? '').trim();
+  const styleLine =
+    input.styleTags && input.styleTags.length > 0 ? input.styleTags.join('、') : '绘本萌系';
+
+  let userPrompt: string;
+  if (input.currentDraft && input.revisionInstruction?.trim()) {
+    const targetHint =
+      input.targetExpression && input.targetExpression !== 'all'
+        ? `本次重点微调表情：「${input.targetExpression}」（除非修改意见涉及整体造型，否则请保持其他表情与共用底图尽量不变）。`
+        : '本次修改可按需要调整共用底图（defs/baseBehind/baseFront）和/或 7 个表情层。';
+
+    userPrompt = `请基于当前已生成的卡通 SVG 头像草稿，按照家长的新修改意见进行精准微调：
+
+【角色信息】
+- 名称：${input.name}
+- 身份背景：${input.lore.identity}
+- 主题色：${input.lore.themeColor}，点缀色：${input.lore.accentColor}
+- 原始外貌说明：${trimmedAppearance || '（未单独填写，按角色人设设计）'}
+- 风格偏好：${styleLine}
+
+【本次修改意见】
+${input.revisionInstruction.trim()}
+${targetHint}
+
+【当前草稿 JSON】
+${JSON.stringify(input.currentDraft)}
+
+请输出修改后的完整 JSON（保留未改动部分的一致性，确保所有 7 个表情齐全且合法）。`;
+  } else {
+    userPrompt = `请为以下儿童成长伙伴设计一套 7 态卡通 SVG 头像：
+
+【角色信息】
+- 名称：${input.name}
+- 身份与背景：${input.lore.identity}
+- 性格特质：${input.lore.personality.join('、') || '温暖友好'}
+- 爱好特点：${input.lore.hobbies.join('、') || '探索世界'}
+- 主题色：${input.lore.themeColor}，点缀色：${input.lore.accentColor}
+
+【家长外貌与风格说明】
+- 风格标签：${styleLine}
+- 详细说明：${trimmedAppearance || '请根据角色名称和身份背景，创作辨识度高、温暖可爱的绘本卡通形象'}
+
+请严格按照 JSON 格式输出共用基底与 7 态表情层。`;
+  }
+
+  let rawOutput = '';
+  const avatarAgent = new Agent({
+    sessionId: `avatar_${Date.now()}`,
+    initialState: {
+      systemPrompt: AVATAR_SVG_SYSTEM_PROMPT,
+      model: runtime.model,
+      thinkingLevel: runtime.thinkingLevel,
+      tools: [],
+      messages: [],
+    },
+    streamFn: runtime.streamFn,
+    getApiKey: runtime.getApiKey,
+  });
+
+  const unsub = avatarAgent.subscribe((ev) => {
+    if (ev.type === 'message_update' && ev.assistantMessageEvent.type === 'text_delta') {
+      rawOutput += ev.assistantMessageEvent.delta;
+    }
+  });
+
+  try {
+    await avatarAgent.prompt(userPrompt);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : '模型调用超时或中断';
+    throw new AvatarGenerationError(
+      'AVATAR_GENERATION_FAILED',
+      `AI 生成头像失败：${reason}`,
+    );
+  } finally {
+    unsub();
+  }
+
+  const draft = parseAvatarDraft(rawOutput);
+  if (!draft) {
+    throw new AvatarGenerationError(
+      'AVATAR_GENERATION_FAILED',
+      'AI 返回的 SVG 结构不完整或无法解析，请重试，或换一个更擅长代码的模型（可在「模型配置 → AI 头像生成」中指定）。',
+    );
+  }
+
+  const svgs = composeAvatarSvgs(draft);
+  return {
+    draft,
+    svgs,
+    promptUsed: trimmedAppearance,
+    mode: 'live',
+    modelLabel: runtime.model.name,
+  };
 }

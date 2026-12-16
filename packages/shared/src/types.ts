@@ -53,6 +53,23 @@ export interface CharacterLore {
   themeColor: string;
   accentColor: string;
   greetingHint: string;
+  appearancePrompt?: string;
+}
+
+export interface AvatarSvgDraft {
+  defs?: string;
+  baseBehind: string;
+  baseFront?: string;
+  expressions: Record<CharacterExpression, string>;
+  summary?: string;
+}
+
+export interface AvatarGenerationPreviewDTO {
+  draft: AvatarSvgDraft;
+  svgs: Record<CharacterExpression, string>;
+  promptUsed: string;
+  mode: 'live' | 'fallback';
+  modelLabel?: string;
 }
 
 export interface PeerRelation {
@@ -296,6 +313,7 @@ export const ModelSlotIdSchema = z.enum([
   'post_session',
   'visual_canvas',
   'character_generator',
+  'avatar_generator',
 ]);
 export type ModelSlotId = z.infer<typeof ModelSlotIdSchema>;
 
@@ -412,6 +430,7 @@ export const ModelSettingsUpdateSchema = z.object({
     post_session: ModelSlotConfigSchema,
     visual_canvas: ModelSlotConfigSchema,
     character_generator: ModelSlotConfigSchema,
+    avatar_generator: ModelSlotConfigSchema.optional(),
   }),
   voice: VoiceModelConfigInputSchema,
 });
@@ -462,6 +481,7 @@ export const ExportedCharacterLoreSchema = z.object({
   themeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#3B9EFF'),
   accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#FFD166'),
   greetingHint: z.string().max(100).default(''),
+  appearancePrompt: z.string().max(600).optional(),
 });
 
 export const ExportedPeerRelationSchema = z.object({

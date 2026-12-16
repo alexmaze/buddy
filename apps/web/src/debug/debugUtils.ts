@@ -29,6 +29,11 @@ export const SLOT_META: Record<
     short: 'char_gen',
     badgeClass: 'bg-pink-500/15 text-pink-300 border-pink-500/30',
   },
+  avatar_generator: {
+    label: '头像生成',
+    short: 'avatar_gen',
+    badgeClass: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
+  },
 };
 
 export const STATUS_META: Record<
