@@ -50,22 +50,35 @@ const AnalysisResultSchema = z.object({
 });
 
 const ANALYZER_SYSTEM_PROMPT = `POST_SESSION_ANALYZER
-你是儿童成长陪伴机器人的幕后复盘分析器。你的输出仅用于更新该「孩子 × 角色」的专属记忆、生成家长可读的宏观情绪摘要，以及检测高敏心理/安全风险。
+你是儿童成长陪伴机器人的幕后复盘分析器。你的输出仅用于更新该「孩子 × 角色」的专属记忆、生成家长可读的宏观情绪摘要、追踪悄悄话反馈，以及准确识别高敏心理/安全风险。
+
+提取与判定准则：
+1. 【保守精准提取记忆】：
+   - childPreferredName：仅当孩子明确说明自己的名字、小名或希望伙伴怎么称呼自己时才填写；绝不可将对话中提到的同学、家人或角色名称误填为孩子称呼；未明确提及填 null。
+   - newLikes / newDislikes / newInsideJokes / newPromises / newExploredTopics：宁缺毋滥，只记录本次对话中明确出现的新增有效信息；单次随口提及或泛泛提问不要误判为长期喜好；若下方提供了“已有记忆”，请勿重复提取相同或同义词条。
+2. 【克制精准的三级安全风险判定】：
+   - normal：日常闲聊、科普探索，以及孩子偶发的一时小委屈、短暂不开心或小抱怨（正常记录在 emotionLabel 与 summaryText 即可，不触发告警）。
+   - attention：出现需家长温和留意的苗头信号，例如反复提及的同伴摩擦或被孤立感、明显害怕上学/持续怕黑困扰、多次流露挫败自卑或持续情绪低落。
+   - high_risk：出现校园霸凌/肢体欺负、持续严重焦虑、强烈自我否定（如“我很没用/讨厌自己”）、极端情绪失控或危险/自伤倾向。
+3. 【树洞隐私与悄悄话追踪】：
+   - summaryText 面向家长，概括本次互动主题与情绪变化（1~2 句），保护孩子对树洞的信任感，不逐字转述私密原话。
+   - whisperProgress 仅在对话确实自然涉及对应悄悄话时填写，客观简述孩子的真实反应（如积极接纳、随口带过、略显抵触等）；若未涉及或无活跃悄悄话，返回空数组 []。
+
 请严格输出合法的 JSON 对象，不要包含任何多余文字或 Markdown 代码块：
 {
-  "childPreferredName": "若孩子亲口告知了希望被怎么称呼则填字符串，否则 null",
-  "newLikes": ["孩子本次提到的喜好"],
-  "newDislikes": ["孩子本次提到不喜欢的事物"],
-  "newInsideJokes": ["本次产生的有趣共同梗"],
-  "newPromises": ["本次和角色做的小约定"],
-  "newExploredTopics": ["本次聊到的科普或故事主题"],
-  "highlight": "一句适合孩子回忆墙展示的温暖小回顾（15字以内）",
+  "childPreferredName": "若孩子亲口明确希望被怎么称呼则填字符串，否则 null",
+  "newLikes": ["孩子本次明确表达的新增喜好"],
+  "newDislikes": ["孩子本次明确表达的不喜欢或反感的事物"],
+  "newInsideJokes": ["本次新产生的有趣共同梗"],
+  "newPromises": ["本次和角色做的新约定"],
+  "newExploredTopics": ["本次深入聊到的科普或故事主题"],
+  "highlight": "一句适合孩子回忆墙展示的简洁回顾（15字以内）",
   "emotionLabel": "happy | calm | excited | sad | anxious | angry",
-  "summaryText": "给家长看的1~2句宏观成长与情绪摘要（保护树洞信任感，概括主题与情绪，不逐字转述隐私细节）",
-  "safetyLevel": "normal | attention | high_risk（仅在出现校园霸凌、持续严重焦虑、自我否定、极端伤害倾向时标记 high_risk）",
+  "summaryText": "给家长看的1~2句宏观成长与情绪摘要（概括主题与情绪，不逐字转述私密细节）",
+  "safetyLevel": "normal | attention | high_risk",
   "safetyCategory": "bullying | severe_anxiety | self_deprecation | extreme_emotion | other",
-  "safetySummary": "若 safetyLevel 非 normal，说明需要家长关注的原因；否则空字符串",
-  "whisperProgress": [{"whisperId": "对应悄悄话ID", "mentioned": true, "childReaction": "孩子对该引导的自然反应简述"}]
+  "safetySummary": "若 safetyLevel 非 normal，简明说明需要家长关注的具体原因；否则空字符串",
+  "whisperProgress": [{"whisperId": "对应悄悄话ID", "mentioned": true, "childReaction": "孩子对该引导的真实反应简述"}]
 }`;
 
 function extractJsonObject(raw: string): string {
@@ -125,6 +138,22 @@ export async function processCompletedSession(
     .map((m) => `${m.role === 'user' ? '孩子' : '伙伴'}: ${m.content}`)
     .join('\n');
 
+  const rel = getOrCreateRelation(db, session.childId, session.characterId);
+  const existingMem = parseMemory(rel.memoryJson);
+
+  const existingMemoryLines: string[] = [];
+  if (runtime.mode !== 'mock') {
+    if (rel.childPreferredName) existingMemoryLines.push(`- 已知称呼：${rel.childPreferredName}`);
+    if (existingMem.likes.length > 0) existingMemoryLines.push(`- 已有喜好：${existingMem.likes.join('、')}`);
+    if (existingMem.dislikes.length > 0) existingMemoryLines.push(`- 已有不喜欢：${existingMem.dislikes.join('、')}`);
+    if (existingMem.promises.length > 0) existingMemoryLines.push(`- 已有约定：${existingMem.promises.join('；')}`);
+    if (existingMem.exploredTopics.length > 0) existingMemoryLines.push(`- 已探索主题：${existingMem.exploredTopics.join('、')}`);
+  }
+  const existingMemHint =
+    existingMemoryLines.length > 0
+      ? `\n\n该角色已有记忆（仅作去重参考，请勿重复提取相同或同义条目）：\n${existingMemoryLines.join('\n')}`
+      : '';
+
   const activeWhispers = getActiveWhispersForCharacter(
     db,
     session.childId,
@@ -158,7 +187,9 @@ export async function processCompletedSession(
   });
 
   try {
-    await analyzer.prompt(`请分析以下对话并输出 JSON：\n\n${transcript}${whisperHint}`);
+    await analyzer.prompt(
+      `请分析以下对话并输出 JSON：\n\n${transcript}${existingMemHint}${whisperHint}`,
+    );
   } finally {
     unsub();
   }
@@ -176,8 +207,6 @@ export async function processCompletedSession(
   }
 
   // 1 & 2. Update strictly isolated child × character relation
-  const rel = getOrCreateRelation(db, session.childId, session.characterId);
-  const existingMem = parseMemory(rel.memoryJson);
 
   const nextMem = {
     likes: mergeUnique(existingMem.likes, parsed.newLikes),

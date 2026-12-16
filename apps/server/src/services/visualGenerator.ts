@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Agent } from '@mariozechner/pi-agent-core';
 import type {
+  AgeGroup,
   AvatarGenerationPreviewDTO,
   AvatarSvgDraft,
   CanvasVisualType,
@@ -18,6 +19,7 @@ export interface CanvasGenerationInput {
   quizQuestion?: string;
   themeColor: string;
   accentColor: string;
+  ageGroup?: AgeGroup;
 }
 
 const STRICT_SANDBOX_CSP =
@@ -167,15 +169,28 @@ function buildFallbackInteractiveCard(input: CanvasGenerationInput): string {
 }
 
 const VISUAL_SYSTEM_PROMPT = `VISUAL_CANVAS_GENERATOR
-你是面向 7 岁小学低年级儿童的「互动科普绘本视觉设计师」。
-请根据给定的科普主题和要点，直接输出一段【自包含的 HTML + SVG + 轻量内联 CSS/JS 片段】（不需要 <!DOCTYPE html> 或 <html>/<head>/<body> 标签，只输出内部 <div>/<svg>/<style>/<script>）。
+你是面向青少儿的「互动科普可视化设计师」。
+请根据给定的科普主题、目标年龄段、视觉类型和要点，直接输出一段【自包含的 HTML + SVG + 轻量内联 CSS/JS 片段】（不需要 <!DOCTYPE html> 或 <html>/<head>/<body> 标签，只输出内部 <div>/<svg>/<style>/<script>）。
 
 设计规范：
-1. 绘本般温暖柔和的大圆角视觉，中文大字号（>= 15px），清晰好读，代码紧凑精炼（总代码控制在 160 行以内，保证 3 秒内完整输出绝不截断）。
-2. 核心区域包含一张结构清晰、色彩柔和的 SVG 矢量示意图（含 viewBox、清晰中文标注、1~2 个轻量 CSS/SVG 动画）。
-3. 必须包含清晰可点的互动元素（例如：点击下方 3 个知识点卡片切换上方趣味原理解说框，以及点击“查看小问题提示”展开答案），并在末尾完整写出内联 <script>...</script> 绑定点击事件（优先使用内联 onclick="..." 或直接立即执行的 <script>，不要只依赖 DOMContentLoaded）。
-4. 严禁引用任何外部 URL、CDN、字体或图片，所有样式、SVG 和脚本必须完全内联。
-5. 直接输出 HTML 片段，不要输出多余解释文字。`;
+1. 【按主题自动匹配视觉风格，拒绝千篇一律】：
+   - 根据题材灵活选择最契合的视觉美学，并结合传入的主题色与点缀色：
+     * 太空 / 物理 / 机械 / 科技：深邃星空或工程蓝图卡片风格、精准结构标注与硬朗科技感；
+     * 生物 / 地质 / 地理 / 自然：自然博物图鉴风格、剖面结构或清晰生态分层；
+     * 历史 / 人文 / 叙事：时间轴或分幕插画风格、脉络清晰；
+     * 低龄启蒙 / 童话生活：温暖明快绘本风格。
+   - 保证文字与背景高对比度、清晰易读（正文 >= 15px），整体代码精炼完整（建议控制在 150~220 行以内，完整闭合所有标签，绝不截断）。
+2. 【按 visualType 差异化版式】：
+   - diagram（原理图解）：大尺寸核心原理/结构 SVG（含清晰箭头与中文标注、1~2 个精准表现原理的轻量 CSS/SVG 动画）+ 可点击的分步原理解说卡。
+   - comparison（对比卡片）：左右对照式 SVG 视觉图 + 可点击切换的维度对比项，直观突出差异。
+   - story（演进/故事）：分阶段时间线或步骤演进卡片，点击不同节点切换对应画面说明或展开细节。
+   - interactive（互动实验）：提供可点击/切换档位的迷你互动演示（如改变条件观察 SVG 部件状态与结论同步变化）。
+3. 【SVG 排版稳健性】：
+   - SVG 必须包含明确 viewBox（建议 0 0 640 240 左右），四周留足安全边距，**严禁文字相互重叠、遮挡图形或超出 viewBox 被裁切**；图内标签简短精准（每条 <= 8 字，字号 >= 13px）。
+4. 【可靠交互与视觉反馈】：
+   - 必须包含清晰可点的互动元素（例如点击知识点/步骤切换上方解说区、点击实验按钮切换状态、点击“查看小问题思路”展开提示），且当前选中项有明确高亮边框/底色反馈。
+   - 内联 <script> 必须写完整，优先使用内联 onclick="..." 或立即执行函数 (function(){ ... })() 绑定事件（不要只依赖 DOMContentLoaded），避免语法错误。
+5. 【安全与纯输出】：严禁引用任何外部 URL、CDN、字体或图片，所有样式、SVG 和脚本必须完全内联；直接输出 HTML 片段，不要输出多余解释文字。`;
 
 function extractHtmlFragment(raw: string): string {
   const trimmed = raw.trim();
@@ -216,15 +231,21 @@ export async function generateInteractiveCanvas(
     }
   });
 
+  const ageGuidance =
+    input.ageGroup === '2yo'
+      ? '2 岁学龄前宝宝（图形极大清晰、高对比色彩、每处文字不超过 6 个字、超大点击按钮）'
+      : '7 岁小学低年级孩子（结构清晰、逻辑直观、有探索感与专业趣味，避免低幼化）';
+
   try {
     await visualAgent.prompt(
-      `请为以下主题制作一张适合 7 岁孩子的互动科普画布：
+      `请为以下主题制作一张互动科普画布（根据主题自动匹配最合适的视觉画风，按类型设计对应版式）：
+- 目标对象：${ageGuidance}
 - 标题：${input.title}
-- 类型：${input.visualType}
+- 视觉类型（visualType）：${input.visualType}
 - 核心摘要：${input.summary}
 - 关键知识点：${input.keyPoints.join('；')}
 - 趣味小问题：${input.quizQuestion ?? '无'}
-- 主题色：${input.themeColor}，点缀色：${input.accentColor}`,
+- 参考主题色：${input.themeColor}，点缀色：${input.accentColor}`,
     );
   } catch {
     return buildFallbackInteractiveCard(input);
@@ -505,22 +526,33 @@ export class AvatarGenerationError extends Error {
 }
 
 const AVATAR_SVG_SYSTEM_PROMPT = `AVATAR_SVG_GENERATOR
-你是面向 7 岁儿童成长伙伴的「绘本角色矢量插画师」。
-你的任务是根据角色人设和家长提供的外貌/风格说明，设计一套风格统一、可爱精致的 7 态卡通 SVG 头像。
+你是专业的「角色多风格矢量 SVG 头像设计师」。
+你的任务是根据角色人设和家长提供的外貌/风格说明，严格忠实于指定画风与气质，设计一套辨识度高、结构完全一致的 7 态矢量 SVG 头像。
 
-技术规范（必须严格遵守）：
-1. 画布尺寸为 viewBox="0 0 240 240"，头像最终会以圆形裁剪展示，因此所有重要元素（头、耳朵、帽子、五官、装饰）必须落在以 (120, 120) 为圆心、半径约 96 的安全区域内。
-2. 采用「共用基底 + 7 态表情层」分层结构，保证 7 个表情的角色外形、配色、配饰 100% 一致：
-   - defs：可选的渐变/滤镜等 <defs> 内部元素（不要写 <defs> 外壳标签，id 请简洁唯一）
-   - baseBehind：背景底色、身体/肩颈、耳朵、后发、头部轮廓、脸部底色、帽子主体、服装配饰等共用底层（不要画眼睛和嘴巴）
-   - baseFront：可选的覆盖在五官之上的共用前景元素（例如半透明眼镜框、刘海尖、帽檐、额头徽章等）
-   - expressions：7 个表情键（idle, listening, thinking, happy, surprised, comforting, sleepy），每个键只放该表情专属的五官（眼睛、眉毛、腮红、嘴巴）与小型情绪角标/特效（如 👂/💭/✨/❗/💛/Zzz 或矢量小星星/气泡）。
-3. 坐标参考建议：头部中心约在 (120, 126)，左眼约 (92, 114)，右眼约 (148, 114)，嘴巴约 (120, 146)，腮红约 (76, 130) 与 (164, 130)，情绪小装饰放在右上角约 (178, 56)。你可以按具体物种/造型合理微调，但 7 个表情的五官坐标必须与 baseBehind 的脸部完美对齐。
-4. 视觉品质要求：造型辨识度高（例如恐龙有背鳍/小角、狐狸有尖耳/毛领、宇航员有头盔面罩、猫咪有胡须等），线条圆润柔和，层次丰富（高光、阴影、渐变、细节配饰），符合温暖绘本审美。
-5. 严禁包含 <script>、<iframe>、<foreignObject>、<image>、on* 事件属性或任何外部 URL。
-6. 必须只输出一个合法 JSON 对象（不要输出任何额外解释文字），格式如下：
+核心原则与技术规范（必须严格遵守）：
+1. 【画风严格服从描述，禁止默认萌化】：
+   - 彻底依据「外貌说明、风格标签与角色人设」决定整体画风、脸型与五官比例、线条风格（锐利硬朗、动漫精致、科幻机甲几何、国风水墨笔触、复古像素、写实插画或圆润绘本）及色彩对比度。
+   - **严禁将未要求萌系的角色自动画成“大圆脸 + 豆豆眼 + 粉色腮红 + 可爱角标”的幼龄 Q 版模板**！
+   - 仅当外貌说明或风格标签明确要求萌系/Q版/可爱绘本时，才使用圆润 Q 版比例与腮红；若描述偏向酷炫、冷峻、写实、科幻、古风、极简或成熟专业，必须坚决保留其棱角、比例与气场。
+2. 【画布与圆形裁剪安全区】：
+   - 画布尺寸为 viewBox="0 0 240 240"，头像最终以圆形裁剪展示，因此所有主体关键元素（头/面罩、耳朵/头盔、发型/帽饰、五官、肩领）必须完整落在以 (120, 120) 为圆心、半径约 96 的安全区域内。
+3. 【共用基底 + 7 态表情层架构】（保证 7 个表情外形、配色、配饰 100% 一致）：
+   - defs：可选的渐变/裁剪/滤镜等 <defs> 内部元素（不要写 <defs> 外壳标签，id 简洁唯一）
+   - baseBehind：符合画风的背景、肩颈服饰、耳朵/头盔、后发、头部轮廓、脸部底色或面罩底壳等共用底层（不要画随表情变化的眼睛、眉毛、嘴巴或面罩光效）
+   - baseFront：可选的覆盖在表情之上的共用前景（例如眼镜框、刘海、帽檐、半透明护目镜反光、额饰等）
+   - expressions：7 个表情键（idle, listening, thinking, happy, surprised, comforting, sleepy），每个键只放该状态专属的表情元素与同画风微细节。
+4. 【7 态高辨识度表达（完全贴合角色画风）】：
+   - 7 个状态在圆形缩略图（48px~140px）中必须一眼可辨，且表达方式严格服从角色画风：
+     * 拟人 / 动漫 / 写实 / 古风角色：主要通过眉形角度、眼睑开合、眼神方向与高光、嘴角弧度及微阴影变化来区分 7 态（例如冷峻/沉稳角色的 happy 可表现为自信挑眉与轻勾嘴角，comforting 为目光柔和与克制微笑，而非强行卖萌或加粉色腮红）。
+     * 机甲 / 盔甲面罩 / 非拟人 / 抽象角色：通过护目镜或光学眼条形态、发光色温、能量纹路或几何光环变化区分 7 态。
+     * 如需辅助情绪标识（如声波纹、思考弧点、星芒、Zzz），必须用**与角色同画风的纯矢量图形**绘制，**严禁使用系统 Emoji 字符**（如 👂/💭/✨/❗/💛），避免破坏画风一致性。
+   - 根据角色实际造型自主规划五官/光效坐标，并确保 7 个表情层的坐标与 baseBehind 的面部/面罩结构精准对齐、绝不错位。
+5. 【矢量品质与安全红线】：
+   - 造型有清晰辨识度与视觉层次（合理使用渐变、明暗面、高光和标志性配饰），避免粗糙的纯圆拼接。
+   - 严禁包含 <script>、<iframe>、<foreignObject>、<image>、on* 事件属性或任何外部 URL。
+6. 【严格 JSON 输出】：必须只输出一个合法 JSON 对象（不要输出任何额外解释文字），格式如下：
 {
-  "summary": "20字以内概括造型或本次修改点",
+  "summary": "20字以内概括造型风格或本次修改点",
   "defs": "...",
   "baseBehind": "...",
   "baseFront": "...",
@@ -608,7 +640,9 @@ export async function generateAiCharacterAvatarDraft(
 
   const trimmedAppearance = (input.appearancePrompt ?? '').trim();
   const styleLine =
-    input.styleTags && input.styleTags.length > 0 ? input.styleTags.join('、') : '绘本萌系';
+    input.styleTags && input.styleTags.length > 0
+      ? input.styleTags.join('、')
+      : '（未额外指定风格标签，请完全依据外貌说明与角色气质自动匹配最合适的画风，切勿默认绘本萌系）';
 
   let userPrompt: string;
   if (input.currentDraft && input.revisionInstruction?.trim()) {
@@ -617,14 +651,14 @@ export async function generateAiCharacterAvatarDraft(
         ? `本次重点微调表情：「${input.targetExpression}」（除非修改意见涉及整体造型，否则请保持其他表情与共用底图尽量不变）。`
         : '本次修改可按需要调整共用底图（defs/baseBehind/baseFront）和/或 7 个表情层。';
 
-    userPrompt = `请基于当前已生成的卡通 SVG 头像草稿，按照家长的新修改意见进行精准微调：
+    userPrompt = `请基于当前已生成的 SVG 头像草稿，按照家长的新修改意见进行精准微调：
 
 【角色信息】
 - 名称：${input.name}
 - 身份背景：${input.lore.identity}
 - 主题色：${input.lore.themeColor}，点缀色：${input.lore.accentColor}
-- 原始外貌说明：${trimmedAppearance || '（未单独填写，按角色人设设计）'}
-- 风格偏好：${styleLine}
+- 原始外貌与画风说明：${trimmedAppearance || '（未单独填写，严格按角色人设与气质设计）'}
+- 风格标签：${styleLine}
 
 【本次修改意见】
 ${input.revisionInstruction.trim()}
@@ -635,18 +669,18 @@ ${JSON.stringify(input.currentDraft)}
 
 请输出修改后的完整 JSON（保留未改动部分的一致性，确保所有 7 个表情齐全且合法）。`;
   } else {
-    userPrompt = `请为以下儿童成长伙伴设计一套 7 态卡通 SVG 头像：
+    userPrompt = `请为以下角色设计一套风格高度忠实于描述的 7 态矢量 SVG 头像：
 
 【角色信息】
 - 名称：${input.name}
 - 身份与背景：${input.lore.identity}
-- 性格特质：${input.lore.personality.join('、') || '温暖友好'}
+- 性格特质：${input.lore.personality.join('、') || '真诚鲜明'}
 - 爱好特点：${input.lore.hobbies.join('、') || '探索世界'}
 - 主题色：${input.lore.themeColor}，点缀色：${input.lore.accentColor}
 
-【家长外貌与风格说明】
+【外貌与风格说明（最高优先级）】
 - 风格标签：${styleLine}
-- 详细说明：${trimmedAppearance || '请根据角色名称和身份背景，创作辨识度高、温暖可爱的绘本卡通形象'}
+- 详细说明：${trimmedAppearance || '（未单独填写，请严格根据角色名称、身份背景、性格与配色，创作最贴合其气质与题材的原创形象，切勿默认画成幼龄萌系）'}
 
 请严格按照 JSON 格式输出共用基底与 7 态表情层。`;
   }

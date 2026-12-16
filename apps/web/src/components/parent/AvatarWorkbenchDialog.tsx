@@ -42,22 +42,22 @@ const EXPRESSIONS: Array<{ key: CharacterExpression; label: string }> = [
 ];
 
 const STYLE_TAG_PRESETS = [
-  '绘本萌系',
-  '圆润扁平',
-  '动物拟人',
+  '动漫赛璐璐',
   '科幻机甲',
-  '童话魔法',
-  '戴圆眼镜',
-  '戴小帽子',
-  '柔和马卡龙色',
+  '硬朗美漫',
+  '国风水墨',
+  '写实插画',
+  '扁平极简',
+  '复古像素',
+  '绘本萌系',
 ];
 
 const QUICK_TWEAKS = [
-  '眼睛画更大更有神',
-  '线条更圆润可爱',
-  '配色更柔和温暖',
-  '加一副圆框眼镜',
-  '把表情反差做得更明显',
+  '画风更硬朗帅气、减少圆润感',
+  '去掉腮红，五官比例更写实成熟',
+  '加强光影层次与细节质感',
+  '把 7 个表情的神态反差拉大',
+  '配色对比度更高更有视觉冲击力',
 ];
 
 const BUILTIN_SLUGS = new Set(['doraemon', 'mike-fox', 'ultraman']);
@@ -74,7 +74,7 @@ export function AvatarWorkbenchDialog({
   onApplied,
 }: AvatarWorkbenchDialogProps) {
   const [appearancePrompt, setAppearancePrompt] = useState('');
-  const [selectedTags, setSelectedTags] = useState<string[]>(['绘本萌系']);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [revisionText, setRevisionText] = useState('');
   const [targetExpression, setTargetExpression] = useState<CharacterExpression | 'all'>('all');
   const [focusedExpr, setFocusedExpr] = useState<CharacterExpression>('idle');
@@ -86,7 +86,7 @@ export function AvatarWorkbenchDialog({
   useEffect(() => {
     if (open && character) {
       setAppearancePrompt(character.lore.appearancePrompt ?? '');
-      setSelectedTags(['绘本萌系']);
+      setSelectedTags([]);
       setRevisionText('');
       setTargetExpression('all');
       setFocusedExpr('idle');
@@ -201,7 +201,7 @@ export function AvatarWorkbenchDialog({
             AI 头像工作台：{character.name}
           </DialogTitle>
           <DialogDescription>
-            输入外貌与风格说明，由「模型配置 → AI 头像生成」槽位生成共用基底 + 7 态卡通 SVG。预览满意后再点击应用，不满意可重新生成或直接取消。
+            输入外貌与画风说明，由「模型配置 → AI 头像生成」槽位生成共用基底 + 7 态矢量 SVG。画风完全遵循你的描述与人设，预览满意后再点击应用。
           </DialogDescription>
         </DialogHeader>
 
@@ -221,12 +221,14 @@ export function AvatarWorkbenchDialog({
               value={appearancePrompt}
               onChange={(e) => setAppearancePrompt(e.target.value)}
               disabled={isBusy}
-              placeholder={`例如：戴着圆形金丝眼镜的小绿恐龙博士，头顶有一撮呆毛，脖子系着小领结，大眼睛圆脸蛋，温暖绘本风格（留空则按「${character.name}」人设自动发挥）`}
+              placeholder={`例如：冷峻的深蓝银色科幻机甲领航员，棱角分明的战术头盔与青色发光护目镜，硬朗动漫风；或青衣束发的国风水墨剑客（留空则按「${character.name}」人设自动匹配画风）`}
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
             />
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-slate-500 mr-1">快捷风格：</span>
+              <span className="text-[11px] font-medium text-slate-500 mr-1">
+                可选画风（不选则按说明与人设发挥）：
+              </span>
               {STYLE_TAG_PRESETS.map((tag) => {
                 const active = selectedTags.includes(tag);
                 return (
@@ -388,7 +390,7 @@ export function AvatarWorkbenchDialog({
                         void handleRefine();
                       }
                     }}
-                    placeholder="例如：把耳朵改尖一点、加一顶贝雷帽、把惊讶表情的嘴巴改小..."
+                    placeholder="例如：线条改硬朗利落一点、换成深青金属配色、把思考表情的眼神改向右上角..."
                     className="bg-white text-sm"
                   />
                   <Button

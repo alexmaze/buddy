@@ -52,17 +52,17 @@ const EXPRESSIONS: Array<{ key: CharacterExpression; label: string }> = [
 ];
 
 const AI_IDEA_PRESETS = [
-  '爱讲恐龙冷知识的古生物小博士，温和幽默爱提问',
-  '擅长讲睡前安抚故事的月亮猫头鹰，声音温柔治愈',
-  '爱做厨房科学小实验的好奇小松鼠，脑洞大爱比喻',
-  '鼓励孩子克服怕黑和挫败感的星际小骑士，热血暖心',
+  '沉稳冷峻的星际航行领航员，精通天文与航天工程，讲话干练有逻辑',
+  '洒脱博学的古代江湖剑客兼历史说书人，国风气质，善用典故启发思考',
+  '毒舌但靠谱的硬核机械工程师，热爱拆解汽车飞机原理，美漫硬朗风格',
+  '擅长讲睡前安抚故事的温柔图书管理员，声音治愈耐心，绘本插画风',
 ];
 
 const AI_REFINE_PRESETS = [
-  '说话更幽默俏皮一点',
-  '多补充一些生活类比和启发提问风格',
-  '换成更温柔治愈的性格和女声',
-  '把外貌描述写得更有绘本辨识度',
+  '语气更成熟酷炫一点，去掉稚气感',
+  '多补充一些逻辑追问和专业比喻风格',
+  '换成沉稳老师或故事大叔音色',
+  '把外貌说明改成科幻机甲或硬朗动漫画风',
 ];
 
 function splitList(raw: string, pattern = /[、,，]/): string[] {
@@ -157,11 +157,11 @@ export function CharacterWorkshopTab({
     setEditing(null);
     setName('');
     setIdentity('');
-    setPersonality('好奇、耐心、幽默');
-    setHobbies('探索自然、讲小故事');
+    setPersonality('好奇、沉稳、幽默');
+    setHobbies('探索自然、研究机械与故事');
     setQuirks('');
-    setCatchphrases('真有趣！让我来想想看～');
-    setSpeakingStyle('亲切自然、善用比喻和提问启发孩子思考');
+    setCatchphrases('有意思，我们一步步拆开看');
+    setSpeakingStyle('平等自然、口语化表达，善于用清晰类比与提问启发思考');
     setFavoriteTopics('日常生活、趣味科普');
     setGreetingHint('');
     setAppearancePrompt('');
@@ -202,7 +202,7 @@ export function CharacterWorkshopTab({
       hobbies: splitList(hobbies),
       quirks: splitList(quirks),
       catchphrases: splitList(catchphrases, /[/、,，]/),
-      speakingStyle: speakingStyle.trim() || '温柔有趣、口语化陪伴',
+      speakingStyle: speakingStyle.trim() || '平等自然、口语化表达',
       favoriteTopics: splitList(favoriteTopics),
       themeColor,
       accentColor,
@@ -271,7 +271,7 @@ export function CharacterWorkshopTab({
         hobbies: splitList(hobbies),
         quirks: splitList(quirks),
         catchphrases: splitList(catchphrases, /[/、,，]/),
-        speakingStyle: speakingStyle.trim() || '温柔有趣、口语化陪伴',
+        speakingStyle: speakingStyle.trim() || '平等自然、口语化表达',
         favoriteTopics: favoriteTopicsList.length > 0 ? favoriteTopicsList : ['日常生活', '趣味科普'],
         themeColor,
         accentColor,
@@ -370,7 +370,7 @@ export function CharacterWorkshopTab({
         <div>
           <h3 className="text-lg font-bold text-slate-900">角色工坊</h3>
           <p className="text-sm text-slate-500">
-            自由新增或编辑伙伴，支持用 AI 一句话生成和微调完整人设与外貌说明、配置豆包 3.0 专属音色、AI 生成 7 态卡通 SVG 或手动上传覆盖。新启用角色默认走统一初见机制。
+            自由新增或编辑伙伴，支持用 AI 一句话生成和微调完整人设与外貌说明、配置豆包 3.0 专属音色、AI 生成多风格 7 态矢量 SVG 或手动上传覆盖。新启用角色默认走统一初见机制。
           </p>
         </div>
         <Button onClick={openCreate}>
@@ -556,8 +556,8 @@ export function CharacterWorkshopTab({
                 }}
                 placeholder={
                   isRefineMode
-                    ? '例如：说话更幽默一点、换成沉稳老师音色、补充喜欢收集石头的小习惯...'
-                    : '例如：一只戴着圆眼镜的绿恐龙博士，最喜欢用探险故事讲古生物和自然知识...'
+                    ? '例如：语气更沉稳硬朗一点、换成成熟男声、把外貌说明改成科幻机甲画风...'
+                    : '例如：冷峻但靠谱的星际领航员，说话干练爱用宇宙典故，硬朗科幻动漫风...'
                 }
                 className="bg-white text-sm"
               />
@@ -678,11 +678,11 @@ export function CharacterWorkshopTab({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
-                  小习惯 / 可爱弱点（顿号分隔）
+                  标志性习惯 / 反差特点（顿号分隔）
                 </label>
                 <Input
                   disabled={isEditorBusy}
-                  placeholder="例如：思考时会推一推圆眼镜、超怕打雷"
+                  placeholder="例如：思考时会推一推眼镜、嘴上嫌麻烦却总偷偷帮忙"
                   value={quirks}
                   onChange={(e) => setQuirks(e.target.value)}
                 />
@@ -741,7 +741,7 @@ export function CharacterWorkshopTab({
                 disabled={isEditorBusy}
                 value={appearancePrompt}
                 onChange={(e) => setAppearancePrompt(e.target.value)}
-                placeholder="例如：戴着圆形金丝眼镜的小绿恐龙博士，头顶有一撮呆毛，脖子系着小领结，温暖绘本风格"
+                placeholder="例如：深蓝银色战术服与护目镜的星际领航员，线条硬朗利落的动漫插画风格"
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
               />
             </div>

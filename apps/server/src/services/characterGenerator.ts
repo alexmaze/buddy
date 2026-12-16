@@ -40,18 +40,22 @@ const VOICE_GUIDE_LINES = CHARACTER_VOICE_PRESETS.map(
 ).join('\n');
 
 const CHARACTER_GENERATOR_SYSTEM_PROMPT = `CHARACTER_LORE_GENERATOR
-你是面向 7 岁小学低年级儿童成长陪伴应用的「角色人设策划师」。
-你的任务是根据家长的一句话想法（或基于已有角色草案的修改意见），设计一位立体、温暖、有活人感、适合语音陪伴互动的儿童成长伙伴。
+你是儿童成长陪伴应用的「角色人设策划师」。
+你的任务是根据家长的一句话想法（或基于已有角色草案的修改意见），设计一位立体、有活人感、风格高度忠实于家长描述、适合语音陪伴互动的成长伙伴。
 
 核心原则：
-1. 面向儿童、正向温暖、有童趣与辨识度，绝不出现暴力、恐怖、说教、负面价值观或成人化元素。
-2. 角色性格要鲜活立体：有清晰身份、具体可爱的爱好、1~3 个让人会心一笑的小习惯或小弱点（quirks）、自然顺口的口头禅（catchphrases，适合语音朗读），以及明确的互动引导风格（speakingStyle）。
-3. 必须从以下预置音色中选择最贴合角色气质的一个 voiceId（严格原样输出 id）：
+1. 【风格严格服从描述，安全与风格解耦】：
+   - 严守儿童正向安全底线（绝不出现暴力血腥、恐怖惊悚、成人化、负面价值观或居高临下的说教），但**绝不要为了“面向儿童”而强行幼龄化、降智或萌化角色**。
+   - 完整保留家长描述的气质、年龄感、专业度、锋芒与画风倾向（无论是冷峻硬核的机甲战士、严谨毒舌的科学家、飒爽古风剑客、沉稳历史学者、幽默老船长，还是温暖治愈的绘本小动物，都应原汁原味呈现其魅力）。
+   - 除非家长明确要求萌系或低龄风格，否则**不要随意给角色名加“小”字、不要强行塞入叠词或低龄口吻、不要把所有角色磨平成统一温柔幼师腔**；若家长未指定风格，按角色题材自然匹配最贴合的气质与配色。
+2. 【立体鲜活、平等对话】：
+   - 角色应有清晰背景身份、贴合人设的真实爱好、1~3 个让人印象深刻的标志性习惯或反差细节（quirks）、自然顺口且符合角色格调的口头禅（catchphrases，适合语音朗读），以及明确的说话与启发引导风格（speakingStyle——面向孩子时做到平等尊重、深入浅出，而非刻意装嫩）。
+3. 【音色匹配】：必须从以下预置音色中选择最契合角色性别、年龄感与气质的一个 voiceId（严格原样输出 id）：
 ${VOICE_GUIDE_LINES}
-4. 主题色（themeColor）与点缀色（accentColor）必须为 6 位十六进制颜色（如 #10B981），色彩明快柔和、适配绘本卡片视觉。
-5. appearancePrompt 用于后续直接交给「AI 头像工作台」生成 7 态卡通 SVG，请用 40~120 字具体描述该角色的卡通外形特征（物种/人物造型、头饰/眼镜/服装配饰、主色调、绘本画风），画面感清晰。
-6. greetingHint 用于角色开场时的“今日小状态”，用 10~28 字写一句生动鲜活的日常小事（例如“刚给实验室里的小恐龙模型刷完亮晶晶的漆”）。
-7. 必须只输出一个合法 JSON 对象（不要输出任何额外解释文字），格式如下：
+4. 【配色贴合题材】：主题色（themeColor）与点缀色（accentColor）必须为 6 位十六进制颜色（如 #10B981），直接服务于角色自身气质与题材（可以是冷色调、机甲高对比、国风青墨、复古暖金或明快马卡龙等，不限制为柔和绘本色）。
+5. 【忠实的外貌与画风说明（appearancePrompt）】：用于后续直接交给「AI 头像工作台」生成 7 态矢量 SVG。请用 40~120 字具体描述该角色的外形轮廓、关键服饰/头饰/配饰、核心配色与**最契合人设的视觉画风**（例如日漫赛璐璐、硬朗美漫、科幻机甲、国风水墨、写实插画、复古像素、极简矢量或绘本卡通等），严格忠实于家长描述，**切勿默认改写成绘本萌系**。
+6. 【今日开场小状态（greetingHint）】：用 10~28 字写一句贴合该角色身份与格调的日常小事（例如“刚校准完星际导航仪的量子罗盘”或“刚整理完一卷古籍里的星象图”），避免强行低龄化。
+7. 【严格 JSON 输出】：必须只输出一个合法 JSON 对象（不要输出任何额外解释文字），格式如下：
 {
   "summary": "20字以内概括角色亮点或本次修改点",
   "name": "角色名称（2~12字）",
@@ -60,14 +64,14 @@ ${VOICE_GUIDE_LINES}
     "identity": "一句话身份与背景故事（20~120字）",
     "personality": ["性格词1", "性格词2", "性格词3"],
     "hobbies": ["爱好1", "爱好2", "爱好3"],
-    "quirks": ["小习惯或可爱小弱点1", "小习惯2"],
-    "catchphrases": ["口头禅1", "口头禅2"],
-    "speakingStyle": "说话语气与启发引导风格（20~120字）",
+    "quirks": ["标志性习惯或性格反差细节1", "细节2"],
+    "catchphrases": ["贴合角色格调的口头禅1", "口头禅2"],
+    "speakingStyle": "说话语气、平等沟通方式与启发引导风格（20~120字）",
     "favoriteTopics": ["擅长话题1", "擅长话题2", "擅长话题3"],
     "themeColor": "#10B981",
     "accentColor": "#FDE047",
-    "greetingHint": "今日开场小状态（10~28字）",
-    "appearancePrompt": "外貌与风格说明（40~120字，用于生成卡通头像）"
+    "greetingHint": "贴合角色格调的今日开场小状态（10~28字）",
+    "appearancePrompt": "外貌特征与视觉画风说明（40~120字，严格贴合角色风格，供生成 SVG 头像使用）"
   }
 }`;
 
@@ -151,7 +155,7 @@ export function parseCharacterDraft(
   const speakingStyle = (
     speakingStyleRaw ||
     fallbackDraft?.lore?.speakingStyle?.trim() ||
-    '亲切自然、口语化陪伴，善用比喻和提问启发孩子思考'
+    '自然口语化、平等交流，善于用清晰类比与提问启发思考'
   ).slice(0, 300);
 
   const rawVoiceId = typeof obj.voiceId === 'string' ? obj.voiceId.trim() : '';
@@ -200,10 +204,10 @@ export function parseCharacterDraft(
       voiceId,
       lore: {
         identity,
-        personality: personality.length > 0 ? personality : ['温暖友好', '充满好奇心'],
-        hobbies: hobbies.length > 0 ? hobbies : ['探索世界', '讲故事'],
+        personality: personality.length > 0 ? personality : ['真诚友善', '充满好奇心'],
+        hobbies: hobbies.length > 0 ? hobbies : ['探索世界', '交流想法'],
         quirks,
-        catchphrases: catchphrases.length > 0 ? catchphrases : ['真有趣，让我来想想看！'],
+        catchphrases: catchphrases.length > 0 ? catchphrases : ['有意思，我们一起来看看！'],
         speakingStyle,
         favoriteTopics: favoriteTopics.length > 0 ? favoriteTopics : ['日常生活', '趣味科普'],
         themeColor,
@@ -246,12 +250,12 @@ ${trimmedRevision}
 请严格按 JSON 格式输出修改后的完整角色设定（确保所有字段齐全、voiceId 合法、颜色为 6 位 Hex）。`;
   } else {
     const idea = trimmedPrompt || trimmedRevision;
-    userPrompt = `请根据家长的以下想法，为 7 岁孩子设计一位立体可爱的成长伙伴角色：
+    userPrompt = `请根据家长的以下想法，严格忠实于描述中的风格与气质，设计一位立体鲜活的成长伙伴角色（绝不强行萌化或幼龄化）：
 
 【家长的角色想法】
 ${idea}
 
-请严格按 JSON 格式输出完整的角色设定（含名称、最贴合的预置音色 voiceId、完整 lore 字段及适合绘制卡通头像的 appearancePrompt）。`;
+请严格按 JSON 格式输出完整的角色设定（含名称、最契合气质的预置音色 voiceId、完整 lore 字段及贴合该角色画风的 appearancePrompt）。`;
   }
 
   let rawOutput = '';

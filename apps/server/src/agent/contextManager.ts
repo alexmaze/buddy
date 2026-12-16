@@ -306,11 +306,11 @@ export function clearManagerCompactionCheckpoint(db: BuddyDB, childId: string): 
 }
 
 const COMPACTION_SYSTEM_PROMPT = `你是「家长管理者 AI 对话压缩器」。
-请将历史对话与既有摘要合并提炼为一段简洁、结构化的中文背景摘要（300字以内），保留：
-1. 家长关注的核心教育/情绪/习惯议题；
-2. 已讨论或已创建的悄悄话与调整方向；
-3. 尚未完结的待跟进事项。
-只输出纯文本摘要，不要加寒暄或 Markdown 代码块。`;
+请将历史对话与既有摘要合并提炼为一段简洁、结构化的中文背景摘要（300字以内），重点保留：
+1. 家长关注的核心教育/情绪/习惯议题及孩子的关键背景事实；
+2. 涉及的具体角色名称，以及已讨论、创建、修改或归档的悄悄话引导目标；
+3. 尚未完结的待跟进事项与家长的明确偏好。
+只输出纯文本摘要，不要加寒暄、推测或 Markdown 代码块。`;
 
 async function summarizeManagerTurns(
   compactorRuntime: BuddyModelRuntime,

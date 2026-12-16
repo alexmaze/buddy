@@ -267,7 +267,7 @@ export class VoiceSessionController {
               ]),
               summary: Type.String({ description: '1~2句清晰易懂的核心结论' }),
               keyPoints: Type.Array(Type.String(), {
-                description: '2~4个适合7岁孩子的简短知识点',
+                description: '2~4个清晰易懂的简短知识点',
               }),
               quizQuestion: Type.Optional(
                 Type.String({ description: '1个激发好奇心的趣味小问题' }),
@@ -336,12 +336,12 @@ export class VoiceSessionController {
     this.resetIdleTimer(this.active);
 
     const greeting = guard.bedtimeActive
-      ? `哈欠……已经到睡觉时间啦，我是${character.name}，我们明天再接着聊好不好？`
+      ? `夜深了，我是${character.name}。今天先早点休息补充能量，我们明天再接着聊。`
       : !relation.hasMet
-        ? `你好呀！我是${character.name}，很高兴第一次见到你，请问我可以怎么称呼你呢？`
+        ? `你好，我是${character.name}，很高兴第一次见面。我该怎么称呼你？`
         : relation.childPreferredName
-          ? `嗨，${relation.childPreferredName}！我是${character.name}，${relation.todayStatus ? `我${relation.todayStatus}，` : ''}今天想聊点什么呀？`
-          : `嗨，好久不见！我是${character.name}，今天有什么新鲜事想分享吗？`;
+          ? `嗨，${relation.childPreferredName}，我是${character.name}${relation.todayStatus ? `，我${relation.todayStatus}` : ''}。今天想聊点什么？`
+          : `嗨，又见面了，我是${character.name}。今天有什么新发现或想聊的话题？`;
 
     sendEvent({
       type: 'session.ready',
@@ -584,6 +584,7 @@ export class VoiceSessionController {
       quizQuestion: params.quizQuestion,
       themeColor: sess.themeColor,
       accentColor: sess.accentColor,
+      ageGroup: sess.promptContext.ageGroup,
     })
       .then((htmlContent) => {
         if (sess.ended || sess.activeCanvas?.diagramId !== diagramId) return;
