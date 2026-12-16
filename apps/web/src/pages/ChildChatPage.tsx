@@ -161,7 +161,7 @@ export function ChildChatPage() {
     : session.phase === 'listening'
       ? '正在认真听你说...'
       : session.phase === 'thinking'
-        ? `${activeChar.name} 正在想点子...（轻触可打断）`
+        ? `${activeChar.name} ${session.toolStatus ?? '正在想点子...'}（轻触可打断）`
         : session.phase === 'speaking'
           ? `${activeChar.name} 正在说话（轻触可打断）`
           : session.connected

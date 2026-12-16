@@ -43,6 +43,7 @@ export function ConfigTransferDialog({
 
   const [rawJson, setRawJson] = useState('');
   const [importModelSettings, setImportModelSettings] = useState(true);
+  const [importMcpSettings, setImportMcpSettings] = useState(true);
   const [importCharacters, setImportCharacters] = useState(true);
   const [importChildren, setImportChildren] = useState(true);
   const [importing, setImporting] = useState(false);
@@ -129,6 +130,7 @@ export function ConfigTransferDialog({
     try {
       const result = await api.importFullConfig(pinToken, parsedPreview.bundle, {
         importModelSettings: importModelSettings && Boolean(parsedPreview.bundle.modelSettings),
+        importMcpSettings: importMcpSettings && Boolean(parsedPreview.bundle.mcpSettings),
         importCharacters: importCharacters && Boolean(parsedPreview.bundle.characters?.length),
         importChildren: importChildren && Boolean(parsedPreview.bundle.children?.length),
       });
@@ -145,6 +147,7 @@ export function ConfigTransferDialog({
   const canImport =
     Boolean(bundle) &&
     ((importModelSettings && Boolean(bundle?.modelSettings)) ||
+      (importMcpSettings && Boolean(bundle?.mcpSettings)) ||
       (importCharacters && Boolean(bundle?.characters?.length)) ||
       (importChildren && Boolean(bundle?.children?.length)));
 
@@ -292,6 +295,22 @@ export function ConfigTransferDialog({
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
+                      disabled={!bundle.mcpSettings}
+                      checked={importMcpSettings && Boolean(bundle.mcpSettings)}
+                      onChange={(e) => setImportMcpSettings(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>
+                      <strong>远程 MCP 工具配置</strong>
+                      {bundle.mcpSettings
+                        ? `（${bundle.mcpSettings.servers.length} 个远程 MCP 服务，含工具勾选状态）`
+                        : '（文件中未包含）'}
+                    </span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
                       disabled={!bundle.characters?.length}
                       checked={importCharacters && Boolean(bundle.characters?.length)}
                       onChange={(e) => setImportCharacters(e.target.checked)}
@@ -337,6 +356,7 @@ export function ConfigTransferDialog({
                 <span>
                   导入完成并已热生效：
                   {importResult.importedModelSettings ? '模型与语音配置已更新；' : ''}
+                  {importResult.importedMcpSettings ? '远程 MCP 工具配置已更新；' : ''}
                   角色更新 {importResult.charactersUpdated} / 新增 {importResult.charactersCreated}；
                   孩子档案更新 {importResult.childrenUpdated} / 新增 {importResult.childrenCreated}。
                 </span>

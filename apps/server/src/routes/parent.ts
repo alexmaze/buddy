@@ -25,6 +25,8 @@ import {
   CharacterExpressionSchema,
   CharacterModelOverrideSchema,
   ConfigImportRequestSchema,
+  McpServerInputSchema,
+  McpSettingsUpdateSchema,
   ModelSettingsUpdateSchema,
   ModelSlotIdSchema,
   ModelThinkingLevelSchema,
@@ -61,6 +63,13 @@ import {
   importFullConfigBundle,
 } from '../services/configTransferService.js';
 import { formatLocalDate, getGuardrailStatus } from '../services/guardrailService.js';
+import { testMcpServerConnection } from '../services/mcpClientService.js';
+import {
+  getStoredMcpSettings,
+  saveMcpSettings,
+  toPublicMcpSettingsDTO,
+  updateMcpServerSyncResult,
+} from '../services/mcpConfigService.js';
 import { EMPTY_MEMORY } from '../services/memoryService.js';
 import {
   getStoredModelSettings,
@@ -1106,6 +1115,121 @@ export function registerParentRoutes(
       .where(eq(charactersTable.id, characterId))
       .get()!;
     return { character: mapCharacterRow(updated) };
+  });
+
+  // ==========================================
+  // Remote MCP Tools Configuration
+  // ==========================================
+  app.get('/api/parent/mcp-settings', pinGuard, async () => {
+    const stored = getStoredMcpSettings(db);
+    return toPublicMcpSettingsDTO(stored);
+  });
+
+  app.put('/api/parent/mcp-settings', pinGuard, async (request, reply) => {
+    const parsed = McpSettingsUpdateSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        error: 'INVALID_PAYLOAD',
+        message: parsed.error.issues[0]?.message ?? 'MCP 配置格式不正确',
+        details: parsed.error.flatten(),
+      });
+    }
+    const saved = saveMcpSettings(db, parsed.data);
+    return toPublicMcpSettingsDTO(saved);
+  });
+
+  app.post('/api/parent/mcp-settings/test', pinGuard, async (request, reply) => {
+    const parsed = z
+      .object({
+        serverId: z.string().min(1).max(64).optional(),
+        server: McpServerInputSchema.optional(),
+      })
+      .refine((v) => Boolean(v.serverId || v.server), {
+        message: '请提供要测试的 MCP 服务配置或 ID',
+      })
+      .safeParse(request.body);
+
+    if (!parsed.success) {
+      return reply.status(400).send({
+        error: 'INVALID_PAYLOAD',
+        message: parsed.error.issues[0]?.message ?? '测试参数不正确',
+      });
+    }
+
+    const stored = getStoredMcpSettings(db);
+    const storedById = parsed.data.serverId
+      ? stored.servers.find((s) => s.id === parsed.data.serverId)
+      : parsed.data.server
+        ? stored.servers.find((s) => s.id === parsed.data.server!.id)
+        : undefined;
+
+    let targetServer: {
+      id: string;
+      url: string;
+      transport: 'auto' | 'streamable-http' | 'sse';
+      headers: Record<string, string>;
+      timeoutMs: number;
+    };
+
+    if (parsed.data.server) {
+      const input = parsed.data.server;
+      const prevHeaders = storedById?.headers ?? {};
+      const prevLower = new Map<string, string>();
+      for (const [k, v] of Object.entries(prevHeaders)) {
+        prevLower.set(k.toLowerCase(), v);
+      }
+      const headers: Record<string, string> = {};
+      for (const h of input.headers) {
+        const key = h.key.trim();
+        if (!key) continue;
+        if (h.keepExisting) {
+          const preserved = prevHeaders[key] ?? prevLower.get(key.toLowerCase());
+          if (preserved !== undefined) {
+            headers[key] = preserved;
+            continue;
+          }
+        }
+        if (typeof h.value === 'string' && h.value.length > 0) {
+          headers[key] = h.value;
+        }
+      }
+      targetServer = {
+        id: input.id.trim(),
+        url: input.url.trim(),
+        transport: input.transport,
+        headers,
+        timeoutMs: input.timeoutMs,
+      };
+    } else {
+      if (!storedById) {
+        return reply.status(404).send({
+          error: 'NOT_FOUND',
+          message: '未找到该 MCP 服务，请先保存配置后再测试。',
+        });
+      }
+      targetServer = {
+        id: storedById.id,
+        url: storedById.url,
+        transport: storedById.transport,
+        headers: storedById.headers,
+        timeoutMs: storedById.timeoutMs,
+      };
+    }
+
+    const result = await testMcpServerConnection(targetServer);
+
+    // Persist discovered tools & sync timestamp when the server exists in DB
+    if (storedById) {
+      updateMcpServerSyncResult(db, storedById.id, {
+        ...(result.ok ? { tools: result.tools, lastSyncedAt: new Date().toISOString() } : {}),
+        lastError: result.ok ? null : (result.error ?? '连接失败'),
+      });
+    }
+
+    return {
+      result,
+      settings: toPublicMcpSettingsDTO(getStoredMcpSettings(db)),
+    };
   });
 
   // ==========================================

@@ -17,6 +17,7 @@ export interface BuildPromptInput {
   todayStatus: string | null;
   activeWhispers?: WhisperTaskDTO[];
   enableCanvasTool?: boolean;
+  enableExternalTools?: boolean;
   bedtimeWrapup: boolean;
   dailyLimitWrapup: boolean;
 }
@@ -105,6 +106,15 @@ export function buildCompanionSystemPrompt(input: BuildPromptInput): string {
     lines.push('=== 四、边聊边画图工具（open_science_canvas） ===');
     lines.push('- 当对方问到科学原理、自然现象、对比类或具象科普问题（如“为什么天空是蓝色的”“火山为什么喷发”“恐龙有多大”），或者明确要求“画给我看”时，请调用 open_science_canvas 工具展开互动科普画布。');
     lines.push('- 调用工具时只需填写简洁的标题、摘要和 2~4 条关键知识点即可，绝不要在语音正文里念出代码或生硬播报工具名；普通日常闲聊时不要随意呼出画布。');
+  }
+
+  // Optional external MCP tools guidance (e.g. web search, weather, encyclopedia)
+  if (input.enableExternalTools) {
+    lines.push('');
+    lines.push('=== 外部检索与扩展工具使用规范 ===');
+    lines.push('- 当对方问到实时信息（如今天天气、最新新闻/动画/科普事实）或你不确定的知识时，请按需调用合适的外部工具核实后再作答；普通日常闲聊无需调用工具。');
+    lines.push('- 拿到外部工具结果后，请筛选适合儿童、安全准确的信息，用你角色的自然口语总结成 2~4 句易懂的回答。');
+    lines.push('- 严禁在回复中念出网址链接、网站域名、工具名称、Markdown 列表或原始数据结构，也不要提及“我刚刚搜索了一下工具”。');
   }
 
   // Optional parent whispers (soft background guidance only)

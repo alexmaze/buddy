@@ -4,6 +4,7 @@ import * as SwitchPrimitive from '@radix-ui/react-switch';
 import type {
   AuditMessageDTO,
   EmotionLabel,
+  McpSettingsPublicDTO,
   ModelSettingsPublicDTO,
   ParentCharacterDTO,
   ParentDashboardDTO,
@@ -24,12 +25,14 @@ import {
   KeyRound,
   MessageCircleHeart,
   Palette,
+  Plug,
   Settings,
   ShieldAlert,
 } from 'lucide-react';
 import { CharacterWorkshopTab } from '@/components/parent/CharacterWorkshopTab';
 import { ConfigTransferDialog } from '@/components/parent/ConfigTransferDialog';
 import { ManagerChatTab } from '@/components/parent/ManagerChatTab';
+import { McpConfigTab } from '@/components/parent/McpConfigTab';
 import { ModelConfigTab } from '@/components/parent/ModelConfigTab';
 import { WhispersTab } from '@/components/parent/WhispersTab';
 import {
@@ -70,6 +73,7 @@ const VALID_PARENT_TABS = [
   'workshop',
   'alerts',
   'models',
+  'mcp',
   'settings',
 ] as const;
 
@@ -108,6 +112,7 @@ export function ParentConsolePage({
   const [alerts, setAlerts] = useState<SafetyAlertDTO[]>([]);
   const [characters, setCharacters] = useState<ParentCharacterDTO[]>([]);
   const [modelSettings, setModelSettings] = useState<ModelSettingsPublicDTO | null>(null);
+  const [mcpSettings, setMcpSettings] = useState<McpSettingsPublicDTO | null>(null);
   const [whispersRefreshTick, setWhispersRefreshTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -145,16 +150,18 @@ export function ParentConsolePage({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [dash, alertRes, charRes, modelRes] = await Promise.all([
+      const [dash, alertRes, charRes, modelRes, mcpRes] = await Promise.all([
         api.getParentDashboard(pinToken),
         api.getParentAlerts(pinToken),
         api.getParentCharacters(pinToken),
         api.getModelSettings(pinToken),
+        api.getMcpSettings(pinToken),
       ]);
       setDashboard(dash);
       setAlerts(alertRes.alerts);
       setCharacters(charRes.characters);
       setModelSettings(modelRes);
+      setMcpSettings(mcpRes);
       setChildName(dash.child.name);
       setSubtitleMode(dash.child.subtitleMode);
       setDailyLimitMin(dash.child.dailyLimitMin);
@@ -382,6 +389,10 @@ export function ParentConsolePage({
               <Cpu className="mr-1.5 h-4 w-4" />
               模型配置
             </TabsTrigger>
+            <TabsTrigger value="mcp">
+              <Plug className="mr-1.5 h-4 w-4" />
+              MCP 工具
+            </TabsTrigger>
             <TabsTrigger value="settings">
               <Settings className="mr-1.5 h-4 w-4" />
               防沉迷与质检
@@ -429,6 +440,17 @@ export function ParentConsolePage({
                       : prev,
                   );
                 }}
+              />
+            )}
+          </TabsContent>
+
+          {/* Tab: Remote MCP Tools */}
+          <TabsContent value="mcp">
+            {mcpSettings && (
+              <McpConfigTab
+                pinToken={pinToken}
+                settings={mcpSettings}
+                onUpdated={(next) => setMcpSettings(next)}
               />
             )}
           </TabsContent>

@@ -33,6 +33,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   const [voiceMode, setVoiceMode] = useState<'volcengine' | 'browser_fallback'>('browser_fallback');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [canvas, setCanvas] = useState<CanvasStateDTO | null>(null);
+  const [toolStatus, setToolStatus] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const ignoringTurnRef = useRef(false);
@@ -166,6 +167,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     setGuardrailLocked(false);
     setErrorMessage(null);
     setCanvas(null);
+    setToolStatus(null);
 
     let disposed = false;
     let reconnectAttempt = 0;
@@ -246,6 +248,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
               } else if (event.state === 'speaking') {
                 if (!ignoringTurnRef.current) setPhase('speaking');
               } else if (event.state === 'idle') {
+                setToolStatus(null);
                 if (!recorderRef.current?.isActive()) {
                   setPartialUserText('');
                 }
@@ -254,11 +257,19 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
                 }
               }
               break;
+            case 'assistant.tool_status':
+              if (!ignoringTurnRef.current) {
+                setToolStatus(event.status === 'running' ? event.message : null);
+              }
+              break;
             case 'assistant.expression':
               if (!ignoringTurnRef.current) setExpression(event.expression);
               break;
             case 'assistant.text.delta':
-              if (!ignoringTurnRef.current) setSubtitleText((prev) => prev + event.delta);
+              if (!ignoringTurnRef.current) {
+                setToolStatus(null);
+                setSubtitleText((prev) => prev + event.delta);
+              }
               break;
             case 'assistant.audio.chunk':
               if (ignoringTurnRef.current) break;
@@ -273,6 +284,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
             case 'assistant.done':
               if (ignoringTurnRef.current) break;
               assistantDoneRef.current = true;
+              setToolStatus(null);
               setSubtitleText(event.fullText);
               setExpression(event.expression);
               if (voiceModeRef.current === 'browser_fallback' && event.fullText) {
@@ -523,6 +535,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     voiceMode,
     errorMessage,
     canvas,
+    toolStatus,
     requestDraw,
     saveCurrentCard,
     dismissCanvas,

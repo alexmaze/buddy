@@ -14,6 +14,10 @@ import type {
   ConfigImportOptions,
   ConfigImportResultDTO,
   ManagerMessageDTO,
+  McpConnectionTestResultDTO,
+  McpServerInput,
+  McpSettingsPublicDTO,
+  McpSettingsUpdateInput,
   ModelConnectionTestResultDTO,
   ModelSettingsPublicDTO,
   ModelSettingsUpdateInput,
@@ -492,6 +496,34 @@ export const api = {
       headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify({}),
     }),
+
+  // ==========================================
+  // Remote MCP Tools Configuration
+  // ==========================================
+  getMcpSettings: (pinToken: string) =>
+    requestJson<McpSettingsPublicDTO>('/api/parent/mcp-settings', {
+      headers: { 'x-parent-pin-token': pinToken },
+    }),
+
+  saveMcpSettings: (pinToken: string, payload: McpSettingsUpdateInput) =>
+    requestJson<McpSettingsPublicDTO>('/api/parent/mcp-settings', {
+      method: 'PUT',
+      headers: { 'x-parent-pin-token': pinToken },
+      body: JSON.stringify(payload),
+    }),
+
+  testMcpServer: (
+    pinToken: string,
+    payload: { serverId?: string; server?: McpServerInput },
+  ) =>
+    requestJson<{ result: McpConnectionTestResultDTO; settings: McpSettingsPublicDTO }>(
+      '/api/parent/mcp-settings/test',
+      {
+        method: 'POST',
+        headers: { 'x-parent-pin-token': pinToken },
+        body: JSON.stringify(payload),
+      },
+    ),
 
   // ==========================================
   // Full System Config Export / Import

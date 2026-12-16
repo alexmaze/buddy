@@ -80,6 +80,11 @@ export const WsServerEventSchema = z.discriminatedUnion('type', [
     state: z.enum(['thinking', 'speaking', 'idle']),
   }),
   z.object({
+    type: z.literal('assistant.tool_status'),
+    status: z.enum(['running', 'done']),
+    message: z.string(),
+  }),
+  z.object({
     type: z.literal('assistant.expression'),
     expression: CharacterExpressionSchema,
   }),

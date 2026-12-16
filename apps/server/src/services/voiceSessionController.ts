@@ -33,6 +33,7 @@ import {
   addDailyUsageSeconds,
   getGuardrailStatus,
 } from './guardrailService.js';
+import { buildCompanionMcpTools } from './mcpClientService.js';
 import {
   getOrCreateRelation,
   getRecentIsolatedHistory,
@@ -192,6 +193,29 @@ export class VoiceSessionController {
     const activeWhispers = getActiveWhispersForCharacter(db, child.id, character.id);
     const canRenderCanvas = this.capabilities.has('svg_canvas');
 
+    const sessionId = `sess_${crypto.randomUUID()}`;
+    const nowIso = new Date().toISOString();
+
+    const mcpTools = buildCompanionMcpTools(db, {
+      onToolStart: (statusMessage) => {
+        if (!this.active || this.active.ended || this.active.sessionId !== sessionId) return;
+        sendEvent({ type: 'assistant.expression', expression: 'thinking' });
+        sendEvent({
+          type: 'assistant.tool_status',
+          status: 'running',
+          message: statusMessage,
+        });
+      },
+      onToolEnd: () => {
+        if (!this.active || this.active.ended || this.active.sessionId !== sessionId) return;
+        sendEvent({
+          type: 'assistant.tool_status',
+          status: 'done',
+          message: '',
+        });
+      },
+    });
+
     const promptContext: Omit<BuildPromptInput, 'bedtimeWrapup' | 'dailyLimitWrapup'> = {
       characterName: character.name,
       lore,
@@ -203,6 +227,7 @@ export class VoiceSessionController {
       todayStatus: relation.todayStatus,
       activeWhispers,
       enableCanvasTool: canRenderCanvas,
+      enableExternalTools: mcpTools.length > 0,
     };
 
     const systemPrompt = buildCompanionSystemPrompt({
@@ -210,6 +235,8 @@ export class VoiceSessionController {
       bedtimeWrapup: guard.bedtimeActive,
       dailyLimitWrapup: guard.dailyLimitReached,
     });
+
+    const totalToolCount = (canRenderCanvas ? 1 : 0) + mcpTools.length;
 
     // Strictly isolated history for this (childId, characterId) pair only.
     // Bootstrap from recent sessions within 50% of the model's automatic history token budget.
@@ -221,7 +248,7 @@ export class VoiceSessionController {
         contextWindow: companionRuntime.model.contextWindow,
         maxTokens: companionRuntime.model.maxTokens,
         systemPrompt,
-        toolCount: canRenderCanvas ? 1 : 0,
+        toolCount: totalToolCount,
         softCapTokens: COMPANION_HISTORY_SOFT_CAP_TOKENS,
       }) * 0.5,
     );
@@ -235,9 +262,6 @@ export class VoiceSessionController {
       history.unshift(m);
     }
 
-    const sessionId = `sess_${crypto.randomUUID()}`;
-    const nowIso = new Date().toISOString();
-
     db.insert(sessionsTable)
       .values({
         id: sessionId,
@@ -249,7 +273,7 @@ export class VoiceSessionController {
       })
       .run();
 
-    const tools: AgentTool<any>[] = canRenderCanvas
+    const canvasTools: AgentTool<any>[] = canRenderCanvas
       ? [
           {
             name: 'open_science_canvas',
@@ -294,6 +318,8 @@ export class VoiceSessionController {
           },
         ]
       : [];
+
+    const tools: AgentTool<any>[] = [...canvasTools, ...mcpTools];
 
     const agent = new CompanionAgentSession({
       sessionId,
@@ -470,6 +496,7 @@ export class VoiceSessionController {
     this.active.asrStream?.abort();
     this.active.asrStream = null;
     this.active.agent.abort();
+    this.deps.sendEvent({ type: 'assistant.tool_status', status: 'done', message: '' });
     this.deps.sendEvent({ type: 'assistant.state', state: 'idle' });
     this.deps.sendEvent({ type: 'assistant.expression', expression: 'listening' });
   }

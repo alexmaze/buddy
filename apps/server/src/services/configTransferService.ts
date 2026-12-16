@@ -16,6 +16,10 @@ import type { AppConfig } from '../config.js';
 import type { BuddyDB } from '../db/client.js';
 import { charactersTable, childrenTable } from '../db/schema.js';
 import {
+  getStoredMcpSettings,
+  replaceStoredMcpSettings,
+} from './mcpConfigService.js';
+import {
   getStoredModelSettings,
   parseCharacterModelOverride,
   saveModelSettings,
@@ -61,6 +65,7 @@ function areExpressionsUsableOnDisk(
 
 export function exportFullConfigBundle(db: BuddyDB, config: AppConfig): BuddyConfigBundle {
   const storedModels = getStoredModelSettings(db, config);
+  const storedMcp = getStoredMcpSettings(db);
 
   const charRows = db
     .select()
@@ -123,6 +128,19 @@ export function exportFullConfigBundle(db: BuddyDB, config: AppConfig): BuddyCon
         defaultVolumeRatio: storedModels.voice.defaultVolumeRatio,
       },
     },
+    mcpSettings: {
+      servers: storedMcp.servers.map((s) => ({
+        id: s.id,
+        name: s.name,
+        enabled: s.enabled,
+        transport: s.transport,
+        url: s.url,
+        headers: s.headers,
+        timeoutMs: s.timeoutMs,
+        disabledTools: s.disabledTools,
+        cachedTools: s.cachedTools,
+      })),
+    },
     characters,
     children,
   };
@@ -138,6 +156,7 @@ export function importFullConfigBundle(
   return db.transaction((tx) => {
     const txDb = tx as unknown as BuddyDB;
     let importedModelSettings = false;
+    let importedMcpSettings = false;
     let charactersUpdated = 0;
     let charactersCreated = 0;
     let childrenUpdated = 0;
@@ -159,6 +178,27 @@ export function importFullConfigBundle(
         voice: normalizedVoice,
       });
       importedModelSettings = true;
+    }
+
+    // 1b. Remote MCP Settings (full replace when present)
+    if (options.importMcpSettings && bundle.mcpSettings) {
+      replaceStoredMcpSettings(
+        txDb,
+        bundle.mcpSettings.servers.map((s) => ({
+          id: s.id.trim(),
+          name: s.name.trim(),
+          enabled: s.enabled,
+          transport: s.transport,
+          url: s.url.trim(),
+          headers: s.headers ?? {},
+          timeoutMs: s.timeoutMs,
+          disabledTools: s.disabledTools ?? [],
+          cachedTools: s.cachedTools ?? [],
+          lastSyncedAt: null,
+          lastError: null,
+        })),
+      );
+      importedMcpSettings = true;
     }
 
     // 2. Characters (safe upsert by slug; never delete existing rows to protect memories/sessions)
@@ -274,6 +314,7 @@ export function importFullConfigBundle(
     return {
       ok: true,
       importedModelSettings,
+      importedMcpSettings,
       charactersUpdated,
       charactersCreated,
       childrenUpdated,
