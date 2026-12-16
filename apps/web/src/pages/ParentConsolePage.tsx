@@ -452,6 +452,18 @@ export function ParentConsolePage({
                 setDashboard(dash);
                 setAlerts(alertRes.alerts);
                 setCharacters(charRes.characters);
+                setWhispersRefreshTick((t) => t + 1);
+              }}
+              onMemoryReset={async () => {
+                const [dash, alertRes, charRes] = await Promise.all([
+                  api.getParentDashboard(pinToken),
+                  api.getParentAlerts(pinToken),
+                  api.getParentCharacters(pinToken),
+                ]);
+                setDashboard(dash);
+                setAlerts(alertRes.alerts);
+                setCharacters(charRes.characters);
+                setWhispersRefreshTick((t) => t + 1);
               }}
             />
           </TabsContent>

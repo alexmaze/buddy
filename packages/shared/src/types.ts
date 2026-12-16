@@ -319,7 +319,18 @@ export interface ParentCharacterDTO {
   peerRelations: PeerRelation[];
   modelOverride: CharacterModelOverrideConfig | null;
   isActive: boolean;
+  hasMet: boolean;
+  relationshipStage: RelationshipStage;
+  sessionCount: number;
   createdAt: string;
+}
+
+export interface ResetCharacterMemoryResultDTO {
+  ok: boolean;
+  characterId: string;
+  deletedSessions: number;
+  deletedCards: number;
+  clearedWhisperProgress: number;
 }
 
 // ==========================================

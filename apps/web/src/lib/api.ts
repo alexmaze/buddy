@@ -21,6 +21,7 @@ import type {
   ModelThinkingLevel,
   ParentCharacterDTO,
   ParentDashboardDTO,
+  ResetCharacterMemoryResultDTO,
   SafetyAlertDTO,
   SubtitleMode,
   VoiceConnectionTestResultDTO,
@@ -286,6 +287,16 @@ export const api = {
       method: 'DELETE',
       headers: { 'x-parent-pin-token': pinToken },
     }),
+
+  resetCharacterMemory: (pinToken: string, characterId: string, childId?: string) =>
+    requestJson<ResetCharacterMemoryResultDTO>(
+      `/api/parent/characters/${characterId}/reset-memory`,
+      {
+        method: 'POST',
+        headers: { 'x-parent-pin-token': pinToken },
+        body: JSON.stringify(childId ? { childId } : {}),
+      },
+    ),
 
   generateCharacterAvatars: (pinToken: string, characterId: string) =>
     requestJson<{ character: ParentCharacterDTO }>(

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CHARACTER_VOICE_PRESETS,
   type CharacterDraftDTO,
@@ -7,11 +7,14 @@ import {
   type ModelSettingsPublicDTO,
   type ModelThinkingLevel,
   type ParentCharacterDTO,
+  type RelationshipStage,
 } from '@buddy/shared';
 import {
   AlertCircle,
   Check,
   Cpu,
+  Eraser,
+  MoreHorizontal,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -41,7 +44,26 @@ interface CharacterWorkshopTabProps {
   modelSettings: ModelSettingsPublicDTO | null;
   onRefresh: () => Promise<void>;
   onDeleted?: () => Promise<void>;
+  onMemoryReset?: () => Promise<void>;
 }
+
+const RELATIONSHIP_STAGE_META: Record<
+  RelationshipStage,
+  { label: string; className: string }
+> = {
+  first_meet: {
+    label: '初见',
+    className: 'border-slate-200 bg-slate-50 text-slate-600',
+  },
+  familiar: {
+    label: '熟悉',
+    className: 'border-sky-200 bg-sky-50 text-sky-700',
+  },
+  best_friend: {
+    label: '挚友',
+    className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+  },
+};
 
 const EXPRESSIONS: Array<{ key: CharacterExpression; label: string }> = [
   { key: 'idle', label: '待机' },
@@ -80,6 +102,7 @@ export function CharacterWorkshopTab({
   modelSettings,
   onRefresh,
   onDeleted,
+  onMemoryReset,
 }: CharacterWorkshopTabProps) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editing, setEditing] = useState<ParentCharacterDTO | null>(null);
@@ -89,6 +112,30 @@ export function CharacterWorkshopTab({
   const [deleteTarget, setDeleteTarget] = useState<ParentCharacterDTO | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [resetTarget, setResetTarget] = useState<ParentCharacterDTO | null>(null);
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const [openMenuCharId, setOpenMenuCharId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openMenuCharId) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-char-action-menu]')) {
+        setOpenMenuCharId(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenuCharId(null);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openMenuCharId]);
 
   // AI character assistant states
   const [aiInput, setAiInput] = useState('');
@@ -365,6 +412,39 @@ export function CharacterWorkshopTab({
     }
   };
 
+  const openResetConfirm = (ch: ParentCharacterDTO) => {
+    setResetError(null);
+    setResetTarget(ch);
+  };
+
+  const handleConfirmResetMemory = async () => {
+    if (!resetTarget || resetting) return;
+    setResetting(true);
+    setResetError(null);
+    try {
+      const targetName = resetTarget.name;
+      const result = await api.resetCharacterMemory(pinToken, resetTarget.id);
+      setResetTarget(null);
+      if (onMemoryReset) {
+        await onMemoryReset();
+      } else {
+        await onRefresh();
+      }
+      const details: string[] = [];
+      if (result.deletedSessions > 0) details.push(`${result.deletedSessions} 次会话`);
+      if (result.deletedCards > 0) details.push(`${result.deletedCards} 张探索卡片`);
+      if (result.clearedWhisperProgress > 0) {
+        details.push(`${result.clearedWhisperProgress} 条悄悄话进度`);
+      }
+      const detailSuffix = details.length > 0 ? `（已清理 ${details.join('、')}）` : '';
+      setResetNotice(`已重置「${targetName}」的聊天记忆，角色已回到初见模式${detailSuffix}。`);
+    } catch (err) {
+      setResetError(err instanceof Error ? err.message : '重置记忆失败，请重试');
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const handleResetBuiltinAvatars = async (ch: ParentCharacterDTO) => {
     setAvatarBusyId(ch.id);
     try {
@@ -412,57 +492,124 @@ export function CharacterWorkshopTab({
         </Button>
       </div>
 
+      {resetNotice && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          <div className="flex items-center gap-2">
+            <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+            <span>{resetNotice}</span>
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setResetNotice(null)}
+            className="h-7 px-2 text-xs text-emerald-700 hover:bg-emerald-100"
+          >
+            知道了
+          </Button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {characters.map((ch) => (
           <Card key={ch.id} className={!ch.isActive ? 'opacity-60' : ''}>
             <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   <span
-                    className="flex h-11 w-11 items-center justify-center rounded-2xl text-lg font-extrabold text-white shadow-xs"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl text-lg font-extrabold text-white shadow-xs"
                     style={{ backgroundColor: ch.lore.themeColor }}
                   >
                     {ch.name.slice(0, 1)}
                   </span>
-                  <div>
-                    <CardTitle className="flex items-center gap-2 text-base">
-                      {ch.name}
-                      <Badge variant={ch.isActive ? 'secondary' : 'outline'}>
+                  <div className="min-w-0 flex-1">
+                    <CardTitle className="flex flex-wrap items-center gap-1.5 text-base">
+                      <span className="truncate">{ch.name}</span>
+                      <Badge variant={ch.isActive ? 'secondary' : 'outline'} className="shrink-0">
                         {ch.isActive ? '已启用' : '已停用'}
                       </Badge>
+                      {(() => {
+                        const stage = RELATIONSHIP_STAGE_META[ch.relationshipStage] ?? RELATIONSHIP_STAGE_META.first_meet;
+                        return (
+                          <Badge
+                            variant="outline"
+                            className={`shrink-0 text-[11px] font-medium ${stage.className}`}
+                          >
+                            {stage.label}
+                            {ch.sessionCount > 0 ? ` · ${ch.sessionCount}次对话` : ''}
+                          </Badge>
+                        );
+                      })()}
                       {ch.modelOverride?.enabled && (
                         <Badge
                           variant="outline"
-                          className="text-[10px] font-normal text-amber-700 border-amber-200 bg-amber-50"
+                          className="shrink-0 text-[10px] font-normal text-amber-700 border-amber-200 bg-amber-50"
                         >
                           <Cpu className="mr-1 h-3 w-3" />
                           {ch.modelOverride.modelId}
                         </Badge>
                       )}
                     </CardTitle>
-                    <CardDescription className="text-xs">
+                    <CardDescription className="mt-0.5 truncate text-xs">
                       音色：
                       {CHARACTER_VOICE_PRESETS.find((v) => v.id === ch.voiceId)?.label ?? ch.voiceId}
                     </CardDescription>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex shrink-0 items-center gap-1.5">
                   <Button size="sm" variant="outline" onClick={() => openEdit(ch)}>
                     编辑
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => void handleToggleActive(ch)}>
                     {ch.isActive ? '停用' : '启用'}
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => openDeleteConfirm(ch)}
-                    className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                    title={`删除角色「${ch.name}」`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    删除
-                  </Button>
+                  <div className="relative" data-char-action-menu>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 w-8 p-0 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                      aria-label={`更多操作：${ch.name}`}
+                      aria-expanded={openMenuCharId === ch.id}
+                      aria-haspopup="menu"
+                      onClick={() =>
+                        setOpenMenuCharId((prev) => (prev === ch.id ? null : ch.id))
+                      }
+                      title="更多操作"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                    {openMenuCharId === ch.id && (
+                      <div
+                        role="menu"
+                        className="absolute right-0 top-full z-20 mt-1 w-36 rounded-xl border border-slate-200 bg-white p-1 shadow-lg"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenMenuCharId(null);
+                            openResetConfirm(ch);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-amber-700 hover:bg-amber-50"
+                        >
+                          <Eraser className="h-3.5 w-3.5 shrink-0" />
+                          <span>重置记忆</span>
+                        </button>
+                        <div className="my-1 h-px bg-slate-100" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenMenuCharId(null);
+                            openDeleteConfirm(ch);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-rose-600 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                          <span>删除角色</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </CardHeader>
@@ -558,6 +705,76 @@ export function CharacterWorkshopTab({
         character={workbenchChar}
         onApplied={onRefresh}
       />
+
+      {/* Reset Character Memory Confirmation Dialog */}
+      <Dialog
+        open={Boolean(resetTarget)}
+        onOpenChange={(open) => {
+          if (!open && !resetting) {
+            setResetTarget(null);
+            setResetError(null);
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-amber-700">
+              <Eraser className="h-5 w-5" />
+              重置「{resetTarget?.name}」的聊天记忆？
+            </DialogTitle>
+            <DialogDescription>
+              此操作无法撤销，重置后该角色将立即回到「初见模式」，以下数据将被清空：
+            </DialogDescription>
+          </DialogHeader>
+
+          <ul className="list-disc space-y-1.5 rounded-2xl border border-amber-200 bg-amber-50/70 px-6 py-3 text-xs text-slate-700">
+            <li>孩子与该角色的专属记忆、昵称称呼、对话次数与关系阶段（恢复为「初见」）</li>
+            <li>该角色名下的全部历史聊天会话、对话内容及关联安全告警</li>
+            <li>该角色名下保存的探索卡片与悄悄话互动进度日志</li>
+          </ul>
+
+          <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+            <span className="font-semibold text-slate-700">将保留：</span>
+            角色人设、音色、头像与模型配置，以及家长设置的悄悄话任务目标、今日防沉迷时长和其他角色数据。
+          </p>
+
+          {resetError && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{resetError}</span>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={resetting}
+              onClick={() => {
+                setResetTarget(null);
+                setResetError(null);
+              }}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              disabled={resetting}
+              onClick={() => void handleConfirmResetMemory()}
+              className="bg-amber-600 text-white hover:bg-amber-700"
+            >
+              {resetting ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  重置中...
+                </>
+              ) : (
+                '确认重置为初见'
+              )}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Character Confirmation Dialog */}
       <Dialog

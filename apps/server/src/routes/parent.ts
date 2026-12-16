@@ -12,11 +12,14 @@ import type {
   ParentCharacterDTO,
   ParentDashboardDTO,
   PeerRelation,
+  RelationshipStage,
+  ResetCharacterMemoryResultDTO,
   SafetyAlertDTO,
   SafetyCategory,
   SafetyLevel,
   SessionSummaryDTO,
   SubtitleMode,
+  WhisperProgressEntry,
 } from '@buddy/shared';
 import {
   CharacterExpressionSchema,
@@ -43,7 +46,9 @@ import type { DebugRuntimeController } from '../debug/debugController.js';
 import {
   appConfigTable,
   charactersTable,
+  childCharacterRelationsTable,
   childrenTable,
+  explorationCardsTable,
   messagesTable,
   safetyAlertsTable,
   sessionsTable,
@@ -56,6 +61,7 @@ import {
   importFullConfigBundle,
 } from '../services/configTransferService.js';
 import { formatLocalDate, getGuardrailStatus } from '../services/guardrailService.js';
+import { EMPTY_MEMORY } from '../services/memoryService.js';
 import {
   getStoredModelSettings,
   parseCharacterModelOverride,
@@ -462,7 +468,10 @@ export function registerParentRoutes(
   // ==========================================
   // Phase 1b: Character Workshop
   // ==========================================
-  const mapCharacterRow = (ch: typeof charactersTable.$inferSelect): ParentCharacterDTO => ({
+  const mapCharacterRow = (
+    ch: typeof charactersTable.$inferSelect,
+    rel?: typeof childCharacterRelationsTable.$inferSelect,
+  ): ParentCharacterDTO => ({
     id: ch.id,
     slug: ch.slug,
     name: ch.name,
@@ -473,6 +482,9 @@ export function registerParentRoutes(
     peerRelations: JSON.parse(ch.peerRelationsJson) as PeerRelation[],
     modelOverride: parseCharacterModelOverride(ch.modelOverrideJson),
     isActive: ch.isActive,
+    hasMet: rel?.hasMet ?? false,
+    relationshipStage: (rel?.relationshipStage as RelationshipStage | undefined) ?? 'first_meet',
+    sessionCount: rel?.sessionCount ?? 0,
     createdAt: ch.createdAt,
   });
 
@@ -535,9 +547,23 @@ export function registerParentRoutes(
     return importFullConfigBundle(db, config, parsed.data);
   });
 
-  app.get('/api/parent/characters', pinGuard, async () => {
+  app.get('/api/parent/characters', pinGuard, async (request) => {
+    const query = (request.query as { childId?: string }) ?? {};
+    const childRow = query.childId
+      ? db.select({ id: childrenTable.id }).from(childrenTable).where(eq(childrenTable.id, query.childId)).get()
+      : db.select({ id: childrenTable.id }).from(childrenTable).get();
+
+    const relRows = childRow
+      ? db
+          .select()
+          .from(childCharacterRelationsTable)
+          .where(eq(childCharacterRelationsTable.childId, childRow.id))
+          .all()
+      : [];
+    const relMap = new Map(relRows.map((r) => [r.characterId, r]));
+
     const rows = db.select().from(charactersTable).orderBy(asc(charactersTable.createdAt)).all();
-    return { characters: rows.map(mapCharacterRow) };
+    return { characters: rows.map((ch) => mapCharacterRow(ch, relMap.get(ch.id))) };
   });
 
   app.post('/api/parent/characters/generate-draft', pinGuard, async (request, reply) => {
@@ -753,6 +779,110 @@ export function registerParentRoutes(
     }
 
     return { ok: true, deletedId: characterId };
+  });
+
+  app.post('/api/parent/characters/:characterId/reset-memory', pinGuard, async (request, reply) => {
+    const { characterId } = request.params as { characterId: string };
+    const existing = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.id, characterId))
+      .get();
+    if (!existing) return reply.status(404).send({ error: 'NOT_FOUND' });
+
+    const body = z
+      .object({ childId: z.string().min(1).optional() })
+      .safeParse(request.body ?? {});
+    if (!body.success) {
+      return reply.status(400).send({ error: 'INVALID_PAYLOAD', details: body.error.flatten() });
+    }
+    const targetChildId = body.data.childId;
+    const lore = JSON.parse(existing.loreJson) as CharacterLore;
+    const now = new Date().toISOString();
+    const today = formatLocalDate();
+
+    let deletedSessions = 0;
+    let deletedCards = 0;
+    let clearedWhisperProgress = 0;
+
+    db.transaction((tx) => {
+      // 1. Delete sessions for this character (cascades messages and safety_alerts)
+      const sessionCond = targetChildId
+        ? and(eq(sessionsTable.characterId, characterId), eq(sessionsTable.childId, targetChildId))
+        : eq(sessionsTable.characterId, characterId);
+      const sessRes = tx.delete(sessionsTable).where(sessionCond).run();
+      deletedSessions = sessRes.changes;
+
+      // 2. Delete exploration cards for this character
+      const cardCond = targetChildId
+        ? and(
+            eq(explorationCardsTable.characterId, characterId),
+            eq(explorationCardsTable.childId, targetChildId),
+          )
+        : eq(explorationCardsTable.characterId, characterId);
+      const cardRes = tx.delete(explorationCardsTable).where(cardCond).run();
+      deletedCards = cardRes.changes;
+
+      // 3. Reset child_character_relations back to first_meet
+      const relCond = targetChildId
+        ? and(
+            eq(childCharacterRelationsTable.characterId, characterId),
+            eq(childCharacterRelationsTable.childId, targetChildId),
+          )
+        : eq(childCharacterRelationsTable.characterId, characterId);
+      tx.update(childCharacterRelationsTable)
+        .set({
+          hasMet: false,
+          relationshipStage: 'first_meet',
+          effectiveTurns: 0,
+          sessionCount: 0,
+          childPreferredName: null,
+          memoryJson: JSON.stringify(EMPTY_MEMORY),
+          todayStatus: lore.greetingHint ?? null,
+          todayStatusDate: today,
+          updatedAt: now,
+        })
+        .where(relCond)
+        .run();
+
+      // 4. Remove whisper progress log entries produced by this character (preserving whisper tasks)
+      const whisperRows = targetChildId
+        ? tx
+            .select()
+            .from(whispersTable)
+            .where(eq(whispersTable.childId, targetChildId))
+            .all()
+        : tx.select().from(whispersTable).all();
+
+      for (const w of whisperRows) {
+        try {
+          const log = JSON.parse(w.progressLogJson) as WhisperProgressEntry[];
+          if (!Array.isArray(log) || log.length === 0) continue;
+          const filtered = log.filter((entry) => entry.characterId !== characterId);
+          if (filtered.length !== log.length) {
+            clearedWhisperProgress += log.length - filtered.length;
+            tx.update(whispersTable)
+              .set({
+                progressLogJson: JSON.stringify(filtered),
+                updatedAt: now,
+              })
+              .where(eq(whispersTable.id, w.id))
+              .run();
+          }
+        } catch {
+          // ignore malformed progressLogJson
+        }
+      }
+    });
+
+    const result: ResetCharacterMemoryResultDTO = {
+      ok: true,
+      characterId,
+      deletedSessions,
+      deletedCards,
+      clearedWhisperProgress,
+    };
+    return result;
   });
 
   app.post('/api/parent/characters/:characterId/generate-avatars', pinGuard, async (request, reply) => {
