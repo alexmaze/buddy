@@ -67,6 +67,10 @@ export const WsServerEventSchema = z.discriminatedUnion('type', [
     voiceMode: z.enum(['volcengine', 'browser_fallback']),
   }),
   z.object({
+    type: z.literal('asr.partial'),
+    text: z.string(),
+  }),
+  z.object({
     type: z.literal('asr.final'),
     text: z.string(),
   }),

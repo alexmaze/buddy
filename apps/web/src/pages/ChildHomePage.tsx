@@ -104,6 +104,9 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
   };
 
   const isBusySpeaking = session.phase === 'speaking' || session.phase === 'thinking';
+  const isRecognizingUser = Boolean(session.partialUserText);
+  const displayUserText = session.partialUserText || session.lastUserText;
+  const showUserTranscript = subtitleMode !== 'hidden' && Boolean(displayUserText);
 
   return (
     <div
@@ -205,6 +208,31 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
                 </Badge>
               </div>
               <div className="w-full rounded-2xl bg-amber-50/70 p-3 text-sm leading-relaxed text-slate-700 max-h-56 overflow-y-auto">
+                {showUserTranscript && (
+                  <p
+                    className={cn(
+                      'mb-2 flex items-center justify-center gap-1 text-center text-xs font-medium transition-colors',
+                      isRecognizingUser ? 'text-emerald-600' : 'text-slate-400',
+                    )}
+                  >
+                    {isRecognizingUser && (
+                      <span
+                        className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>
+                      你说：「{displayUserText}
+                      {isRecognizingUser && (
+                        <span
+                          className="ml-0.5 inline-block h-3 w-0.5 animate-pulse bg-emerald-500 align-middle"
+                          aria-hidden="true"
+                        />
+                      )}
+                      」
+                    </span>
+                  </p>
+                )}
                 <PinyinSubtitle
                   text={session.subtitleText || '看右边的画布，点一点试试看！'}
                   mode={subtitleMode}
@@ -253,9 +281,29 @@ export function ChildHomePage({ onOpenParentConsole }: ChildHomePageProps) {
 
             {/* Subtitles Area */}
             <div className="min-h-[104px] w-full max-w-3xl rounded-3xl border border-white/80 bg-white/85 px-6 py-5 shadow-sm backdrop-blur-xs">
-              {session.lastUserText && (
-                <p className="mb-2 text-center text-sm font-medium text-slate-400">
-                  你说：「{session.lastUserText}」
+              {showUserTranscript && (
+                <p
+                  className={cn(
+                    'mb-2 flex items-center justify-center gap-1.5 text-center text-sm font-medium transition-colors',
+                    isRecognizingUser ? 'text-emerald-600' : 'text-slate-400',
+                  )}
+                >
+                  {isRecognizingUser && (
+                    <span
+                      className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>
+                    你说：「{displayUserText}
+                    {isRecognizingUser && (
+                      <span
+                        className="ml-0.5 inline-block h-3.5 w-0.5 animate-pulse bg-emerald-500 align-middle"
+                        aria-hidden="true"
+                      />
+                    )}
+                    」
+                  </span>
                 </p>
               )}
               <PinyinSubtitle

@@ -21,6 +21,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   const [phase, setPhase] = useState<AssistantPhase>('idle');
   const [expression, setExpression] = useState<CharacterExpression>('idle');
   const [subtitleText, setSubtitleText] = useState('');
+  const [partialUserText, setPartialUserText] = useState('');
   const [lastUserText, setLastUserText] = useState('');
   const [inputMode, setInputMode] = useState<InputMode>('continuous');
   const [micActive, setMicActive] = useState(false);
@@ -91,6 +92,9 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
               mimeType: 'audio/pcm;rate=16000',
             });
           },
+          onInterimTranscript: (text) => {
+            setPartialUserText(text);
+          },
           onVadSpeechEnd: (fallbackText) => {
             setMicActive(false);
             sendWs({
@@ -152,6 +156,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     stopPlayback();
     stopMicCapture();
     setSubtitleText('');
+    setPartialUserText('');
     setLastUserText('');
     setGuardrailNotice(null);
     setErrorMessage(null);
@@ -188,7 +193,11 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
               setSubtitleText(event.greeting);
             }
             break;
+          case 'asr.partial':
+            setPartialUserText(event.text);
+            break;
           case 'asr.final':
+            setPartialUserText('');
             setLastUserText(event.text);
             break;
           case 'assistant.state':
@@ -197,11 +206,15 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
               assistantDoneRef.current = false;
               stopPlayback();
               stopMicCapture();
+              setPartialUserText('');
               setSubtitleText('');
               setPhase('thinking');
             } else if (event.state === 'speaking') {
               if (!ignoringTurnRef.current) setPhase('speaking');
             } else if (event.state === 'idle') {
+              if (!recorderRef.current?.isActive()) {
+                setPartialUserText('');
+              }
               if (!playerRef.current?.isPlaying() && !recorderRef.current?.isActive()) {
                 setPhase('idle');
               }
@@ -309,6 +322,8 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     ignoringTurnRef.current = true;
     assistantDoneRef.current = true;
     stopPlayback();
+    setPartialUserText('');
+    setLastUserText('');
     sendWs({ type: 'barge_in' });
     setPhase('listening');
     setExpression('listening');
@@ -327,6 +342,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
       stopPlayback();
       stopMicCapture();
       setSubtitleText('');
+      setPartialUserText('');
       setLastUserText(cleaned);
       sendWs({ type: 'text.input', text: cleaned });
     },
@@ -338,6 +354,8 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     ignoringTurnRef.current = true;
     assistantDoneRef.current = true;
     stopPlayback();
+    setPartialUserText('');
+    setLastUserText('');
     sendWs({ type: 'barge_in' });
     void startMicCapture(false);
   }, [sendWs, startMicCapture, stopPlayback]);
@@ -366,10 +384,12 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
           fallbackText: fallback || undefined,
         });
       } else {
+        setPartialUserText('');
         setPhase('idle');
         setExpression('idle');
       }
     } else {
+      setPartialUserText('');
       setSubtitleText('');
       void startMicCapture(inputMode === 'continuous');
     }
@@ -399,6 +419,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     phase,
     expression,
     subtitleText,
+    partialUserText,
     lastUserText,
     inputMode,
     setInputMode,

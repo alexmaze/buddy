@@ -328,13 +328,24 @@ export class VoiceSessionController {
 
   handleAudioChunk(base64Data: string): void {
     if (!this.active || this.active.ended) return;
+    const sess = this.active;
     const pcmBuf = Buffer.from(base64Data, 'base64');
     if (pcmBuf.length === 0) return;
 
-    if (!this.active.asrStream) {
-      this.active.asrStream = this.active.voiceRuntime.asr.openStream();
+    if (!sess.asrStream) {
+      let openedStream: ASRStreamSession | null = null;
+      openedStream = sess.voiceRuntime.asr.openStream({
+        onPartial: (text) => {
+          if (this.active !== sess || sess.ended || sess.asrStream !== openedStream) return;
+          const cleaned = text.trim();
+          if (cleaned) {
+            this.deps.sendEvent({ type: 'asr.partial', text: cleaned });
+          }
+        },
+      });
+      sess.asrStream = openedStream;
     }
-    this.active.asrStream.pushPcm16(pcmBuf);
+    sess.asrStream.pushPcm16(pcmBuf);
   }
 
   async handleAudioCommit(fallbackText?: string): Promise<void> {

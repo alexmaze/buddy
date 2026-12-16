@@ -25,6 +25,7 @@ export interface MicStartOptions {
   streamPcm: boolean;
   useBrowserSpeechFallback: boolean;
   onPcmChunk: (base64Pcm16: string) => void;
+  onInterimTranscript?: (text: string) => void;
   onVadSpeechEnd: (browserTranscript: string) => void;
 }
 
@@ -89,6 +90,10 @@ export class MicVadRecorder {
           text += event.results[i][0].transcript;
         }
         this.browserTranscript = text;
+        const cleaned = text.trim();
+        if (cleaned) {
+          options.onInterimTranscript?.(cleaned);
+        }
       };
       try {
         rec.start();

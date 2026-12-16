@@ -26,6 +26,10 @@ export interface TTSProvider {
   ): TTSStreamSession;
 }
 
+export interface AsrStreamSessionOptions {
+  onPartial?: (text: string) => void;
+}
+
 export interface ASRStreamSession {
   pushPcm16(pcmChunk: Buffer): void;
   finish(): Promise<string>;
@@ -34,5 +38,5 @@ export interface ASRStreamSession {
 
 export interface ASRProvider {
   readonly mode: 'volcengine' | 'mock';
-  openStream(): ASRStreamSession;
+  openStream(options?: AsrStreamSessionOptions): ASRStreamSession;
 }

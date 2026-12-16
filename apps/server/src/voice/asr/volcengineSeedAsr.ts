@@ -3,7 +3,7 @@ import zlib from 'node:zlib';
 import WebSocket from 'ws';
 import type { VoiceModelStoredConfig } from '@buddy/shared';
 import type { AppConfig } from '../../config.js';
-import type { ASRProvider, ASRStreamSession } from '../interfaces.js';
+import type { ASRProvider, ASRStreamSession, AsrStreamSessionOptions } from '../interfaces.js';
 
 export interface VolcAsrConfig {
   apiKey: string;
@@ -85,6 +85,7 @@ function buildInitPayload(): Buffer {
  */
 class VolcengineSeedAsrStreamSession implements ASRStreamSession {
   private readonly ws: WebSocket;
+  private readonly onPartial?: (text: string) => void;
   private readonly pendingAudio: Buffer[] = [];
   private isOpen = false;
   private finishRequested = false;
@@ -95,7 +96,8 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
   private readonly resultPromise: Promise<string>;
   private finishTimer: NodeJS.Timeout | null = null;
 
-  constructor(config: VolcAsrConfig) {
+  constructor(config: VolcAsrConfig, options?: AsrStreamSessionOptions) {
+    this.onPartial = options?.onPartial;
     this.resultPromise = new Promise<string>((resolve, reject) => {
       this.resolveResult = resolve;
       this.rejectResult = reject;
@@ -155,8 +157,12 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
           const parsed = JSON.parse(jsonBuf.toString('utf-8')) as {
             result?: { text?: string };
           };
-          if (parsed.result?.text) {
-            this.latestText = parsed.result.text;
+          const nextText = parsed.result?.text?.trim();
+          if (nextText && nextText !== this.latestText) {
+            this.latestText = nextText;
+            if (!this.finishRequested && !this.settled) {
+              this.onPartial?.(nextText);
+            }
           }
         } catch {
           // ignore non-json frame
@@ -264,7 +270,7 @@ export class VolcengineSeedAsrProvider implements ASRProvider {
     this.asrConfig = normalizeAsrConfig(config);
   }
 
-  openStream(): ASRStreamSession {
-    return new VolcengineSeedAsrStreamSession(this.asrConfig);
+  openStream(options?: AsrStreamSessionOptions): ASRStreamSession {
+    return new VolcengineSeedAsrStreamSession(this.asrConfig, options);
   }
 }

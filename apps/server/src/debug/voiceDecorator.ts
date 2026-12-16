@@ -5,8 +5,8 @@ import { emitDebugEvent, getCurrentDebugScope, isDebugTelemetryActive } from './
 function wrapAsrProvider(inner: ASRProvider): ASRProvider {
   return {
     mode: inner.mode,
-    openStream() {
-      const innerSession = inner.openStream();
+    openStream(options) {
+      const innerSession = inner.openStream(options);
       if (!isDebugTelemetryActive()) return innerSession;
 
       const scope = getCurrentDebugScope();
