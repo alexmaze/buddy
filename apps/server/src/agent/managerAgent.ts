@@ -244,7 +244,6 @@ function buildChildSettingsSnapshot(db: BuddyDB, childId: string) {
   const guardrail = getGuardrailStatus(db, childId);
   return {
     childName: child?.name ?? '孩子',
-    ageGroup: child?.ageGroup ?? '7yo',
     subtitleMode: child?.subtitleMode ?? 'pinyin',
     singleSessionReminderMin: child?.singleSessionReminderMin ?? 20,
     dailyLimitMin: child?.dailyLimitMin ?? 45,
@@ -313,7 +312,6 @@ function buildChildOverviewSnapshot(db: BuddyDB, childId: string) {
 
   return {
     childName: child?.name ?? '孩子',
-    ageGroup: child?.ageGroup ?? '7yo',
     availableCharacters: characters.map((c) => ({ id: c.id, name: c.name, isActive: c.isActive })),
     relations,
     recentSummaries: recentSessions,

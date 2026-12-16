@@ -193,7 +193,6 @@ export class VoiceSessionController {
     const canRenderCanvas = this.capabilities.has('svg_canvas');
 
     const promptContext: Omit<BuildPromptInput, 'bedtimeWrapup' | 'dailyLimitWrapup'> = {
-      ageGroup: child.ageGroup as '7yo' | '2yo',
       characterName: character.name,
       lore,
       peerRelations,
@@ -584,7 +583,6 @@ export class VoiceSessionController {
       quizQuestion: params.quizQuestion,
       themeColor: sess.themeColor,
       accentColor: sess.accentColor,
-      ageGroup: sess.promptContext.ageGroup,
     })
       .then((htmlContent) => {
         if (sess.ended || sess.activeCanvas?.diagramId !== diagramId) return;

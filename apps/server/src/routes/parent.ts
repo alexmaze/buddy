@@ -146,7 +146,6 @@ export function registerParentRoutes(
     const childDto: ChildProfileDTO = {
       id: childRow.id,
       name: childRow.name,
-      ageGroup: childRow.ageGroup as '7yo' | '2yo',
       subtitleMode: childRow.subtitleMode as SubtitleMode,
       singleSessionReminderMin: childRow.singleSessionReminderMin,
       dailyLimitMin: childRow.dailyLimitMin,

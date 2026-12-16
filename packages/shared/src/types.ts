@@ -1,8 +1,5 @@
 import { z } from 'zod';
 
-export const AgeGroupSchema = z.enum(['7yo', '2yo']);
-export type AgeGroup = z.infer<typeof AgeGroupSchema>;
-
 export const SubtitleModeSchema = z.enum(['pinyin', 'hanzi', 'hidden']);
 export type SubtitleMode = z.infer<typeof SubtitleModeSchema>;
 
@@ -141,7 +138,6 @@ export interface CharacterMemory {
 export interface ChildProfileDTO {
   id: string;
   name: string;
-  ageGroup: AgeGroup;
   subtitleMode: SubtitleMode;
   singleSessionReminderMin: number;
   dailyLimitMin: number;
@@ -557,7 +553,6 @@ export type ExportedCharacter = z.infer<typeof ExportedCharacterSchema>;
 export const ExportedChildConfigSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().min(1).max(30),
-  ageGroup: AgeGroupSchema.default('7yo'),
   subtitleMode: SubtitleModeSchema.default('pinyin'),
   singleSessionReminderMin: z.number().int().min(5).max(120).default(20),
   dailyLimitMin: z.number().int().min(5).max(240).default(45),

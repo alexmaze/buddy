@@ -113,9 +113,8 @@ describe('Phase 1a Core Invariants', () => {
     expect(mikeRelAfter.childPreferredName).toBeNull();
     expect(parseMemory(mikeRelAfter.memoryJson).likes).toHaveLength(0);
 
-    // 5. Mike Fox's system prompt must enforce First-Meet and NEVER contain "乐乐" or "恐龙"
+    // 5. Mike Fox's system prompt must enforce First-Meet and NEVER contain "乐乐", "恐龙", or hardcoded ages
     const mikePrompt = buildCompanionSystemPrompt({
-      ageGroup: '7yo',
       characterName: '神探迈克狐',
       lore: {
         identity: '科学大侦探',
@@ -142,6 +141,8 @@ describe('Phase 1a Core Invariants', () => {
     expect(mikePrompt).toContain('【强制初见协议】');
     expect(mikePrompt).not.toContain('乐乐');
     expect(mikePrompt).not.toContain('恐龙');
+    expect(mikePrompt).not.toContain('7 岁');
+    expect(mikePrompt).not.toContain('2 岁');
   });
 
   it('splits streaming text into low-latency TTS sentences and supports pi-agent-core abort on barge_in', async () => {

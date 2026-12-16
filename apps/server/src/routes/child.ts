@@ -29,7 +29,6 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
       return {
         id: c.id,
         name: c.name,
-        ageGroup: c.ageGroup as '7yo' | '2yo',
         subtitleMode: c.subtitleMode as SubtitleMode,
         singleSessionReminderMin: c.singleSessionReminderMin,
         dailyLimitMin: c.dailyLimitMin,

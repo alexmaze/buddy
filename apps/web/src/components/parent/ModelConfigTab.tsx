@@ -215,7 +215,7 @@ const SLOT_META: SlotMetaItem[] = [
     shortTitle: '科普画布',
     title: '互动科普画布生成',
     description:
-      '异步生成 7 岁儿童互动科普 HTML + SVG 示意图，推荐配置代码/前端绘图能力较强的模型。',
+      '异步生成互动科普 HTML + SVG 示意图，推荐配置代码/前端绘图能力较强的模型。',
     icon: Presentation,
     accentBg: 'bg-emerald-50',
     accentText: 'text-emerald-600',

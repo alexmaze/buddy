@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Agent } from '@mariozechner/pi-agent-core';
 import type {
-  AgeGroup,
   AvatarGenerationPreviewDTO,
   AvatarSvgDraft,
   CanvasVisualType,
@@ -19,7 +18,6 @@ export interface CanvasGenerationInput {
   quizQuestion?: string;
   themeColor: string;
   accentColor: string;
-  ageGroup?: AgeGroup;
 }
 
 const STRICT_SANDBOX_CSP =
@@ -169,8 +167,8 @@ function buildFallbackInteractiveCard(input: CanvasGenerationInput): string {
 }
 
 const VISUAL_SYSTEM_PROMPT = `VISUAL_CANVAS_GENERATOR
-你是面向青少儿的「互动科普可视化设计师」。
-请根据给定的科普主题、目标年龄段、视觉类型和要点，直接输出一段【自包含的 HTML + SVG + 轻量内联 CSS/JS 片段】（不需要 <!DOCTYPE html> 或 <html>/<head>/<body> 标签，只输出内部 <div>/<svg>/<style>/<script>）。
+你是「互动科普可视化设计师」。
+请根据给定的科普主题、视觉类型和要点，直接输出一段【自包含的 HTML + SVG + 轻量内联 CSS/JS 片段】（不需要 <!DOCTYPE html> 或 <html>/<head>/<body> 标签，只输出内部 <div>/<svg>/<style>/<script>）。
 
 设计规范：
 1. 【按主题自动匹配视觉风格，拒绝千篇一律】：
@@ -231,15 +229,10 @@ export async function generateInteractiveCanvas(
     }
   });
 
-  const ageGuidance =
-    input.ageGroup === '2yo'
-      ? '2 岁学龄前宝宝（图形极大清晰、高对比色彩、每处文字不超过 6 个字、超大点击按钮）'
-      : '7 岁小学低年级孩子（结构清晰、逻辑直观、有探索感与专业趣味，避免低幼化）';
-
   try {
     await visualAgent.prompt(
       `请为以下主题制作一张互动科普画布（根据主题自动匹配最合适的视觉画风，按类型设计对应版式）：
-- 目标对象：${ageGuidance}
+- 呈现要求：结构清晰、逻辑直观、有探索感与趣味性，避免低幼化；根据传入的摘要与关键知识点自然匹配信息密度。
 - 标题：${input.title}
 - 视觉类型（visualType）：${input.visualType}
 - 核心摘要：${input.summary}
@@ -531,14 +524,12 @@ const AVATAR_SVG_SYSTEM_PROMPT = `AVATAR_SVG_GENERATOR
 
 核心原则与技术规范（必须严格遵守）：
 1. 【画风严格服从描述，禁止默认萌化】：
-   - 彻底依据「外貌说明、风格标签与角色人设」决定整体画风、脸型与五官比例、线条风格（锐利硬朗、动漫精致、科幻机甲几何、国风水墨笔触、复古像素、写实插画或圆润绘本）及色彩对比度。
-   - **严禁将未要求萌系的角色自动画成“大圆脸 + 豆豆眼 + 粉色腮红 + 可爱角标”的幼龄 Q 版模板**！
-   - 仅当外貌说明或风格标签明确要求萌系/Q版/可爱绘本时，才使用圆润 Q 版比例与腮红；若描述偏向酷炫、冷峻、写实、科幻、古风、极简或成熟专业，必须坚决保留其棱角、比例与气场。
+   - 彻底依据「外貌说明、风格标签与角色人设」决定整体画风、脸型与五官比例、线条风格及色彩对比度。
 2. 【画布与圆形裁剪安全区】：
    - 画布尺寸为 viewBox="0 0 240 240"，头像最终以圆形裁剪展示，因此所有主体关键元素（头/面罩、耳朵/头盔、发型/帽饰、五官、肩领）必须完整落在以 (120, 120) 为圆心、半径约 96 的安全区域内。
 3. 【共用基底 + 7 态表情层架构】（保证 7 个表情外形、配色、配饰 100% 一致）：
    - defs：可选的渐变/裁剪/滤镜等 <defs> 内部元素（不要写 <defs> 外壳标签，id 简洁唯一）
-   - baseBehind：符合画风的背景、肩颈服饰、耳朵/头盔、后发、头部轮廓、脸部底色或面罩底壳等共用底层（不要画随表情变化的眼睛、眉毛、嘴巴或面罩光效）
+   - baseBehind：符合画风的背景、肩颈服饰、耳朵/头盔、后发、头部轮廓、脸部底色或面罩底壳等共用底层
    - baseFront：可选的覆盖在表情之上的共用前景（例如眼镜框、刘海、帽檐、半透明护目镜反光、额饰等）
    - expressions：7 个表情键（idle, listening, thinking, happy, surprised, comforting, sleepy），每个键只放该状态专属的表情元素与同画风微细节。
 4. 【7 态高辨识度表达（完全贴合角色画风）】：

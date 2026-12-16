@@ -25,7 +25,6 @@ CREATE TABLE IF NOT EXISTS app_config (
 CREATE TABLE IF NOT EXISTS children (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  age_group TEXT NOT NULL DEFAULT '7yo',
   subtitle_mode TEXT NOT NULL DEFAULT 'pinyin',
   single_session_reminder_min INTEGER NOT NULL DEFAULT 20,
   daily_limit_min INTEGER NOT NULL DEFAULT 45,
@@ -165,6 +164,12 @@ export function openDatabase(dbPath: string): DatabaseHandle {
   const charCols = sqlite.prepare(`PRAGMA table_info(characters)`).all() as Array<{ name: string }>;
   if (!charCols.some((c) => c.name === 'model_override_json')) {
     sqlite.exec(`ALTER TABLE characters ADD COLUMN model_override_json TEXT`);
+  }
+
+  // Idempotent migration to drop legacy age_group column from existing databases
+  const childCols = sqlite.prepare(`PRAGMA table_info(children)`).all() as Array<{ name: string }>;
+  if (childCols.some((c) => c.name === 'age_group')) {
+    sqlite.exec(`ALTER TABLE children DROP COLUMN age_group`);
   }
 
   const db = drizzle(sqlite, { schema });

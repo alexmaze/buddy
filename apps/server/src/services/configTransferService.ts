@@ -89,7 +89,6 @@ export function exportFullConfigBundle(db: BuddyDB, config: AppConfig): BuddyCon
   const children: ExportedChildConfig[] = childRows.map((c) => ({
     id: c.id,
     name: c.name,
-    ageGroup: c.ageGroup as '7yo' | '2yo',
     subtitleMode: c.subtitleMode as 'pinyin' | 'hanzi' | 'hidden',
     singleSessionReminderMin: c.singleSessionReminderMin,
     dailyLimitMin: c.dailyLimitMin,
@@ -244,7 +243,6 @@ export function importFullConfigBundle(
             .update(childrenTable)
             .set({
               name: child.name.trim(),
-              ageGroup: child.ageGroup,
               subtitleMode: child.subtitleMode,
               singleSessionReminderMin: child.singleSessionReminderMin,
               dailyLimitMin: child.dailyLimitMin,
@@ -260,7 +258,6 @@ export function importFullConfigBundle(
             .values({
               id: child.id,
               name: child.name.trim(),
-              ageGroup: child.ageGroup,
               subtitleMode: child.subtitleMode,
               singleSessionReminderMin: child.singleSessionReminderMin,
               dailyLimitMin: child.dailyLimitMin,

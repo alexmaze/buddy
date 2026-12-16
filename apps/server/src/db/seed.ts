@@ -184,14 +184,13 @@ export function seedDatabase(db: BuddyDB, config: AppConfig): void {
       .run();
   }
 
-  // 2. Seed default 7-year-old child profile if none exists
+  // 2. Seed default child profile if none exists
   const existingChildren = db.select().from(childrenTable).all();
   if (existingChildren.length === 0) {
     db.insert(childrenTable)
       .values({
         id: 'child_dabao',
         name: '大宝',
-        ageGroup: '7yo',
         subtitleMode: 'pinyin',
         singleSessionReminderMin: 20,
         dailyLimitMin: 45,

@@ -15,7 +15,6 @@ export const appConfigTable = sqliteTable('app_config', {
 export const childrenTable = sqliteTable('children', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
-  ageGroup: text('age_group').notNull().default('7yo'),
   subtitleMode: text('subtitle_mode').notNull().default('pinyin'),
   singleSessionReminderMin: integer('single_session_reminder_min').notNull().default(20),
   dailyLimitMin: integer('daily_limit_min').notNull().default(45),

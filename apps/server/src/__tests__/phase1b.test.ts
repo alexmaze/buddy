@@ -160,7 +160,6 @@ describe('Phase 1b Feature Invariants', () => {
     expect(ultraWhispers.map((w) => w.id)).toContain(ultraW.id);
 
     const prompt = buildCompanionSystemPrompt({
-      ageGroup: '7yo',
       characterName: '奥特曼',
       lore: {
         identity: '光之国英雄',
