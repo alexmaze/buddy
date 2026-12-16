@@ -94,6 +94,12 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
     await app.register(fastifyStatic, {
       root: webDist,
       prefix: '/',
+      setHeaders: (res, filePath) => {
+        const base = path.basename(filePath);
+        if (base === 'sw.js' || base === 'manifest.webmanifest' || base === 'index.html') {
+          res.setHeader('Cache-Control', 'no-cache');
+        }
+      },
     });
 
     app.setNotFoundHandler((request, reply) => {

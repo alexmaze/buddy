@@ -36,6 +36,10 @@ import { McpConfigTab } from '@/components/parent/McpConfigTab';
 import { ModelConfigTab } from '@/components/parent/ModelConfigTab';
 import { WhispersTab } from '@/components/parent/WhispersTab';
 import {
+  PwaInstallHeaderButton,
+  PwaInstallSettingsCard,
+} from '@/components/PwaInstallPrompt';
+import {
   Bar,
   BarChart,
   CartesianGrid,
@@ -334,6 +338,7 @@ export function ParentConsolePage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <PwaInstallHeaderButton />
             <Button
               variant="outline"
               size="sm"
@@ -783,6 +788,9 @@ export function ParentConsolePage({
                 </form>
               </CardContent>
             </Card>
+
+            {/* PWA Installation Card */}
+            <PwaInstallSettingsCard />
 
             {/* Developer Debug Panel Toggle */}
             <Card className="border-slate-200">

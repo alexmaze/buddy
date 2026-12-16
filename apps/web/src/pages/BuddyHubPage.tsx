@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { MessageCircle, Sparkles } from 'lucide-react';
 import { CharacterAvatar } from '@/components/CharacterAvatar';
+import { PwaInstallBanner } from '@/components/PwaInstallPrompt';
 import { Badge } from '@/components/ui/badge';
 import { useChildRoster } from '@/contexts/ChildRosterContext';
 
@@ -53,6 +54,8 @@ export function BuddyHubPage() {
             点一下想见的好朋友，开启你们的专属时光吧
           </p>
         </header>
+
+        <PwaInstallBanner className="mx-auto w-full max-w-2xl" />
 
         {/* Character Cards Grid */}
         {characters.length === 0 ? (

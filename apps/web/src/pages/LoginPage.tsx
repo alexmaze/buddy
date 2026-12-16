@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Sparkles, Lock } from 'lucide-react';
+import { PwaInstallBanner } from '@/components/PwaInstallPrompt';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -29,7 +30,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-amber-50 via-[#FFFDF7] to-sky-50 p-6">
+    <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-gradient-to-br from-amber-50 via-[#FFFDF7] to-sky-50 p-6">
       <Card className="w-full max-w-md border-amber-200/80 shadow-lg">
         <CardHeader className="items-center text-center">
           <div className="mb-2 flex h-14 w-14 items-center justify-center rounded-3xl bg-amber-400 text-slate-900 shadow-sm">
@@ -58,6 +59,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
           </form>
         </CardContent>
       </Card>
+      <PwaInstallBanner className="w-full max-w-md" />
     </div>
   );
 }
