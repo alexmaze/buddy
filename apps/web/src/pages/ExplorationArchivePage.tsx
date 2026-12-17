@@ -215,41 +215,42 @@ export function ExplorationArchivePage() {
 
   return (
     <div
-      className="min-h-dvh w-full max-w-full overflow-x-hidden px-4 py-5 sm:px-6 sm:py-8"
+      className="min-h-dvh w-full max-w-full overflow-x-hidden px-4 py-4 sm:px-6 sm:py-8"
       style={{
-        background: `linear-gradient(160deg, #FFFDF7 0%, ${activeChar.lore.themeColor}12 100%)`,
+        background: `radial-gradient(circle at 50% 10%, ${activeChar.lore.themeColor}1A 0%, #FFFDF7 52%, ${activeChar.lore.themeColor}10 100%)`,
       }}
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
         {/* Top Bar */}
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-9 shrink-0 rounded-full bg-white/90"
-              onClick={() => navigate(cardId ? archivePath : chatPath)}
-            >
-              <ArrowLeft className="h-4 w-4" />
-              <span>{cardId ? '返回列表' : `返回 ${activeChar.name}`}</span>
-            </Button>
+        <header className="flex items-start gap-3">
+          <button
+            type="button"
+            onClick={() => navigate(cardId ? archivePath : chatPath)}
+            aria-label={cardId ? '返回列表' : `返回 ${activeChar.name}`}
+            title={cardId ? '返回列表' : `返回 ${activeChar.name}`}
+            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/90 bg-white/85 text-slate-700 shadow-xs backdrop-blur-md transition-all hover:bg-white active:scale-95 cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
 
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="flex items-center gap-1.5 truncate text-lg font-extrabold text-slate-900 sm:text-xl">
-                  <BookOpen className="h-5 w-5 shrink-0 text-amber-500" />
-                  <span className="truncate">和「{activeChar.name}」的探索档案</span>
-                </h1>
-                {archive && (
-                  <Badge variant="secondary" className="text-xs">
-                    {STAGE_LABEL[archive.relationshipStage] ?? '成长伙伴'}
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs text-slate-500">
-                这里收藏着你们一起画过的科学探索卡片和共同小回忆（其他伙伴看不到哦）。
-              </p>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="flex items-center gap-1.5 truncate text-lg font-extrabold text-slate-900 sm:text-xl">
+                <BookOpen className="h-5 w-5 shrink-0 text-amber-500" />
+                <span className="truncate">和「{activeChar.name}」的探索档案</span>
+              </h1>
+              {archive && (
+                <Badge
+                  variant="secondary"
+                  className="border border-white/80 bg-white/85 text-xs font-semibold text-slate-700 shadow-2xs"
+                >
+                  {STAGE_LABEL[archive.relationshipStage] ?? '成长伙伴'}
+                </Badge>
+              )}
             </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              这里收藏着你们一起画过的科学探索卡片和共同小回忆（其他伙伴看不到哦）。
+            </p>
           </div>
         </header>
 
@@ -289,7 +290,7 @@ export function ExplorationArchivePage() {
         )}
 
         {cardId && !cardLoading && selectedCard && (
-          <div className="space-y-3 rounded-3xl border border-white/80 bg-white/90 p-4 shadow-sm sm:p-5">
+          <div className="space-y-3 rounded-3xl border border-white/90 bg-white/85 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="truncate text-base font-bold text-slate-900 sm:text-lg">
@@ -329,14 +330,14 @@ export function ExplorationArchivePage() {
         {!cardId && !loading && archive && (
           <div className="space-y-6">
             {/* Saved Exploration Cards */}
-            <section className="rounded-3xl border border-white/80 bg-white/85 p-4 shadow-sm sm:p-6">
+            <section className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md sm:p-6">
               <h2 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-700">
                 <Sparkles className="h-4 w-4 text-amber-500" />
                 探索卡片收藏（{archive.cardsTotal}）
               </h2>
               {archive.cards.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-amber-200 bg-amber-50/40 p-6 text-center text-sm text-slate-500">
-                  还没有收藏探索卡片哦～聊天时点击「画给我看」并收藏，就会出现在这里！
+                  还没有收藏探索卡片哦～聊天时让伙伴为你画出科普图并收藏，就会出现在这里！
                 </div>
               ) : (
                 <>
@@ -388,7 +389,7 @@ export function ExplorationArchivePage() {
 
             {/* Shared Highlights & Promises */}
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="rounded-3xl border border-white/80 bg-white/85 p-4 shadow-sm sm:p-5">
+              <div className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md sm:p-5">
                 <h2 className="mb-2.5 text-sm font-bold text-slate-700">共同小回忆</h2>
                 {archive.highlights.length === 0 ? (
                   <p className="text-xs text-slate-400">多聊几次就会记下你们的精彩瞬间啦～</p>
@@ -403,7 +404,7 @@ export function ExplorationArchivePage() {
                 )}
               </div>
 
-              <div className="rounded-3xl border border-white/80 bg-white/85 p-4 shadow-sm sm:p-5">
+              <div className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md sm:p-5">
                 <h2 className="mb-2.5 text-sm font-bold text-slate-700">
                   一起探索过的主题 & 小约定
                 </h2>

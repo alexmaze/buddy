@@ -129,7 +129,9 @@ export function SystemSecurityTab({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <Globe className="h-4 w-4 text-sky-600" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-sky-100/90 text-sky-600">
+              <Globe className="h-4 w-4" />
+            </span>
             家庭时区
           </CardTitle>
           <CardDescription>
@@ -155,7 +157,7 @@ export function SystemSecurityTab({
               <select
                 value={familyTimezone}
                 onChange={(e) => setFamilyTimezone(e.target.value)}
-                className="flex h-11 min-w-[260px] flex-1 rounded-2xl border border-slate-200 bg-white px-4 text-sm"
+                className="flex h-11 min-w-[260px] flex-1 rounded-2xl border border-slate-200/80 bg-white/90 px-4 text-sm shadow-2xs focus:border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-300/60"
               >
                 {!FAMILY_TIMEZONE_PRESETS.some((tz) => tz.id === familyTimezone) && (
                   <option value={familyTimezone}>{familyTimezone}（当前设备/自定义）</option>
@@ -178,10 +180,12 @@ export function SystemSecurityTab({
       </Card>
 
       {/* 2. Security Credentials Management */}
-      <Card className="border-slate-200">
+      <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <KeyRound className="h-4 w-4 text-amber-600" />
+            <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-100/90 text-amber-600">
+              <KeyRound className="h-4 w-4" />
+            </span>
             家庭密码与家长 PIN 管理
           </CardTitle>
           <CardDescription>
@@ -264,12 +268,14 @@ export function SystemSecurityTab({
       </Card>
 
       {/* 3. Full Config Export / Import */}
-      <Card className="border-slate-200">
+      <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
               <CardTitle className="flex items-center gap-2 text-base">
-                <ArrowUpDown className="h-4 w-4 text-slate-600" />
+                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
+                  <ArrowUpDown className="h-4 w-4" />
+                </span>
                 系统配置备份与迁移（导出 / 导入）
               </CardTitle>
               <CardDescription>
@@ -288,12 +294,14 @@ export function SystemSecurityTab({
       <PwaInstallSettingsCard />
 
       {/* 5. Developer Debug Panel Toggle */}
-      <Card className="border-slate-200">
+      <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-4">
             <div className="space-y-1">
               <CardTitle className="flex items-center gap-2 text-base">
-                <Bug className="h-4 w-4 text-sky-600" />
+                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-sky-100/90 text-sky-600">
+                  <Bug className="h-4 w-4" />
+                </span>
                 开发调试面板（Debug 入口）
               </CardTitle>
               <CardDescription>

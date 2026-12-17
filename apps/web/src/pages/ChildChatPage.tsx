@@ -4,15 +4,16 @@ import type { SubtitleMode } from '@buddy/shared';
 import {
   ArrowLeft,
   BookOpen,
+  ChevronRight,
   Hand,
   Keyboard,
   Mic,
   MicOff,
   Moon,
-  Palette,
+  MoreHorizontal,
   Send,
-  Sparkles,
   Subtitles,
+  X,
 } from 'lucide-react';
 import { CharacterAvatar } from '@/components/CharacterAvatar';
 import { PinInputDialog } from '@/components/PinInputDialog';
@@ -22,21 +23,152 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useChildRoster } from '@/contexts/ChildRosterContext';
-import { useVoiceSession } from '@/hooks/useVoiceSession';
+import { useVoiceSession, type AssistantPhase } from '@/hooks/useVoiceSession';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
-const SUBTITLE_LABELS: Record<SubtitleMode, string> = {
-  pinyin: '带拼音',
-  hanzi: '纯汉字',
-  hidden: '隐字幕',
-};
+const SUBTITLE_OPTIONS: Array<{ value: SubtitleMode; label: string }> = [
+  { value: 'pinyin', label: '带拼音' },
+  { value: 'hanzi', label: '纯汉字' },
+  { value: 'hidden', label: '隐藏' },
+];
 
-const NEXT_SUBTITLE_MODE: Record<SubtitleMode, SubtitleMode> = {
-  pinyin: 'hanzi',
-  hanzi: 'hidden',
-  hidden: 'pinyin',
-};
+const LIVE_WAVE_WEIGHTS = [0.48, 0.82, 1.0, 0.78, 0.52];
+
+function PhaseStatusPill({
+  phase,
+  characterName,
+  themeColor,
+  toolStatus,
+  micLevel,
+  voiceBargeInActive,
+  guardrailLocked,
+  connected,
+  reconnecting,
+}: {
+  phase: AssistantPhase;
+  characterName: string;
+  themeColor: string;
+  toolStatus: string | null;
+  micLevel: number;
+  voiceBargeInActive: boolean;
+  guardrailLocked: boolean;
+  connected: boolean;
+  reconnecting: boolean;
+}) {
+  if (guardrailLocked) {
+    return (
+      <div className="inline-flex max-w-full items-center gap-2 rounded-full bg-indigo-600 px-4 py-1.5 text-xs font-bold text-white shadow-md shadow-indigo-600/20 sm:text-sm">
+        <Moon className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">{characterName} 已经去休息啦</span>
+      </div>
+    );
+  }
+
+  if (phase === 'listening') {
+    const level = Math.min(1, Math.max(0, micLevel));
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="inline-flex max-w-full items-center gap-2.5 rounded-full bg-emerald-500 px-4 py-1.5 text-xs font-bold text-white shadow-md shadow-emerald-500/25 sm:text-sm"
+      >
+        <span className="flex h-4 items-center gap-[3px]" aria-hidden="true">
+          {LIVE_WAVE_WEIGHTS.map((weight, idx) => {
+            const pct = Math.round(28 + level * 72 * weight);
+            return (
+              <span
+                key={idx}
+                className="w-[3px] rounded-full bg-white transition-all duration-100 ease-out"
+                style={{ height: `${Math.min(100, pct)}%` }}
+              />
+            );
+          })}
+        </span>
+        <span className="truncate">正在听你说...</span>
+      </div>
+    );
+  }
+
+  if (phase === 'thinking') {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="inline-flex max-w-full items-center gap-2 rounded-full bg-amber-500 px-4 py-1.5 text-xs font-bold text-white shadow-md shadow-amber-500/25 sm:text-sm"
+      >
+        <span className="flex items-center gap-1" aria-hidden="true">
+          {[0, 150, 300].map((delay) => (
+            <span
+              key={delay}
+              className="animate-buddy-dot-bounce h-1.5 w-1.5 rounded-full bg-white"
+              style={{ animationDelay: `${delay}ms` }}
+            />
+          ))}
+        </span>
+        <span className="truncate">
+          {toolStatus ? `${characterName} ${toolStatus}` : `${characterName} 正在思考...`}
+        </span>
+        <span className="hidden text-[11px] font-medium text-amber-100 sm:inline">
+          {voiceBargeInActive ? '· 说话或轻触打断' : '· 轻触可打断'}
+        </span>
+      </div>
+    );
+  }
+
+  if (phase === 'speaking') {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="inline-flex max-w-full items-center gap-2 rounded-full border-2 bg-white/95 px-4 py-1.5 text-xs font-bold text-slate-800 shadow-md backdrop-blur-md sm:text-sm"
+        style={{
+          borderColor: themeColor,
+          boxShadow: `0 8px 20px -6px ${themeColor}45`,
+        }}
+      >
+        <span className="flex h-3.5 items-center gap-[3px]" aria-hidden="true">
+          {[0, 140, 280, 110].map((delay, idx) => (
+            <span
+              key={idx}
+              className="animate-buddy-wave-bar h-full w-[3px] rounded-full"
+              style={{
+                backgroundColor: themeColor,
+                animationDelay: `${delay}ms`,
+              }}
+            />
+          ))}
+        </span>
+        <span className="truncate">{characterName} 正在说话</span>
+        <span className="shrink-0 text-[11px] font-medium text-slate-500">
+          {voiceBargeInActive ? '说话/轻触打断' : '轻触打断'}
+        </span>
+      </div>
+    );
+  }
+
+  if (connected) {
+    return null;
+  }
+
+  return (
+    <div
+      role="status"
+      className="inline-flex max-w-full items-center gap-2 rounded-full border border-white/90 bg-white/85 px-4 py-1.5 text-xs font-semibold text-slate-600 shadow-xs backdrop-blur-md sm:text-sm"
+    >
+      <span
+        className={cn(
+          'h-2 w-2 shrink-0 rounded-full',
+          reconnecting ? 'animate-pulse bg-amber-400' : 'bg-slate-300',
+        )}
+        aria-hidden="true"
+      />
+      <span className="truncate">
+        {reconnecting ? '网络重连中...' : '正在呼唤好朋友...'}
+      </span>
+    </div>
+  );
+}
 
 export function ChildChatPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -47,7 +179,9 @@ export function ChildChatPage() {
   const [showTextBar, setShowTextBar] = useState(false);
   const [draftText, setDraftText] = useState('');
   const [extendDialogOpen, setExtendDialogOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const holdPointerIdRef = useRef<number | null>(null);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   const activeChar =
     characters.find((c) => c.slug === slug) ??
@@ -60,6 +194,25 @@ export function ChildChatPage() {
       navigate('/', { replace: true });
     }
   }, [loading, child, activeChar, navigate]);
+
+  // Close the top-right "more" popover on outside click or Escape
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreMenuOpen]);
 
   const subtitleMode: SubtitleMode = child?.subtitleMode ?? 'pinyin';
 
@@ -122,9 +275,8 @@ export function ChildChatPage() {
     }
   }, [session.subtitleText, session.partialUserText, session.lastUserText, subtitleMode]);
 
-  const handleCycleSubtitle = async () => {
-    if (!child) return;
-    const next = NEXT_SUBTITLE_MODE[subtitleMode];
+  const handleSelectSubtitleMode = async (next: SubtitleMode) => {
+    if (!child || next === subtitleMode) return;
     await updateSubtitleMode(next);
   };
 
@@ -153,23 +305,10 @@ export function ChildChatPage() {
   }
 
   const isBusySpeaking = session.phase === 'speaking' || session.phase === 'thinking';
+  const voiceBargeInActive = session.inputMode === 'continuous' && session.voiceBargeIn;
   const isRecognizingUser = Boolean(session.partialUserText);
   const displayUserText = session.partialUserText || session.lastUserText;
   const showUserTranscript = subtitleMode !== 'hidden' && Boolean(displayUserText);
-
-  const statusText = session.guardrailLocked
-    ? `${activeChar.name} 已经去休息啦`
-    : session.phase === 'listening'
-      ? '正在认真听你说...'
-      : session.phase === 'thinking'
-        ? `${activeChar.name} ${session.toolStatus ?? '正在想点子...'}（轻触可打断）`
-        : session.phase === 'speaking'
-          ? `${activeChar.name} 正在说话（轻触可打断）`
-          : session.connected
-            ? `点下方按钮和 ${activeChar.name} 聊天`
-            : session.reconnecting
-              ? '网络重连中...'
-              : '正在呼唤好朋友...';
 
   const avatarTapHandler = session.guardrailLocked
     ? undefined
@@ -204,10 +343,10 @@ export function ChildChatPage() {
           session.stopHoldToTalk();
         }}
         className={cn(
-          'flex h-13 w-full max-w-[280px] touch-none items-center justify-center gap-2 rounded-full px-6 text-base font-bold shadow-md transition-all active:scale-95 cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-50 sm:h-14 sm:w-auto sm:min-w-[210px] sm:px-7 sm:text-lg',
+          'flex h-14 flex-1 max-w-[260px] touch-none items-center justify-center gap-2.5 rounded-full px-6 text-base font-bold shadow-lg transition-all active:scale-[0.97] cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-50 sm:h-15 sm:text-lg',
           session.micActive
-            ? 'bg-emerald-500 text-white'
-            : 'bg-amber-400 text-slate-900 hover:bg-amber-500',
+            ? 'bg-gradient-to-b from-emerald-500 to-emerald-600 text-white shadow-emerald-500/30'
+            : 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-900 shadow-amber-400/30 hover:from-amber-400 hover:to-amber-500/95',
         )}
       >
         <Mic className="h-5 w-5 sm:h-6 sm:w-6" />
@@ -219,12 +358,12 @@ export function ChildChatPage() {
         disabled={session.guardrailLocked || !session.connected}
         onClick={session.toggleListening}
         className={cn(
-          'flex h-13 w-full max-w-[280px] items-center justify-center gap-2 rounded-full px-6 text-base font-bold shadow-md transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:h-14 sm:w-auto sm:min-w-[210px] sm:px-7 sm:text-lg',
+          'flex h-14 flex-1 max-w-[260px] items-center justify-center gap-2.5 rounded-full px-6 text-base font-bold shadow-lg transition-all active:scale-[0.97] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:h-15 sm:text-lg',
           isBusySpeaking
-            ? 'bg-rose-500 text-white hover:bg-rose-600'
+            ? 'bg-gradient-to-b from-rose-500 to-rose-600 text-white shadow-rose-500/30 hover:from-rose-500 hover:to-rose-700'
             : session.micActive
-              ? 'bg-emerald-500 text-white hover:bg-emerald-600'
-              : 'bg-amber-400 text-slate-900 hover:bg-amber-500',
+              ? 'bg-gradient-to-b from-emerald-500 to-emerald-600 text-white shadow-emerald-500/30 hover:from-emerald-500 hover:to-emerald-700'
+              : 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-900 shadow-amber-400/30 hover:from-amber-400 hover:to-amber-500/95',
         )}
       >
         {session.guardrailLocked ? (
@@ -255,56 +394,180 @@ export function ChildChatPage() {
     <div
       className="flex h-dvh w-full max-w-full flex-col overflow-hidden transition-colors duration-500"
       style={{
-        background: `linear-gradient(160deg, #FFFDF7 0%, ${activeChar.lore.themeColor}14 100%)`,
+        background: `radial-gradient(circle at 50% 18%, ${activeChar.lore.themeColor}1A 0%, #FFFDF7 52%, ${activeChar.lore.themeColor}10 100%)`,
       }}
     >
-      {/* Top Bar: Back to Hub + Current Buddy Name + Utility Controls (NO character switcher, NO parent entry) */}
-      <header className="flex shrink-0 items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
+      {/* Top Bar: Circular Back + Unambiguous Voice Mode & Barge-In Switch + Circular More Menu */}
+      <header className="relative z-20 flex shrink-0 items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3.5">
+        {/* Left: Compact Circular Back Button */}
+        <div className="flex shrink-0 items-center">
+          <button
+            type="button"
             onClick={() => navigate('/')}
-            className="h-9 shrink-0 rounded-full bg-white/90 px-3 text-xs sm:text-sm"
+            aria-label="返回小小世界"
+            title="返回小小世界"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/90 bg-white/85 text-slate-700 shadow-xs backdrop-blur-md transition-all hover:bg-white active:scale-95 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" />
-            <span>小小世界</span>
-          </Button>
-          <div className="hidden min-w-0 items-center gap-1.5 sm:flex">
-            <span
-              className="h-2.5 w-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: activeChar.lore.themeColor }}
-            />
-            <span className="truncate text-sm font-bold text-slate-800">{activeChar.name}</span>
-          </div>
+          </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleCycleSubtitle}
-            className="h-9 rounded-full bg-white/90 px-2.5 text-xs sm:px-3.5 sm:text-sm"
+        {/* Center: Clear Input Mode Segmented Control + Real Toggle Switch for Voice Barge-In */}
+        <div className="flex min-w-0 items-center justify-center gap-1.5 sm:gap-2.5">
+          <div
+            role="group"
+            aria-label="说话模式"
+            className="inline-flex shrink-0 items-center rounded-full border border-slate-200/80 bg-white/80 p-0.5 shadow-xs backdrop-blur-md"
           >
-            <Subtitles className="h-4 w-4" />
-            <span>{SUBTITLE_LABELS[subtitleMode]}</span>
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => navigate(`/chat/${encodeURIComponent(activeChar.slug)}/archive`)}
-            className="h-9 rounded-full bg-white/90 px-2.5 text-xs sm:px-3.5 sm:text-sm"
+            <button
+              type="button"
+              aria-pressed={session.inputMode === 'continuous'}
+              onClick={() => session.setInputMode('continuous')}
+              className={cn(
+                'rounded-full px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer sm:px-3',
+                session.inputMode === 'continuous'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800',
+              )}
+            >
+              <span className="sm:hidden">连续</span>
+              <span className="hidden sm:inline">连续对话</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={session.inputMode === 'hold_to_talk'}
+              onClick={() => session.setInputMode('hold_to_talk')}
+              className={cn(
+                'rounded-full px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer sm:px-3',
+                session.inputMode === 'hold_to_talk'
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800',
+              )}
+            >
+              <span className="sm:hidden">按住</span>
+              <span className="hidden sm:inline">按住说话</span>
+            </button>
+          </div>
+
+          {session.inputMode === 'continuous' && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={session.voiceBargeIn}
+              disabled={session.guardrailLocked}
+              onClick={() => session.setVoiceBargeIn(!session.voiceBargeIn)}
+              title={
+                session.voiceBargeIn
+                  ? '语音打断已开启：AI 说话或思考时直接开口即可打断（建议安静环境或戴耳机）'
+                  : '语音打断已关闭：开启后 AI 说话或思考时可直接开口打断'
+              }
+              className={cn(
+                'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold shadow-xs backdrop-blur-md transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:px-3',
+                session.voiceBargeIn
+                  ? 'border-emerald-300/90 bg-emerald-50/95 text-emerald-800'
+                  : 'border-slate-200/80 bg-white/80 text-slate-600 hover:bg-white',
+              )}
+            >
+              <span>语音打断</span>
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors',
+                  session.voiceBargeIn ? 'bg-emerald-500' : 'bg-slate-300',
+                )}
+              >
+                <span
+                  className={cn(
+                    'inline-block h-3 w-3 rounded-full bg-white shadow-xs transition-transform',
+                    session.voiceBargeIn ? 'translate-x-3.5' : 'translate-x-0.5',
+                  )}
+                />
+              </span>
+            </button>
+          )}
+        </div>
+
+        {/* Right: Circular More Menu (Subtitles + Exploration Archive) */}
+        <div ref={moreMenuRef} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setMoreMenuOpen((v) => !v)}
+            aria-label="更多选项"
+            aria-expanded={moreMenuOpen}
+            aria-haspopup="menu"
+            className={cn(
+              'flex h-9 w-9 items-center justify-center rounded-full border shadow-xs backdrop-blur-md transition-all active:scale-95 cursor-pointer',
+              moreMenuOpen
+                ? 'border-slate-900 bg-slate-900 text-white'
+                : 'border-white/90 bg-white/85 text-slate-700 hover:bg-white',
+            )}
           >
-            <BookOpen className="h-4 w-4" />
-            <span>探索档案</span>
-          </Button>
+            <MoreHorizontal className="h-4 w-4" />
+          </button>
+
+          {moreMenuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 top-11 z-30 w-60 rounded-2xl border border-slate-200/80 bg-white/95 p-3 shadow-xl shadow-slate-900/10 backdrop-blur-lg"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 px-1 text-xs font-semibold text-slate-500">
+                  <Subtitles className="h-3.5 w-3.5" />
+                  <span>字幕显示</span>
+                </div>
+                <div
+                  role="group"
+                  aria-label="字幕显示模式"
+                  className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1"
+                >
+                  {SUBTITLE_OPTIONS.map((opt) => {
+                    const active = subtitleMode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => void handleSelectSubtitleMode(opt.value)}
+                        className={cn(
+                          'rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer',
+                          active
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-500 hover:text-slate-800',
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="my-2.5 h-px bg-slate-100" />
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreMenuOpen(false);
+                  navigate(`/chat/${encodeURIComponent(activeChar.slug)}/archive`);
+                }}
+                className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <BookOpen className="h-4 w-4 text-sky-500" />
+                  探索档案
+                </span>
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
       {/* Main Stage (Locked to remaining viewport height, never causes page scroll) */}
       <main
         className={cn(
-          'mx-auto flex min-h-0 w-full flex-1 flex-col items-center gap-2.5 px-3 py-1 sm:gap-4 sm:px-6 sm:py-2',
+          'mx-auto flex min-h-0 w-full flex-1 flex-col items-center gap-3 px-4 py-1 sm:gap-4 sm:px-6 sm:py-2',
           session.canvas ? 'max-w-6xl' : 'max-w-3xl',
         )}
       >
@@ -318,7 +581,7 @@ export function ChildChatPage() {
         {session.canvas ? (
           <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5 lg:grid lg:grid-cols-[260px_1fr] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch lg:gap-4">
             {/* Mobile compact companion + subtitle strip */}
-            <div className="flex shrink-0 items-start gap-2.5 rounded-2xl border border-white/85 bg-white/85 px-3 py-2 shadow-xs backdrop-blur-xs lg:hidden">
+            <div className="flex shrink-0 items-start gap-2.5 rounded-2xl border border-white/90 bg-white/85 px-3 py-2 shadow-xs backdrop-blur-md lg:hidden">
               <CharacterAvatar
                 slug={activeChar.slug}
                 name={activeChar.name}
@@ -327,6 +590,7 @@ export function ChildChatPage() {
                 themeColor={activeChar.lore.themeColor}
                 imageUrl={activeChar.expressions[session.expression]}
                 size="xs"
+                micLevel={session.micLevel}
                 onTap={avatarTapHandler}
               />
               <div
@@ -354,8 +618,8 @@ export function ChildChatPage() {
             </div>
 
             {/* Desktop left companion + scrolling subtitles column */}
-            <div className="hidden min-h-0 flex-col items-center gap-3 rounded-3xl border border-white/80 bg-white/80 p-4 shadow-sm backdrop-blur-xs lg:flex">
-              <div className="flex shrink-0 flex-col items-center gap-1.5">
+            <div className="hidden min-h-0 flex-col items-center gap-3 rounded-3xl border border-white/90 bg-white/80 p-4 shadow-sm backdrop-blur-md lg:flex">
+              <div className="flex shrink-0 flex-col items-center gap-2">
                 <CharacterAvatar
                   slug={activeChar.slug}
                   name={activeChar.name}
@@ -364,13 +628,23 @@ export function ChildChatPage() {
                   themeColor={activeChar.lore.themeColor}
                   imageUrl={activeChar.expressions[session.expression]}
                   size="sm"
+                  micLevel={session.micLevel}
                   onTap={avatarTapHandler}
                 />
                 <span className="text-sm font-bold text-slate-700">{activeChar.name}</span>
-                <Badge variant="secondary" className="text-[11px]">
+                <Badge
+                  variant="secondary"
+                  className={cn(
+                    'text-[11px] font-semibold',
+                    session.phase === 'listening' && 'bg-emerald-500 text-white',
+                    session.phase === 'thinking' && 'bg-amber-500 text-white',
+                  )}
+                >
                   {session.phase === 'listening' && '正在听你说...'}
-                  {session.phase === 'thinking' && '正在思考...'}
-                  {session.phase === 'speaking' && '正在讲解（轻触打断）'}
+                  {session.phase === 'thinking' &&
+                    (voiceBargeInActive ? '正在思考（说话/轻触打断）' : '正在思考...')}
+                  {session.phase === 'speaking' &&
+                    (voiceBargeInActive ? '正在讲解（说话/轻触打断）' : '正在讲解（轻触打断）')}
                   {session.phase === 'idle' && '随时可以追问哦'}
                 </Badge>
               </div>
@@ -417,44 +691,81 @@ export function ChildChatPage() {
             </div>
           </div>
         ) : (
-          /* Normal Chat Stage: Adaptive Avatar + Elastic Auto-Scrolling Subtitle Area */
-          <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-3 sm:gap-4">
-            <div className="flex shrink-0 flex-col items-center gap-2 pt-1">
-              <CharacterAvatar
-                slug={activeChar.slug}
-                name={activeChar.name}
-                expression={session.expression}
-                phase={session.phase}
-                themeColor={activeChar.lore.themeColor}
-                imageUrl={activeChar.expressions[session.expression]}
-                size="lg"
-                onTap={avatarTapHandler}
-              />
-
-              <div className="flex flex-wrap items-center justify-center gap-1.5">
-                <Badge variant="secondary" className="max-w-full truncate px-3 py-1 text-xs">
-                  {statusText}
-                </Badge>
-                {session.voiceMode === 'browser_fallback' && (
-                  <Badge variant="outline" className="text-[11px]">
-                    本地语音模式
-                  </Badge>
-                )}
+          /* Normal Chat Stage: Warm Companion Call UI */
+          <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-3.5 sm:gap-4">
+            <div className="flex shrink-0 flex-col items-center gap-2.5 pt-2 sm:pt-3">
+              {/* Avatar with anchored floating character nameplate */}
+              <div className="relative flex flex-col items-center">
+                <CharacterAvatar
+                  slug={activeChar.slug}
+                  name={activeChar.name}
+                  expression={session.expression}
+                  phase={session.phase}
+                  themeColor={activeChar.lore.themeColor}
+                  imageUrl={activeChar.expressions[session.expression]}
+                  size="lg"
+                  micLevel={session.micLevel}
+                  onTap={avatarTapHandler}
+                />
+                <div
+                  className="relative z-10 -mt-3.5 inline-flex max-w-[180px] items-center gap-1.5 rounded-full border bg-white/95 px-3.5 py-1 shadow-[0_4px_14px_rgba(15,23,42,0.08)] backdrop-blur-md"
+                  style={{
+                    borderColor: `${activeChar.lore.themeColor}55`,
+                  }}
+                >
+                  <span
+                    className="h-2 w-2 shrink-0 rounded-full ring-2 ring-white"
+                    style={{
+                      backgroundColor: activeChar.lore.themeColor,
+                      boxShadow: `0 0 6px ${activeChar.lore.themeColor}88`,
+                    }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate text-xs font-extrabold tracking-wide text-slate-800 sm:text-sm">
+                    {activeChar.name}
+                  </span>
+                </div>
               </div>
+
+              {(session.guardrailLocked ||
+                session.phase !== 'idle' ||
+                !session.connected ||
+                session.voiceMode === 'browser_fallback') && (
+                <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5">
+                  <PhaseStatusPill
+                    phase={session.phase}
+                    characterName={activeChar.name}
+                    themeColor={activeChar.lore.themeColor}
+                    toolStatus={session.toolStatus}
+                    micLevel={session.micLevel}
+                    voiceBargeInActive={voiceBargeInActive}
+                    guardrailLocked={session.guardrailLocked}
+                    connected={session.connected}
+                    reconnecting={session.reconnecting}
+                  />
+                  {session.voiceMode === 'browser_fallback' && (
+                    <Badge variant="outline" className="bg-white/75 text-[11px] backdrop-blur-xs">
+                      本地语音
+                    </Badge>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* Elastic Subtitle Box: fills remaining height and scrolls internally */}
+            {/* Elastic Frosted Subtitle Card */}
             <div
               ref={subtitleScrollRef}
               onScroll={(e) => handleSubtitleScroll(e.currentTarget)}
-              className="min-h-0 w-full flex-1 overflow-y-auto rounded-2xl border border-white/85 bg-white/85 px-4 py-3.5 shadow-sm backdrop-blur-xs sm:rounded-3xl sm:px-6 sm:py-5"
+              className="min-h-0 w-full flex-1 overflow-y-auto rounded-3xl border border-white/90 bg-white/80 px-5 py-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md sm:px-7 sm:py-6"
             >
-              <div className="flex min-h-full flex-col justify-center gap-2">
+              <div className="flex min-h-full flex-col justify-center gap-2.5">
                 {showUserTranscript && (
                   <p
                     className={cn(
-                      'flex items-center justify-center gap-1.5 text-center text-xs font-medium transition-colors sm:text-sm',
-                      isRecognizingUser ? 'text-emerald-600' : 'text-slate-400',
+                      'mx-auto inline-flex max-w-full items-center justify-center gap-1.5 rounded-full px-3 py-1 text-center text-xs font-medium transition-colors sm:text-sm',
+                      isRecognizingUser
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'text-slate-400',
                     )}
                   >
                     {isRecognizingUser && (
@@ -520,117 +831,54 @@ export function ChildChatPage() {
         )}
       </main>
 
-      {/* Bottom Voice Controls: Dual-tier on mobile (zero overflow), single-row on desktop */}
-      <footer className="mx-auto w-full max-w-3xl shrink-0 px-3 pb-3 pt-2 sm:px-6 sm:pb-5">
-        <div className="flex flex-col items-center gap-2 sm:gap-3">
-          {/* Mobile Dual-Tier Controls */}
-          <div className="flex w-full flex-col items-center gap-2 sm:hidden">
-            <div className="flex w-full items-center justify-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 rounded-full bg-white/90 px-3 text-xs"
-                onClick={() =>
-                  session.setInputMode(
-                    session.inputMode === 'continuous' ? 'hold_to_talk' : 'continuous',
-                  )
-                }
-              >
-                <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                {session.inputMode === 'continuous' ? '连续对话' : '按住说话'}
-              </Button>
-
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-8 rounded-full bg-white/90 px-3 text-xs"
-                onClick={() => session.requestDraw()}
-                disabled={!session.connected || session.guardrailLocked}
-                title="让伙伴把刚才的内容画成互动科普图"
-              >
-                <Palette className="h-3.5 w-3.5 text-sky-500" />
-                画给我看
-              </Button>
-
-              <Button
-                variant={showTextBar ? 'secondary' : 'outline'}
-                size="sm"
-                className="h-8 rounded-full bg-white/90 px-3 text-xs"
-                disabled={session.guardrailLocked}
-                onClick={() => setShowTextBar((v) => !v)}
-                title="文字输入"
-              >
-                <Keyboard className="h-3.5 w-3.5" />
-                打字
-              </Button>
-            </div>
-
-            {primaryVoiceButton}
-          </div>
-
-          {/* Desktop Single-Row Controls */}
-          <div className="hidden w-full items-center justify-center gap-3 sm:flex">
-            <Button
-              variant="outline"
-              size="sm"
-              className="bg-white/90"
-              onClick={() =>
-                session.setInputMode(
-                  session.inputMode === 'continuous' ? 'hold_to_talk' : 'continuous',
-                )
-              }
-            >
-              <Sparkles className="h-4 w-4 text-amber-500" />
-              {session.inputMode === 'continuous' ? '连续对话' : '按住说话'}
-            </Button>
-
-            {primaryVoiceButton}
-
-            <Button
-              variant="outline"
-              size="sm"
-              className="bg-white/90"
-              onClick={() => session.requestDraw()}
-              disabled={!session.connected || session.guardrailLocked}
-              title="让伙伴把刚才的内容画成互动科普图"
-            >
-              <Palette className="h-4 w-4 text-sky-500" />
-              画给我看
-            </Button>
-
-            <Button
-              variant={showTextBar ? 'secondary' : 'outline'}
-              size="icon"
-              className="bg-white/90"
-              disabled={session.guardrailLocked}
-              onClick={() => setShowTextBar((v) => !v)}
-              title="文字输入"
-            >
-              <Keyboard className="h-4 w-4" />
-            </Button>
-          </div>
-
+      {/* Bottom Call Dock: Spacious Primary Voice Button + Dedicated Circular Keyboard Button */}
+      <footer className="mx-auto w-full max-w-xl shrink-0 px-4 pb-4 pt-2.5 sm:px-6 sm:pb-6 sm:pt-3">
+        <div className="flex flex-col items-center gap-3">
           {showTextBar && !session.guardrailLocked && (
-            <form onSubmit={handleSendText} className="flex w-full max-w-xl gap-2 pt-0.5">
+            <form
+              onSubmit={handleSendText}
+              className="flex w-full items-center gap-2 rounded-full border border-white/90 bg-white/90 p-1.5 shadow-md backdrop-blur-md"
+            >
               <Input
                 placeholder={`给 ${activeChar.name} 发一句话...`}
                 value={draftText}
                 onChange={(e) => setDraftText(e.target.value)}
                 disabled={!session.connected}
-                className="h-10 min-w-0 flex-1 bg-white"
+                className="h-9 min-w-0 flex-1 border-0 bg-transparent px-3 shadow-none focus-visible:ring-0"
               />
               <Button
                 type="submit"
                 variant="default"
                 size="sm"
-                className="h-10 shrink-0 px-4"
+                className="h-9 shrink-0 rounded-full px-4"
                 disabled={!draftText.trim() || !session.connected}
               >
-                <Send className="h-4 w-4" />
+                <Send className="h-3.5 w-3.5" />
                 发送
               </Button>
             </form>
           )}
+
+          <div className="flex w-full items-center justify-center gap-4">
+            {primaryVoiceButton}
+
+            <button
+              type="button"
+              disabled={session.guardrailLocked}
+              onClick={() => setShowTextBar((v) => !v)}
+              aria-label={showTextBar ? '收起文字输入' : '打开文字输入'}
+              aria-pressed={showTextBar}
+              title={showTextBar ? '收起文字输入' : '文字输入'}
+              className={cn(
+                'flex h-14 w-14 shrink-0 items-center justify-center rounded-full border shadow-md backdrop-blur-md transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:h-15 sm:w-15',
+                showTextBar
+                  ? 'border-slate-900 bg-slate-900 text-white'
+                  : 'border-white/90 bg-white/90 text-slate-700 hover:bg-white',
+              )}
+            >
+              {showTextBar ? <X className="h-5 w-5" /> : <Keyboard className="h-5 w-5" />}
+            </button>
+          </div>
         </div>
       </footer>
 

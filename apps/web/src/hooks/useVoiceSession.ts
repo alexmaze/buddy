@@ -11,6 +11,17 @@ import { PcmStreamPlayer } from '@/lib/audio/pcmStreamPlayer';
 export type InputMode = 'continuous' | 'hold_to_talk';
 export type AssistantPhase = 'idle' | 'listening' | 'thinking' | 'speaking';
 
+const VOICE_BARGE_IN_STORAGE_KEY = 'buddy:voice_barge_in';
+
+function readStoredVoiceBargeIn(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(VOICE_BARGE_IN_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 interface UseVoiceSessionOptions {
   childId: string | null;
   characterId: string | null;
@@ -25,7 +36,9 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   const [partialUserText, setPartialUserText] = useState('');
   const [lastUserText, setLastUserText] = useState('');
   const [inputMode, setInputMode] = useState<InputMode>('continuous');
+  const [voiceBargeIn, setVoiceBargeInState] = useState<boolean>(readStoredVoiceBargeIn);
   const [micActive, setMicActive] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
   const [bedtimeActive, setBedtimeActive] = useState(false);
   const [dailyLimitReached, setDailyLimitReached] = useState(false);
   const [guardrailLocked, setGuardrailLocked] = useState(false);
@@ -38,12 +51,41 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   const wsRef = useRef<WebSocket | null>(null);
   const ignoringTurnRef = useRef(false);
   const assistantDoneRef = useRef(true);
+  const hasMicStartedRef = useRef(false);
+  const speechSynthGenRef = useRef(0);
+  const phaseRef = useRef<AssistantPhase>(phase);
+  phaseRef.current = phase;
   const inputModeRef = useRef<InputMode>(inputMode);
   inputModeRef.current = inputMode;
+  const voiceBargeInRef = useRef<boolean>(voiceBargeIn);
+  voiceBargeInRef.current = voiceBargeIn;
   const voiceModeRef = useRef(voiceMode);
   voiceModeRef.current = voiceMode;
   const guardrailLockedRef = useRef(guardrailLocked);
   guardrailLockedRef.current = guardrailLocked;
+
+  const updatePhase = useCallback((next: AssistantPhase) => {
+    phaseRef.current = next;
+    setPhase(next);
+  }, []);
+
+  const setVoiceBargeIn = useCallback((enabled: boolean) => {
+    voiceBargeInRef.current = enabled;
+    setVoiceBargeInState(enabled);
+    try {
+      window.localStorage.setItem(VOICE_BARGE_IN_STORAGE_KEY, String(enabled));
+    } catch {
+      // ignore storage errors (e.g., private browsing)
+    }
+  }, []);
+
+  const shouldMonitorBargeIn = useCallback(
+    () =>
+      voiceBargeInRef.current &&
+      inputModeRef.current === 'continuous' &&
+      !guardrailLockedRef.current,
+    [],
+  );
 
   const recorderRef = useRef<MicVadRecorder | null>(null);
   if (!recorderRef.current) {
@@ -51,12 +93,13 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   }
 
   const startMicRef = useRef<(continuousVad: boolean) => Promise<void>>(async () => {});
+  const startBargeInMonitorRef = useRef<(armDelayMs?: number) => Promise<void>>(async () => {});
 
   const playerRef = useRef<PcmStreamPlayer | null>(null);
   if (!playerRef.current) {
     playerRef.current = new PcmStreamPlayer(() => {
       if (assistantDoneRef.current) {
-        setPhase('idle');
+        updatePhase('idle');
         if (inputModeRef.current === 'continuous' && !guardrailLockedRef.current) {
           void startMicRef.current(true);
         }
@@ -71,13 +114,82 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
   }, []);
 
   const stopPlayback = useCallback(() => {
+    speechSynthGenRef.current += 1;
     playerRef.current?.stop();
   }, []);
 
   const stopMicCapture = useCallback(() => {
     recorderRef.current?.stop();
     setMicActive(false);
+    setMicLevel(0);
   }, []);
+
+  const handleVolumeLevel = useCallback((level: number) => {
+    setMicLevel((prev) => (level === 0 ? 0 : level > prev ? level * 0.75 + prev * 0.25 : level * 0.45 + prev * 0.55));
+  }, []);
+
+  const handleVoiceBargeInDetected = useCallback(() => {
+    if (
+      !shouldMonitorBargeIn() ||
+      (phaseRef.current !== 'thinking' && phaseRef.current !== 'speaking')
+    ) {
+      recorderRef.current?.stop();
+      setMicActive(false);
+      return;
+    }
+    playerRef.current?.unlock();
+    ignoringTurnRef.current = true;
+    assistantDoneRef.current = true;
+    stopPlayback();
+    setPartialUserText('');
+    setLastUserText('');
+    sendWs({ type: 'barge_in' });
+    setMicActive(true);
+    updatePhase('listening');
+    setExpression('listening');
+  }, [sendWs, shouldMonitorBargeIn, stopPlayback, updatePhase]);
+
+  const startBargeInMonitor = useCallback(
+    async (armDelayMs?: number) => {
+      const recorder = recorderRef.current;
+      if (!recorder || !shouldMonitorBargeIn()) return;
+      try {
+        await recorder.startBargeInMonitor({
+          streamPcm: voiceModeRef.current === 'volcengine',
+          useBrowserSpeechFallback: voiceModeRef.current === 'browser_fallback',
+          onPcmChunk: (data) => {
+            sendWs({
+              type: 'audio.chunk',
+              data,
+              mimeType: 'audio/pcm;rate=16000',
+            });
+          },
+          onInterimTranscript: (text) => {
+            setPartialUserText(text);
+          },
+          onVadSpeechEnd: (fallbackText) => {
+            setMicActive(false);
+            setMicLevel(0);
+            sendWs({
+              type: 'audio.commit',
+              fallbackText: fallbackText || undefined,
+            });
+          },
+          onVolumeLevel: handleVolumeLevel,
+          keepOpenForBargeIn: shouldMonitorBargeIn,
+          onBargeInDetected: handleVoiceBargeInDetected,
+          armDelayMs,
+        });
+        if (!recorder.isMonitoringBargeIn()) return;
+        hasMicStartedRef.current = true;
+        setMicActive(false);
+      } catch {
+        setMicActive(false);
+      }
+    },
+    [handleVoiceBargeInDetected, handleVolumeLevel, sendWs, shouldMonitorBargeIn],
+  );
+  startBargeInMonitorRef.current = startBargeInMonitor;
 
   const startMicCapture = useCallback(
     async (continuousVad: boolean) => {
@@ -102,23 +214,30 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
           },
           onVadSpeechEnd: (fallbackText) => {
             setMicActive(false);
+            setMicLevel(0);
             sendWs({
               type: 'audio.commit',
               fallbackText: fallbackText || undefined,
             });
           },
+          onVolumeLevel: handleVolumeLevel,
+          keepOpenForBargeIn: shouldMonitorBargeIn,
+          onBargeInDetected: handleVoiceBargeInDetected,
         });
+        if (!recorder.isActive()) return;
+        hasMicStartedRef.current = true;
         setMicActive(true);
-        setPhase('listening');
+        updatePhase('listening');
         setExpression('listening');
       } catch {
         setErrorMessage(
           '无法访问麦克风，请检查浏览器权限（iPad/手机需在 HTTPS 下使用），也可以直接用下方文字体验。',
         );
         setMicActive(false);
+        setMicLevel(0);
       }
     },
-    [sendWs],
+    [handleVoiceBargeInDetected, handleVolumeLevel, sendWs, shouldMonitorBargeIn, updatePhase],
   );
   startMicRef.current = startMicCapture;
 
@@ -131,21 +250,61 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
         return;
       }
       window.speechSynthesis.cancel();
+      const synthGen = ++speechSynthGenRef.current;
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = 'zh-CN';
       utter.rate = 1.02;
-      utter.onstart = () => setPhase('speaking');
+      utter.onstart = () => {
+        if (speechSynthGenRef.current !== synthGen || ignoringTurnRef.current) return;
+        updatePhase('speaking');
+        if (shouldMonitorBargeIn() && (recorderRef.current?.isOpen() || hasMicStartedRef.current)) {
+          void startBargeInMonitorRef.current();
+        }
+      };
       utter.onend = () => {
-        setPhase('idle');
+        if (speechSynthGenRef.current !== synthGen || ignoringTurnRef.current) return;
+        updatePhase('idle');
         if (inputModeRef.current === 'continuous' && !guardrailLockedRef.current) {
           void startMicCapture(true);
         }
       };
-      utter.onerror = () => setPhase('idle');
+      utter.onerror = () => {
+        if (speechSynthGenRef.current !== synthGen || ignoringTurnRef.current) return;
+        updatePhase('idle');
+      };
       window.speechSynthesis.speak(utter);
     },
-    [startMicCapture],
+    [shouldMonitorBargeIn, startMicCapture, updatePhase],
   );
+
+  // Immediately sync mic & barge-in monitor when toggling voiceBargeIn / inputMode / lock mid-turn
+  useEffect(() => {
+    if (inputMode === 'hold_to_talk') {
+      if (recorderRef.current?.isOpen()) {
+        stopMicCapture();
+        if (phaseRef.current === 'listening') {
+          updatePhase('idle');
+          setExpression('idle');
+        }
+      }
+      return;
+    }
+
+    const isBusy = phaseRef.current === 'thinking' || phaseRef.current === 'speaking';
+    if (isBusy && shouldMonitorBargeIn()) {
+      void startBargeInMonitor(200);
+    } else if (!shouldMonitorBargeIn() && recorderRef.current?.isMonitoringBargeIn()) {
+      stopMicCapture();
+    }
+  }, [
+    voiceBargeIn,
+    inputMode,
+    guardrailLocked,
+    shouldMonitorBargeIn,
+    startBargeInMonitor,
+    stopMicCapture,
+    updatePhase,
+  ]);
 
   // Dispose AudioContext only on hook unmount
   useEffect(() => {
@@ -241,19 +400,29 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
                 ignoringTurnRef.current = false;
                 assistantDoneRef.current = false;
                 stopPlayback();
-                stopMicCapture();
+                if (
+                  shouldMonitorBargeIn() &&
+                  (recorderRef.current?.isOpen() || hasMicStartedRef.current)
+                ) {
+                  void startBargeInMonitorRef.current();
+                } else {
+                  stopMicCapture();
+                }
                 setPartialUserText('');
                 setSubtitleText('');
-                setPhase('thinking');
+                updatePhase('thinking');
               } else if (event.state === 'speaking') {
-                if (!ignoringTurnRef.current) setPhase('speaking');
+                if (!ignoringTurnRef.current) updatePhase('speaking');
               } else if (event.state === 'idle') {
                 setToolStatus(null);
                 if (!recorderRef.current?.isActive()) {
                   setPartialUserText('');
                 }
                 if (!playerRef.current?.isPlaying() && !recorderRef.current?.isActive()) {
-                  setPhase('idle');
+                  if (recorderRef.current?.isMonitoringBargeIn()) {
+                    stopMicCapture();
+                  }
+                  updatePhase('idle');
                 }
               }
               break;
@@ -273,8 +442,13 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
               break;
             case 'assistant.audio.chunk':
               if (ignoringTurnRef.current) break;
-              // Ensure mic is closed while assistant speaks so audio doesn't drop to narrowband SCO
-              if (recorderRef.current?.isActive()) {
+              // Close mic while assistant speaks when voice barge-in is off (avoids Bluetooth SCO downgrade);
+              // when voice barge-in is on, keep mic in monitor-only mode without streaming PCM.
+              if (shouldMonitorBargeIn()) {
+                if (recorderRef.current?.isActive()) {
+                  void startBargeInMonitorRef.current();
+                }
+              } else if (recorderRef.current?.isOpen()) {
                 stopMicCapture();
               }
               if (event.mimeType.startsWith('audio/pcm')) {
@@ -290,7 +464,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
               if (voiceModeRef.current === 'browser_fallback' && event.fullText) {
                 speakWithBrowserFallback(event.fullText);
               } else if (!playerRef.current?.isPlaying()) {
-                setPhase('idle');
+                updatePhase('idle');
                 if (inputModeRef.current === 'continuous' && !guardrailLockedRef.current) {
                   void startMicCapture(true);
                 }
@@ -360,7 +534,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
         setConnected(false);
         stopMicCapture();
         stopPlayback();
-        setPhase('idle');
+        updatePhase('idle');
 
         if (closeEv.code === 4001) {
           setReconnecting(false);
@@ -408,7 +582,17 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
         cur.close();
       }
     };
-  }, [childId, characterId, sendWs, speakWithBrowserFallback, startMicCapture, stopMicCapture, stopPlayback]);
+  }, [
+    childId,
+    characterId,
+    sendWs,
+    shouldMonitorBargeIn,
+    speakWithBrowserFallback,
+    startMicCapture,
+    stopMicCapture,
+    stopPlayback,
+    updatePhase,
+  ]);
 
   /**
    * Tap-to-barge-in: immediately stops audio playback, sends barge_in to abort LLM/TTS,
@@ -423,12 +607,12 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     setPartialUserText('');
     setLastUserText('');
     sendWs({ type: 'barge_in' });
-    setPhase('listening');
+    updatePhase('listening');
     setExpression('listening');
     if (inputModeRef.current === 'continuous') {
       void startMicCapture(true);
     }
-  }, [sendWs, startMicCapture, stopPlayback]);
+  }, [sendWs, startMicCapture, stopPlayback, updatePhase]);
 
   const sendTextInput = useCallback(
     (text: string) => {
@@ -483,15 +667,20 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     }
     if (micActive) {
       const fallback = recorderRef.current?.getBrowserTranscript() ?? '';
-      stopMicCapture();
       if (fallback || voiceModeRef.current === 'volcengine') {
+        if (shouldMonitorBargeIn()) {
+          void startBargeInMonitor();
+        } else {
+          stopMicCapture();
+        }
         sendWs({
           type: 'audio.commit',
           fallbackText: fallback || undefined,
         });
       } else {
+        stopMicCapture();
         setPartialUserText('');
-        setPhase('idle');
+        updatePhase('idle');
         setExpression('idle');
       }
     } else {
@@ -499,7 +688,18 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
       setSubtitleText('');
       void startMicCapture(inputMode === 'continuous');
     }
-  }, [inputMode, micActive, phase, sendWs, startMicCapture, stopMicCapture, triggerBargeIn]);
+  }, [
+    inputMode,
+    micActive,
+    phase,
+    sendWs,
+    shouldMonitorBargeIn,
+    startBargeInMonitor,
+    startMicCapture,
+    stopMicCapture,
+    triggerBargeIn,
+    updatePhase,
+  ]);
 
   const requestDraw = useCallback(
     (topic?: string) => {
@@ -531,7 +731,10 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
     lastUserText,
     inputMode,
     setInputMode,
+    voiceBargeIn,
+    setVoiceBargeIn,
     micActive,
+    micLevel,
     bedtimeActive,
     dailyLimitReached,
     guardrailLocked,

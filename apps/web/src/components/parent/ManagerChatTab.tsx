@@ -374,20 +374,28 @@ export function ManagerChatTab({
   return (
     <div
       className={cn(
-        'flex min-h-0 flex-1 flex-col overflow-hidden bg-white',
+        'flex min-h-0 flex-1 flex-col overflow-hidden backdrop-blur-md',
         isFullscreen
           ? 'fixed inset-0 z-50 rounded-none border-0 shadow-none'
-          : 'rounded-3xl border border-slate-200/90 shadow-xs',
+          : 'rounded-3xl border border-white/90 bg-white/80 shadow-[0_10px_35px_rgb(15,23,42,0.055)]',
       )}
+      style={
+        isFullscreen
+          ? {
+              background:
+                'radial-gradient(circle at 18% 6%, #FEF3C755 0%, transparent 45%), radial-gradient(circle at 86% 12%, #E0F2FE66 0%, transparent 45%), #FDFBF7',
+            }
+          : undefined
+      }
     >
       {/* Agent Chat Header */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-100 bg-white px-4 py-3 sm:px-5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-sky-100 text-sky-600">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/60 bg-white/75 px-4 py-3 backdrop-blur-md sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-sky-400 to-sky-500 text-white shadow-sm shadow-sky-400/30 ring-2 ring-white">
             <Bot className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-bold text-slate-900 sm:text-base">
+            <h2 className="truncate text-sm font-extrabold tracking-tight text-slate-900 sm:text-base">
               角色管理者 AI（幕后管家）
             </h2>
             <p className="truncate text-xs text-slate-500">
@@ -396,35 +404,35 @@ export function ManagerChatTab({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1.5">
           {messages.length > 0 && (
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
               onClick={() => void handleClear()}
-              className="h-8 px-2 text-xs text-slate-400 hover:text-rose-500 sm:px-2.5"
+              className="h-8 px-2.5 text-xs text-slate-500 hover:border-rose-200 hover:text-rose-600"
               title="清空对话记录"
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">清空</span>
             </Button>
           )}
           <Button
-            variant="ghost"
+            variant="outline"
             size="sm"
             onClick={handleToggleFullscreen}
-            className="h-8 px-2 text-xs text-slate-600 sm:px-2.5"
+            className="h-8 px-2.5 text-xs text-slate-700"
             title={isFullscreen ? '退出全屏' : '全屏放大'}
             aria-label={isFullscreen ? '退出全屏' : '全屏放大'}
           >
             {isFullscreen ? (
               <>
-                <Minimize2 className="h-4 w-4" />
+                <Minimize2 className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">退出全屏</span>
               </>
             ) : (
               <>
-                <Maximize2 className="h-4 w-4" />
+                <Maximize2 className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">全屏</span>
               </>
             )}
@@ -434,7 +442,7 @@ export function ManagerChatTab({
 
       {/* Scrollable Message Viewport powered by use-stick-to-bottom */}
       <StickToBottom
-        className="relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-slate-50/70"
+        className="relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-gradient-to-b from-amber-50/25 via-transparent to-sky-50/20"
         resize="smooth"
         initial="instant"
       >
@@ -449,25 +457,33 @@ export function ManagerChatTab({
           )}
           {messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-5 py-10 text-center sm:py-16">
-              <div className="flex h-14 w-14 items-center justify-center rounded-3xl bg-sky-100/80 text-sky-600">
-                <Bot className="h-8 w-8" />
+              <div className="relative flex flex-col items-center">
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-3 rounded-full bg-sky-300/25 blur-xl"
+                />
+                <div className="relative flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-b from-sky-400 to-sky-500 text-white shadow-lg shadow-sky-400/30 ring-4 ring-white">
+                  <Bot className="h-8 w-8" />
+                </div>
               </div>
-              <div className="max-w-md space-y-1">
-                <p className="text-base font-bold text-slate-800">你好！我是所有伙伴的幕后管家</p>
+              <div className="max-w-md space-y-1.5">
+                <p className="text-base font-extrabold tracking-tight text-slate-900">
+                  你好！我是所有伙伴的幕后管家
+                </p>
                 <p className="text-xs leading-relaxed text-slate-500 sm:text-sm">
                   我可以帮你查询 {childName} 的情绪摘要、各伙伴人设详情、安全告警与防沉迷时长，也可以一句话创建或修改悄悄话。
                 </p>
               </div>
-              <div className="grid w-full max-w-xl grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="grid w-full max-w-xl grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {QUICK_PROMPTS.map((q) => (
                   <button
                     key={q}
                     type="button"
                     disabled={sending}
                     onClick={() => void handleSend(q)}
-                    className="flex items-start gap-2 rounded-2xl border border-sky-200/80 bg-white px-3.5 py-2.5 text-left text-xs font-medium text-slate-700 shadow-2xs transition hover:border-sky-300 hover:bg-sky-50/60 cursor-pointer disabled:opacity-50"
+                    className="flex items-start gap-2.5 rounded-2xl border border-white/90 bg-white/85 px-4 py-3 text-left text-xs font-semibold text-slate-700 shadow-xs backdrop-blur-sm transition-all hover:-translate-y-0.5 hover:border-amber-300/80 hover:bg-white hover:shadow-sm active:scale-[0.98] cursor-pointer disabled:opacity-50"
                   >
-                    <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-500" />
+                    <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />
                     <span>{q}</span>
                   </button>
                 ))}
@@ -483,8 +499,10 @@ export function ManagerChatTab({
                 >
                   <div
                     className={cn(
-                      'mt-0.5 hidden h-7 w-7 shrink-0 items-center justify-center rounded-full sm:flex',
-                      isParent ? 'bg-slate-900 text-white' : 'bg-sky-100 text-sky-600',
+                      'mt-0.5 hidden h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-xs ring-2 ring-white sm:flex',
+                      isParent
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-gradient-to-b from-sky-400 to-sky-500 text-white',
                     )}
                   >
                     {isParent ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
@@ -502,7 +520,7 @@ export function ManagerChatTab({
                           <Badge
                             key={i}
                             variant="secondary"
-                            className="border border-emerald-200/70 bg-emerald-50/70 text-[11px] font-medium text-emerald-800"
+                            className="border border-emerald-200/80 bg-emerald-50/90 text-[11px] font-semibold text-emerald-800 shadow-2xs"
                           >
                             <Wrench className="mr-1 h-3 w-3 shrink-0 text-emerald-600" />
                             {act.summary}
@@ -513,10 +531,10 @@ export function ManagerChatTab({
 
                     <div
                       className={cn(
-                        'w-full rounded-2xl px-3.5 py-2.5 sm:px-4',
+                        'w-full px-4 py-3 sm:px-4.5',
                         isParent
-                          ? 'bg-slate-900 text-sm leading-relaxed whitespace-pre-wrap break-words text-white'
-                          : 'border border-slate-200/90 bg-white shadow-2xs',
+                          ? 'rounded-3xl rounded-tr-lg bg-slate-900 text-sm leading-relaxed whitespace-pre-wrap break-words text-white shadow-sm'
+                          : 'rounded-3xl rounded-tl-lg border border-white/90 bg-white/90 shadow-xs backdrop-blur-sm',
                       )}
                     >
                       {isParent ? m.content : <ManagerMarkdown content={m.content} />}
@@ -535,11 +553,11 @@ export function ManagerChatTab({
 
           {sending && (
             <div className="flex items-center gap-2.5">
-              <div className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-600 sm:flex">
+              <div className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-sky-400 to-sky-500 text-white shadow-xs ring-2 ring-white sm:flex">
                 <Bot className="h-4 w-4" />
               </div>
-              <div className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-500 shadow-2xs">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" />
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/90 bg-white/90 px-4 py-2 text-xs font-semibold text-slate-600 shadow-xs backdrop-blur-sm">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" />
                 管理者 AI 正在查阅档案并处理...
               </div>
             </div>
@@ -550,9 +568,9 @@ export function ManagerChatTab({
       </StickToBottom>
 
       {/* Multiline Composer Footer */}
-      <div className="shrink-0 border-t border-slate-100 bg-white px-3 py-2.5 sm:px-5 sm:py-3">
+      <div className="shrink-0 border-t border-slate-200/60 bg-white/75 px-3 py-3 backdrop-blur-md sm:px-5 sm:py-3.5">
         {sendError && (
-          <div className="mx-auto mb-2 max-w-4xl rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
+          <div className="mx-auto mb-2 max-w-4xl rounded-2xl border border-rose-200 bg-rose-50/90 px-3.5 py-2 text-xs font-medium text-rose-700">
             {sendError}
           </div>
         )}
@@ -562,7 +580,7 @@ export function ManagerChatTab({
             void handleSend();
           }}
           className={cn(
-            'mx-auto flex items-end gap-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-1.5 focus-within:border-sky-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-sky-100 transition',
+            'mx-auto flex items-end gap-2 rounded-3xl border border-white/90 bg-white/90 p-1.5 shadow-sm focus-within:border-amber-300 focus-within:bg-white focus-within:ring-2 focus-within:ring-amber-200/60 transition-all',
             isFullscreen ? 'max-w-4xl' : 'max-w-full',
           )}
         >
@@ -574,15 +592,16 @@ export function ManagerChatTab({
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={handleComposerKeyDown}
             disabled={sending}
-            className="max-h-[140px] min-w-0 flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none disabled:opacity-50"
+            className="max-h-[140px] min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none disabled:opacity-50"
           />
           <Button
             type="submit"
+            variant="warm"
             size="sm"
             disabled={sending || !draft.trim()}
-            className="h-9 shrink-0 rounded-xl px-3.5"
+            className="h-9 shrink-0 px-4"
           >
-            <Send className="h-4 w-4" />
+            <Send className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">发送</span>
           </Button>
         </form>

@@ -3,22 +3,23 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-2xl text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98] cursor-pointer',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.97] cursor-pointer',
   {
     variants: {
       variant: {
-        default: 'bg-slate-900 text-white hover:bg-slate-800 shadow-sm',
-        warm: 'bg-amber-400 text-slate-900 hover:bg-amber-500 shadow-sm',
-        outline: 'border border-slate-200 bg-white hover:bg-slate-50 text-slate-700',
-        secondary: 'bg-slate-100 text-slate-800 hover:bg-slate-200',
-        ghost: 'hover:bg-slate-100 text-slate-700',
-        destructive: 'bg-rose-500 text-white hover:bg-rose-600 shadow-sm',
+        default: 'bg-slate-900 text-white hover:bg-slate-800 shadow-sm shadow-slate-900/15',
+        warm: 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-900 hover:from-amber-400 hover:to-amber-500/95 shadow-sm shadow-amber-400/30',
+        outline:
+          'border border-white/90 bg-white/85 text-slate-700 shadow-2xs backdrop-blur-xs hover:bg-white hover:border-slate-200/90',
+        secondary: 'bg-slate-100/90 text-slate-800 hover:bg-slate-200/80',
+        ghost: 'hover:bg-white/80 text-slate-700',
+        destructive: 'bg-gradient-to-b from-rose-500 to-rose-600 text-white hover:from-rose-500 hover:to-rose-700 shadow-sm shadow-rose-500/25',
       },
       size: {
         default: 'h-10 px-4 py-2',
-        sm: 'h-8 rounded-xl px-3 text-xs',
-        lg: 'h-12 rounded-2xl px-6 text-base',
-        icon: 'h-10 w-10',
+        sm: 'h-8 rounded-full px-3 text-xs',
+        lg: 'h-12 rounded-full px-6 text-base',
+        icon: 'h-10 w-10 rounded-full',
       },
     },
     defaultVariants: {

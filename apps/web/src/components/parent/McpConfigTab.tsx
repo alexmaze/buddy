@@ -436,7 +436,9 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
         <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Plug className="h-4 w-4 text-amber-500" />
+              <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-100/90 text-amber-600">
+                <Plug className="h-4 w-4" />
+              </span>
               远程 MCP 工具扩展（儿童陪伴聊天）
             </CardTitle>
             <CardDescription className="mt-1">
@@ -625,7 +627,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                             transport: e.target.value as McpTransport,
                           }))
                         }
-                        className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 focus:border-amber-400 focus:outline-none"
+                        className="flex h-11 w-full rounded-2xl border border-slate-200/80 bg-white/90 px-3.5 text-sm text-slate-800 shadow-2xs focus:border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-300/60"
                       >
                         <option value="auto">自动探测（优先 Streamable HTTP）</option>
                         <option value="streamable-http">Streamable HTTP</option>
@@ -663,7 +665,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                   </div>
 
                   {/* Custom Headers */}
-                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                  <div className="space-y-2 rounded-2xl border border-white/85 bg-amber-50/35 p-3.5">
                     <div className="flex items-center justify-between">
                       <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                         <KeyRound className="h-3.5 w-3.5 text-slate-500" />

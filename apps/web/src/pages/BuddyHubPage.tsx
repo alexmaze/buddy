@@ -16,6 +16,9 @@ import {
 } from '@/components/ui/dialog';
 import { useChildRoster } from '@/contexts/ChildRosterContext';
 
+const WARM_HUB_BACKGROUND =
+  'radial-gradient(circle at 18% 6%, #FEF3C766 0%, transparent 46%), radial-gradient(circle at 86% 14%, #E0F2FE77 0%, transparent 46%), radial-gradient(circle at 50% 95%, #FFE4E633 0%, transparent 50%), #FFFDF7';
+
 export function BuddyHubPage() {
   const navigate = useNavigate();
   const {
@@ -53,7 +56,10 @@ export function BuddyHubPage() {
 
   if (loading || switchingChild) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#FFFDF7] px-4 text-slate-500">
+      <div
+        className="flex min-h-dvh items-center justify-center px-4 text-sm font-medium text-slate-500"
+        style={{ background: WARM_HUB_BACKGROUND }}
+      >
         {switchingChild ? '正在进入小小世界...' : '好朋友们正在赶来...'}
       </div>
     );
@@ -61,12 +67,15 @@ export function BuddyHubPage() {
 
   if (error) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#FFFDF7] px-4 text-center">
-        <p className="text-sm text-rose-500">{error}</p>
+      <div
+        className="flex min-h-dvh flex-col items-center justify-center gap-4 px-4 text-center"
+        style={{ background: WARM_HUB_BACKGROUND }}
+      >
+        <p className="text-sm font-medium text-rose-500">{error}</p>
         <button
           type="button"
           onClick={() => void refresh()}
-          className="rounded-full bg-amber-400 px-5 py-2 text-sm font-bold text-slate-900 shadow-sm hover:bg-amber-500 cursor-pointer"
+          className="rounded-full bg-gradient-to-b from-amber-400 to-amber-500 px-6 py-2.5 text-sm font-bold text-slate-900 shadow-md shadow-amber-400/30 transition-all active:scale-95 cursor-pointer"
         >
           再试一次
         </button>
@@ -79,14 +88,11 @@ export function BuddyHubPage() {
     return (
       <div
         className="flex min-h-dvh w-full flex-col items-center justify-center overflow-x-hidden px-4 py-10 sm:px-6"
-        style={{
-          background:
-            'radial-gradient(circle at 20% 0%, #FEF3C755 0%, transparent 48%), radial-gradient(circle at 85% 15%, #E0F2FE66 0%, transparent 48%), #FFFDF7',
-        }}
+        style={{ background: WARM_HUB_BACKGROUND }}
       >
         <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-8">
-          <header className="flex flex-col items-center gap-2 text-center">
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-100/80 px-3.5 py-1 text-xs font-bold text-amber-800">
+          <header className="flex flex-col items-center gap-2.5 text-center">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-white/90 bg-white/85 px-3.5 py-1 text-xs font-bold text-amber-700 shadow-xs backdrop-blur-md">
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
               小小世界
             </div>
@@ -104,28 +110,47 @@ export function BuddyHubPage() {
                 key={c.id}
                 type="button"
                 onClick={() => handleRequestSelectChild(c)}
-                className="group relative flex flex-col items-center gap-3.5 rounded-3xl border bg-white/95 p-6 text-center shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-md active:scale-[0.98] cursor-pointer"
+                className="group relative flex flex-col items-center gap-4 overflow-hidden rounded-3xl border border-white/90 bg-white/80 p-6 text-center shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_14px_34px_rgb(15,23,42,0.09)] active:scale-[0.98] cursor-pointer"
                 style={{
-                  borderColor: `${c.themeColor}44`,
-                  background: `linear-gradient(170deg, #FFFFFF 45%, ${c.themeColor}14 100%)`,
+                  background: `radial-gradient(circle at 50% 18%, ${c.themeColor}1C 0%, rgba(255,255,255,0.88) 65%)`,
                 }}
               >
                 {c.hasPin && (
                   <span
-                    className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600"
+                    className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-full border border-white/90 bg-white/85 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 shadow-2xs backdrop-blur-xs"
                     title="需要输入 4 位 PIN 码"
                   >
-                    <Lock className="h-3 w-3" />
+                    <Lock className="h-3 w-3 text-slate-400" />
                     PIN
                   </span>
                 )}
-                <ChildAvatarBadge avatar={c.avatar} themeColor={c.themeColor} size="lg" />
-                <div className="space-y-1">
-                  <h2 className="text-xl font-extrabold text-slate-900">{c.name}</h2>
-                  <p className="text-xs text-slate-500">
-                    {c.hasPin ? '输入专属 PIN 进入' : '点击进入'}
-                  </p>
+
+                <div className="relative flex flex-col items-center pt-1">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-3 rounded-full blur-xl opacity-60 transition-opacity group-hover:opacity-90"
+                    style={{ backgroundColor: `${c.themeColor}28` }}
+                  />
+                  <ChildAvatarBadge avatar={c.avatar} themeColor={c.themeColor} size="lg" />
+                  <div
+                    className="relative z-10 -mt-3 inline-flex max-w-[160px] items-center gap-1.5 rounded-full border bg-white/95 px-3.5 py-1 shadow-[0_4px_14px_rgba(15,23,42,0.08)] backdrop-blur-md"
+                    style={{ borderColor: `${c.themeColor}55` }}
+                  >
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: c.themeColor,
+                        boxShadow: `0 0 6px ${c.themeColor}88`,
+                      }}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate text-sm font-extrabold text-slate-800">{c.name}</span>
+                  </div>
                 </div>
+
+                <p className="text-xs font-medium text-slate-500">
+                  {c.hasPin ? '输入专属 PIN 进入' : '点击进入我的空间'}
+                </p>
               </button>
             ))}
           </section>
@@ -145,11 +170,8 @@ export function BuddyHubPage() {
 
   return (
     <div
-      className="min-h-dvh w-full overflow-x-hidden px-4 py-6 sm:px-6 sm:py-10"
-      style={{
-        background:
-          'radial-gradient(circle at 20% 0%, #FEF3C744 0%, transparent 45%), radial-gradient(circle at 85% 15%, #E0F2FE55 0%, transparent 45%), #FFFDF7',
-      }}
+      className="min-h-dvh w-full overflow-x-hidden px-4 py-5 sm:px-6 sm:py-9"
+      style={{ background: WARM_HUB_BACKGROUND }}
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 sm:gap-8">
         {/* Top bar child switcher (only shown when multiple children exist) */}
@@ -158,11 +180,11 @@ export function BuddyHubPage() {
             <button
               type="button"
               onClick={() => setSwitcherOpen(true)}
-              className="inline-flex items-center gap-2 rounded-full border border-amber-200/80 bg-white/90 py-1.5 pl-2 pr-3.5 text-xs font-bold text-slate-700 shadow-2xs transition hover:border-amber-300 hover:bg-white cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-full border border-white/90 bg-white/85 py-1.5 pl-2 pr-3 text-xs font-bold text-slate-700 shadow-xs backdrop-blur-md transition-all hover:bg-white active:scale-95 cursor-pointer"
             >
               <ChildAvatarBadge avatar={child.avatar} themeColor={child.themeColor} size="xs" />
               <span>{child.name}</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+              <span className="inline-flex items-center gap-1 rounded-full bg-slate-900 px-2.5 py-0.5 text-[11px] font-semibold text-white">
                 <ArrowLeftRight className="h-3 w-3" />
                 切换
               </span>
@@ -172,7 +194,7 @@ export function BuddyHubPage() {
 
         {/* Welcome Header */}
         <header className="flex flex-col items-center gap-2 text-center">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-100/80 px-3.5 py-1 text-xs font-bold text-amber-800">
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-white/90 bg-white/85 px-3.5 py-1 text-xs font-bold text-amber-700 shadow-xs backdrop-blur-md">
             <Sparkles className="h-3.5 w-3.5 text-amber-500" />
             {child ? `${child.name}的小小世界` : '小小世界'}
           </div>
@@ -188,7 +210,7 @@ export function BuddyHubPage() {
 
         {/* Character Cards Grid */}
         {characters.length === 0 ? (
-          <div className="rounded-3xl border border-dashed border-amber-200 bg-white/80 p-10 text-center text-sm text-slate-500">
+          <div className="rounded-3xl border border-dashed border-amber-200 bg-white/80 p-10 text-center text-sm text-slate-500 backdrop-blur-md">
             小小世界里暂时还没有好朋友入住哦～
           </div>
         ) : (
@@ -198,34 +220,54 @@ export function BuddyHubPage() {
                 key={ch.id}
                 type="button"
                 onClick={() => navigate(`/chat/${encodeURIComponent(ch.slug)}`)}
-                className="group relative flex w-full flex-col items-center gap-3 rounded-3xl border border-white/90 bg-white/90 p-5 text-center shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-md active:scale-[0.98] cursor-pointer"
+                className="group relative flex w-full flex-col items-center gap-3.5 overflow-hidden rounded-3xl border border-white/90 bg-white/80 p-5 text-center shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_14px_34px_rgb(15,23,42,0.09)] active:scale-[0.98] cursor-pointer"
                 style={{
-                  background: `linear-gradient(170deg, #FFFFFF 45%, ${ch.lore.themeColor}14 100%)`,
-                  borderColor: `${ch.lore.themeColor}33`,
+                  background: `radial-gradient(circle at 50% 16%, ${ch.lore.themeColor}1C 0%, rgba(255,255,255,0.88) 65%)`,
                 }}
               >
                 {!ch.hasMet && (
-                  <span className="absolute right-4 top-4 rounded-full bg-amber-300 px-2.5 py-0.5 text-[11px] font-bold text-slate-900 shadow-2xs">
+                  <span className="absolute right-4 top-4 rounded-full bg-gradient-to-b from-amber-300 to-amber-400 px-2.5 py-0.5 text-[11px] font-bold text-slate-900 shadow-xs">
                     初见
                   </span>
                 )}
 
-                <CharacterAvatar
-                  slug={ch.slug}
-                  name={ch.name}
-                  expression="idle"
-                  phase="idle"
-                  themeColor={ch.lore.themeColor}
-                  imageUrl={ch.expressions.idle}
-                  size="md"
-                />
-
-                <div className="w-full min-w-0 space-y-1.5">
-                  <h2 className="truncate text-lg font-extrabold text-slate-900">{ch.name}</h2>
-                  <p className="line-clamp-2 text-xs leading-relaxed text-slate-500">
-                    {ch.todayStatus || ch.lore.identity}
-                  </p>
+                {/* Avatar + Anchored Floating Nameplate */}
+                <div className="relative flex flex-col items-center pt-1">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-3 rounded-full blur-xl opacity-55 transition-opacity group-hover:opacity-85"
+                    style={{ backgroundColor: `${ch.lore.themeColor}2A` }}
+                  />
+                  <CharacterAvatar
+                    slug={ch.slug}
+                    name={ch.name}
+                    expression="idle"
+                    phase="idle"
+                    themeColor={ch.lore.themeColor}
+                    imageUrl={ch.expressions.idle}
+                    size="md"
+                  />
+                  <div
+                    className="relative z-10 -mt-3 inline-flex max-w-[170px] items-center gap-1.5 rounded-full border bg-white/95 px-3.5 py-1 shadow-[0_4px_14px_rgba(15,23,42,0.08)] backdrop-blur-md"
+                    style={{ borderColor: `${ch.lore.themeColor}55` }}
+                  >
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: ch.lore.themeColor,
+                        boxShadow: `0 0 6px ${ch.lore.themeColor}88`,
+                      }}
+                      aria-hidden="true"
+                    />
+                    <h2 className="truncate text-sm font-extrabold tracking-wide text-slate-800">
+                      {ch.name}
+                    </h2>
+                  </div>
                 </div>
+
+                <p className="line-clamp-2 w-full min-w-0 text-xs leading-relaxed text-slate-500">
+                  {ch.todayStatus || ch.lore.identity}
+                </p>
 
                 {ch.lore.personality.length > 0 && (
                   <div className="flex flex-wrap items-center justify-center gap-1.5">
@@ -233,7 +275,7 @@ export function BuddyHubPage() {
                       <Badge
                         key={tag}
                         variant="secondary"
-                        className="bg-white/85 px-2.5 py-0.5 text-[11px] font-medium text-slate-600"
+                        className="border border-white/80 bg-white/80 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 shadow-2xs"
                       >
                         {tag}
                       </Badge>
@@ -242,8 +284,11 @@ export function BuddyHubPage() {
                 )}
 
                 <div
-                  className="mt-auto inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-bold text-white shadow-2xs transition-transform group-hover:scale-105"
-                  style={{ backgroundColor: ch.lore.themeColor }}
+                  className="mt-auto inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs font-bold text-white shadow-md transition-transform group-hover:scale-105"
+                  style={{
+                    backgroundColor: ch.lore.themeColor,
+                    boxShadow: `0 8px 18px -6px ${ch.lore.themeColor}88`,
+                  }}
                 >
                   <MessageCircle className="h-3.5 w-3.5" />
                   去找 {ch.name}
@@ -256,7 +301,7 @@ export function BuddyHubPage() {
 
       {/* Switch Child Dialog */}
       <Dialog open={switcherOpen} onOpenChange={setSwitcherOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md rounded-3xl border-white/90 bg-white/95 backdrop-blur-lg">
           <DialogHeader>
             <DialogTitle>切换使用者</DialogTitle>
             <DialogDescription>
@@ -271,10 +316,10 @@ export function BuddyHubPage() {
                   key={c.id}
                   type="button"
                   onClick={() => handleRequestSelectChild(c)}
-                  className="flex items-center gap-3 rounded-2xl border p-3 text-left transition hover:shadow-xs cursor-pointer"
+                  className="flex items-center gap-3 rounded-2xl border p-3 text-left transition-all hover:shadow-xs active:scale-[0.98] cursor-pointer"
                   style={{
                     borderColor: isCurrent ? c.themeColor : `${c.themeColor}44`,
-                    backgroundColor: isCurrent ? `${c.themeColor}14` : '#FFFFFF',
+                    backgroundColor: isCurrent ? `${c.themeColor}14` : 'rgba(255,255,255,0.9)',
                   }}
                 >
                   <ChildAvatarBadge avatar={c.avatar} themeColor={c.themeColor} size="md" />

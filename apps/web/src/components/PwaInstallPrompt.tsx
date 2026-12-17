@@ -171,7 +171,7 @@ export function PwaInstallBanner({ className = '' }: PwaInstallBannerProps) {
   return (
     <>
       <div
-        className={`flex items-center justify-between gap-3 rounded-2xl border border-amber-200/80 bg-white/90 px-3.5 py-2.5 shadow-xs backdrop-blur-xs ${className}`}
+        className={`flex items-center justify-between gap-3 rounded-3xl border border-white/90 bg-white/85 px-4 py-3 shadow-[0_8px_24px_rgb(15,23,42,0.05)] backdrop-blur-md ${className}`}
       >
         <div className="flex min-w-0 items-center gap-2.5">
           <img
@@ -288,12 +288,14 @@ export function PwaInstallSettingsCard() {
 
   return (
     <>
-      <Card className="border-slate-200">
+      <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
               <CardTitle className="flex items-center gap-2 text-base">
-                <Smartphone className="h-4 w-4 text-amber-600" />
+                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-100/90 text-amber-600">
+                  <Smartphone className="h-4 w-4" />
+                </span>
                 安装到主屏幕 / 桌面（PWA）
               </CardTitle>
               <CardDescription>

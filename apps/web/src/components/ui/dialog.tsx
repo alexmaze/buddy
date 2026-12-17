@@ -92,8 +92,8 @@ export function DialogContent({
         }}
         className={cn(
           isScoped
-            ? 'pointer-events-auto absolute left-1/2 top-1/2 w-[92%] max-w-lg max-h-[92%] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-slate-200 bg-white p-6 shadow-xl focus:outline-none'
-            : 'fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-lg max-h-[92vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-slate-200 bg-white p-6 shadow-xl focus:outline-none',
+            ? 'pointer-events-auto absolute left-1/2 top-1/2 w-[92%] max-w-lg max-h-[92%] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-white/90 bg-white/95 p-6 shadow-2xl shadow-slate-900/12 backdrop-blur-lg focus:outline-none'
+            : 'fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-lg max-h-[92vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-white/90 bg-white/95 p-6 shadow-2xl shadow-slate-900/12 backdrop-blur-lg focus:outline-none',
           className,
         )}
         {...props}

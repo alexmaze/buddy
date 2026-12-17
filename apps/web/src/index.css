@@ -41,16 +41,45 @@
 
 @keyframes buddy-pulse-ring {
   0% {
-    transform: scale(0.92);
-    opacity: 0.7;
+    transform: scale(0.96);
+    opacity: 0.72;
   }
-  70% {
-    transform: scale(1.18);
+  75% {
+    transform: scale(1.24);
     opacity: 0;
   }
   100% {
-    transform: scale(1.18);
+    transform: scale(1.24);
     opacity: 0;
+  }
+}
+
+@keyframes buddy-think-orbit {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes buddy-wave-bar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes buddy-dot-bounce {
+  0%, 80%, 100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  40% {
+    transform: translateY(-4px);
+    opacity: 1;
   }
 }
 
@@ -63,7 +92,24 @@
 }
 
 .animate-buddy-ring {
-  animation: buddy-pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+  animation: buddy-pulse-ring 1.9s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+.animate-buddy-ring-delayed {
+  animation: buddy-pulse-ring 1.9s cubic-bezier(0.215, 0.61, 0.355, 1) 0.85s infinite;
+}
+
+.animate-buddy-think-orbit {
+  animation: buddy-think-orbit 1.4s linear infinite;
+}
+
+.animate-buddy-wave-bar {
+  animation: buddy-wave-bar 0.9s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.animate-buddy-dot-bounce {
+  animation: buddy-dot-bounce 1.2s ease-in-out infinite;
 }
 
 ruby rt {
