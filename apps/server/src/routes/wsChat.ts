@@ -38,7 +38,23 @@ export function registerWsChatRoute(
       logger: app.log,
     });
 
-    socket.on('message', async (raw) => {
+    // Serialize async lifecycle & turn commands per socket while keeping
+    // barge_in / audio.chunk / client.hello on the immediate fast path.
+    let commandQueue: Promise<void> = Promise.resolve();
+    const enqueue = (task: () => Promise<void>) => {
+      commandQueue = commandQueue
+        .then(task)
+        .catch((err) => {
+          app.log.error({ err }, 'WebSocket event handling error');
+          sendEvent(socket, {
+            type: 'error',
+            code: 'INTERNAL_ERROR',
+            message: err instanceof Error ? err.message : '服务处理异常',
+          });
+        });
+    };
+
+    socket.on('message', (raw) => {
       let event;
       try {
         const parsed = JSON.parse(raw.toString('utf-8'));
@@ -61,25 +77,30 @@ export function registerWsChatRoute(
         return;
       }
 
-      try {
+      // Fast-path synchronous events must not wait behind an active LLM/TTS turn
+      if (event.type === 'client.hello') {
+        controller.setClientHello(event.clientType, event.capabilities);
+        return;
+      }
+      if (event.type === 'audio.chunk') {
+        controller.handleAudioChunk(event.data);
+        return;
+      }
+      if (event.type === 'barge_in') {
+        controller.handleBargeIn();
+        return;
+      }
+
+      enqueue(async () => {
         switch (event.type) {
-          case 'client.hello':
-            controller.setClientHello(event.clientType, event.capabilities);
-            break;
           case 'session.start':
             await controller.startSession(event.childId, event.characterId);
-            break;
-          case 'audio.chunk':
-            controller.handleAudioChunk(event.data);
             break;
           case 'audio.commit':
             await controller.handleAudioCommit(event.fallbackText);
             break;
           case 'text.input':
             await controller.handleTextInput(event.text);
-            break;
-          case 'barge_in':
-            controller.handleBargeIn();
             break;
           case 'canvas.request_draw':
             await controller.handleRequestDraw(event.topic);
@@ -94,18 +115,12 @@ export function registerWsChatRoute(
             await controller.finalize('explicit');
             break;
         }
-      } catch (err) {
-        app.log.error({ err }, 'WebSocket event handling error');
-        sendEvent(socket, {
-          type: 'error',
-          code: 'INTERNAL_ERROR',
-          message: err instanceof Error ? err.message : '服务处理异常',
-        });
-      }
+      });
     });
 
     socket.on('close', () => {
-      void controller.finalize('explicit');
+      controller.handleBargeIn();
+      enqueue(() => controller.finalize('explicit'));
     });
   });
 }

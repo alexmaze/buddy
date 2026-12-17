@@ -296,6 +296,9 @@ export function CharacterWorkshopTab({
               thinkingLevel: overrideThinkingLevel,
               temperature: overrideTemperature === '' ? null : Number(overrideTemperature),
               timeoutMs: overrideTimeoutMs === '' ? null : Math.round(Number(overrideTimeoutMs)),
+              ...(editing?.modelOverride?.maxHistoryMessages !== undefined
+                ? { maxHistoryMessages: editing.modelOverride.maxHistoryMessages }
+                : {}),
             }
           : null;
 
@@ -533,11 +536,13 @@ export function CharacterWorkshopTab({
                         </span>
                         <input
                           type="file"
-                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          accept="image/png,image/jpeg,image/webp"
                           className="hidden"
-                          onChange={(e) =>
-                            handleUploadExpression(ch, key, e.target.files?.[0])
-                          }
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            void handleUploadExpression(ch, key, file);
+                          }}
                         />
                       </label>
                     );

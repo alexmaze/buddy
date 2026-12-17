@@ -42,6 +42,8 @@ export class MicVadRecorder {
   private speechDetected = false;
   private silenceStartMs: number | null = null;
   private browserTranscript = '';
+  private starting = false;
+  private startGen = 0;
 
   isActive(): boolean {
     return this.active;
@@ -52,20 +54,35 @@ export class MicVadRecorder {
   }
 
   async start(options: MicStartOptions): Promise<void> {
-    if (this.active) return;
+    if (this.active || this.starting) return;
+    this.starting = true;
+    const gen = ++this.startGen;
 
     this.browserTranscript = '';
     this.speechDetected = false;
     this.silenceStartMs = null;
 
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+    } catch (err) {
+      this.starting = false;
+      throw err;
+    }
+
+    // If stop() was called while getUserMedia was pending, release tracks immediately
+    if (gen !== this.startGen) {
+      stream.getTracks().forEach((t) => t.stop());
+      this.starting = false;
+      return;
+    }
 
     this.mediaStream = stream;
     const ctx = new AudioContext();
@@ -75,6 +92,7 @@ export class MicVadRecorder {
     const processor = ctx.createScriptProcessor(4096, 1, 1);
     this.processor = processor;
     this.active = true;
+    this.starting = false;
 
     // Optional browser SpeechRecognition fallback when server runs in zero-key mock mode
     const SpeechRecognitionCtor =
@@ -145,6 +163,8 @@ export class MicVadRecorder {
   }
 
   stop(): void {
+    this.startGen++;
+    this.starting = false;
     this.active = false;
     if (this.speechRec) {
       try {

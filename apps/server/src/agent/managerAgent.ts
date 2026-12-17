@@ -386,45 +386,7 @@ export async function runManagerChatTurn(
           summary: `已归档悄悄话：${active.goal}`,
         });
         replyContent = `已帮您归档悄悄话「${active.goal}」。`;
-      } else if (cleaned.includes('角色') || cleaned.includes('伙伴') || cleaned.includes('人设')) {
-      const matchedChar = characters.find((c) => cleaned.includes(c.name));
-      if (matchedChar) {
-        const detail = buildCharacterDetailSnapshot(db, childId, matchedChar.name);
-        toolActions.push({
-          tool: 'get_character_detail',
-          summary: `已查询角色「${matchedChar.name}」的完整设定与互动档案`,
-        });
-        const lore = detail.found ? detail.character.lore : {};
-        replyContent = `### ${matchedChar.name}\n- **身份定位**：${lore.identity || '成长伙伴'}\n- **性格标签**：${(lore.personality ?? []).join('、') || '温暖友好'}\n- **启用状态**：${matchedChar.isActive ? '已启用' : '已停用'}`;
       } else {
-        const list = buildCharactersListSnapshot(db, childId);
-        toolActions.push({
-          tool: 'list_characters',
-          summary: `已查询全部 ${list.length} 位伙伴角色`,
-        });
-        const lines = list.map(
-          (c) => `- **${c.name}**（${c.isActive ? '已启用' : '已停用'}）：${c.identity || '成长伙伴'}`,
-        );
-        replyContent = `当前共有 **${list.length}** 位伙伴角色：\n\n${lines.join('\n')}`;
-      }
-    } else if (cleaned.includes('告警') || cleaned.includes('安全')) {
-      const alerts = buildSafetyAlertsSnapshot(db, childId, false);
-      toolActions.push({
-        tool: 'list_safety_alerts',
-        summary: `已查询 ${alerts.length} 条安全告警记录`,
-      });
-      replyContent =
-        alerts.length === 0
-          ? '近期未触发任何高敏心理或安全告警，一切安好。'
-          : `共查询到 **${alerts.length}** 条安全告警记录（其中 ${alerts.filter((a) => !a.isResolved).length} 条待关注）。`;
-    } else if (cleaned.includes('防沉迷') || cleaned.includes('时长') || cleaned.includes('休眠')) {
-      const settings = buildChildSettingsSnapshot(db, childId);
-      toolActions.push({
-        tool: 'get_child_settings',
-        summary: `已查询 ${settings.childName} 的防沉迷与今日时长状态`,
-      });
-      replyContent = `### ${settings.childName} 的护眼与作息设置\n- **今日已用**：${settings.todayUsedMin} / ${settings.dailyLimitMin} 分钟\n- **单次提醒**：${settings.singleSessionReminderMin} 分钟\n- **夜间休眠**：${settings.bedtimeStart} ~ ${settings.bedtimeEnd}`;
-    } else {
         replyContent = '当前没有进行中的悄悄话需要归档。';
       }
     } else if (cleaned.includes('角色') || cleaned.includes('伙伴') || cleaned.includes('人设')) {

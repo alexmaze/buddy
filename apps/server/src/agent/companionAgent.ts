@@ -67,7 +67,6 @@ export class CompanionAgentSession {
     );
 
     const tools = options.tools ?? [];
-    let currentSystemPrompt = options.systemPrompt;
 
     this.agent = new Agent({
       sessionId: options.sessionId,
@@ -83,18 +82,12 @@ export class CompanionAgentSession {
       transformContext: createTokenBudgetTransformContext({
         contextWindow: options.runtime.model.contextWindow,
         maxTokens: options.runtime.model.maxTokens,
-        getSystemPrompt: () => currentSystemPrompt,
+        getSystemPrompt: () => this.agent.state.systemPrompt,
         toolCount: tools.length,
         softCapTokens: COMPANION_HISTORY_SOFT_CAP_TOKENS,
         budgetOverrideTokens: options.historyBudgetTokens,
       }),
     });
-
-    const origUpdate = this.updateSystemPrompt.bind(this);
-    this.updateSystemPrompt = (nextPrompt: string) => {
-      currentSystemPrompt = nextPrompt;
-      origUpdate(nextPrompt);
-    };
   }
 
   updateSystemPrompt(nextPrompt: string): void {

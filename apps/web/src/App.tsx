@@ -99,6 +99,7 @@ export function App() {
   const showDebugPanel = debugPanelEnabled && !isMobile;
 
   const persistPinToken = useCallback((token: string) => {
+    setParentPinToken(token);
     setActiveParentPinToken(token);
     try {
       sessionStorage.setItem(PARENT_PIN_STORAGE_KEY, token);
@@ -143,14 +144,18 @@ export function App() {
     [persistPinToken],
   );
 
-  const handlePinReauthOpenChange = useCallback((open: boolean) => {
-    setPinReauthOpen(open);
-    if (!open && pinReauthResolverRef.current) {
-      const resolve = pinReauthResolverRef.current;
-      pinReauthResolverRef.current = null;
-      resolve(null);
-    }
-  }, []);
+  const handlePinReauthOpenChange = useCallback(
+    (open: boolean) => {
+      setPinReauthOpen(open);
+      if (!open && pinReauthResolverRef.current) {
+        const resolve = pinReauthResolverRef.current;
+        pinReauthResolverRef.current = null;
+        handleClearPinToken();
+        resolve(null);
+      }
+    },
+    [handleClearPinToken],
+  );
 
   useEffect(() => {
     return registerParentPinHandlers({
@@ -201,7 +206,17 @@ export function App() {
   }
 
   if (!authenticated) {
-    return <LoginPage onSuccess={() => setAuthenticated(true)} />;
+    return (
+      <LoginPage
+        onSuccess={() => {
+          setAuthenticated(true);
+          void api
+            .getAuthStatus()
+            .then((s) => setDebugPanelEnabled(Boolean(s.debugPanelEnabled)))
+            .catch(() => {});
+        }}
+      />
+    );
   }
 
   const pageContent = (
@@ -234,7 +249,7 @@ export function App() {
   return (
     <MainContentOverlayProvider
       container={overlayContainer}
-      debugPanelEnabled={showDebugPanel}
+      debugPanelEnabled={showDebugPanel && debugDock.open}
     >
       <div
         className={

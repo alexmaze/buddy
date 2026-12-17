@@ -424,8 +424,8 @@ export function registerParentRoutes(
       subtitleMode: SubtitleModeSchema.default('pinyin'),
       singleSessionReminderMin: z.number().int().min(5).max(120).default(20),
       dailyLimitMin: z.number().int().min(5).max(240).default(45),
-      bedtimeStart: z.string().regex(/^\d{2}:\d{2}$/).default('21:00'),
-      bedtimeEnd: z.string().regex(/^\d{2}:\d{2}$/).default('07:00'),
+      bedtimeStart: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).default('21:00'),
+      bedtimeEnd: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).default('07:00'),
       hiddenCharacterIds: z.array(z.string().min(1)).default([]),
     });
 
@@ -480,8 +480,8 @@ export function registerParentRoutes(
       subtitleMode: SubtitleModeSchema.optional(),
       singleSessionReminderMin: z.number().int().min(5).max(120).optional(),
       dailyLimitMin: z.number().int().min(5).max(240).optional(),
-      bedtimeStart: z.string().regex(/^\d{2}:\d{2}$/).optional(),
-      bedtimeEnd: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+      bedtimeStart: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(),
+      bedtimeEnd: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).optional(),
       familyTimezone: z.string().min(1).max(100).optional(),
     });
 
@@ -1051,7 +1051,7 @@ export function registerParentRoutes(
     const targetChildId = body.data.childId;
     const lore = JSON.parse(existing.loreJson) as CharacterLore;
     const now = new Date().toISOString();
-    const today = formatLocalDate();
+    const today = formatLocalDate(new Date(), getFamilyTimeZone(db));
 
     let deletedSessions = 0;
     let deletedCards = 0;
@@ -1326,7 +1326,7 @@ export function registerParentRoutes(
       .safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
 
-    const match = body.data.dataUrl.match(/^data:image\/(png|jpeg|jpg|webp|svg\+xml);base64,(.+)$/i);
+    const match = body.data.dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i);
     if (!match) return reply.status(400).send({ error: 'UNSUPPORTED_IMAGE_FORMAT' });
 
     const extMap: Record<string, string> = {
@@ -1334,7 +1334,6 @@ export function registerParentRoutes(
       jpeg: 'jpg',
       jpg: 'jpg',
       webp: 'webp',
-      'svg+xml': 'svg',
     };
     const ext = extMap[match[1]!.toLowerCase()] ?? 'png';
     const safeSlug = existing.slug.replace(/[^a-z0-9_-]/gi, '-').toLowerCase();

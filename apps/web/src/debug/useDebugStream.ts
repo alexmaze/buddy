@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DebugSseEvent, DebugTraceRecord } from '@buddy/shared';
 
 export interface UseDebugStreamResult {
@@ -11,10 +11,14 @@ export interface UseDebugStreamResult {
 export function useDebugStream(enabled: boolean): UseDebugStreamResult {
   const [traces, setTraces] = useState<DebugTraceRecord[]>([]);
   const [maxCapacity, setMaxCapacity] = useState(200);
+  const maxCapacityRef = useRef(200);
   const [connected, setConnected] = useState(false);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      setConnected(false);
+      return;
+    }
 
     let es: EventSource | null = null;
     let disposed = false;
@@ -36,6 +40,7 @@ export function useDebugStream(enabled: boolean): UseDebugStreamResult {
         try {
           const ev = JSON.parse(msg.data) as DebugSseEvent;
           if (ev.type === 'init') {
+            maxCapacityRef.current = ev.maxCapacity;
             setMaxCapacity(ev.maxCapacity);
             setTraces(ev.traces);
           } else if (ev.type === 'traces.cleared') {
@@ -48,7 +53,7 @@ export function useDebugStream(enabled: boolean): UseDebugStreamResult {
                 next[idx] = ev.trace;
                 return next;
               }
-              return [ev.trace, ...prev].slice(0, maxCapacity);
+              return [ev.trace, ...prev].slice(0, maxCapacityRef.current);
             });
           } else if (ev.type === 'trace.delta') {
             const d = ev.delta;
@@ -87,7 +92,7 @@ export function useDebugStream(enabled: boolean): UseDebugStreamResult {
       setConnected(false);
       es?.close();
     };
-  }, [enabled, maxCapacity]);
+  }, [enabled]);
 
   const clearTraces = useCallback(async () => {
     try {

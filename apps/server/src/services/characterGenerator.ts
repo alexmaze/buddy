@@ -1,4 +1,3 @@
-import { Agent } from '@mariozechner/pi-agent-core';
 import {
   CHARACTER_VOICE_PRESETS,
   type CharacterDraftDTO,
@@ -6,6 +5,7 @@ import {
   type CharacterLore,
 } from '@buddy/shared';
 import type { BuddyModelRuntime } from '../agent/modelFactory.js';
+import { parseJsonObject, runTextCompletion } from '../agent/oneShotLlm.js';
 
 export interface PartialCharacterDraftInput {
   name?: string;
@@ -75,32 +75,6 @@ ${VOICE_GUIDE_LINES}
   }
 }`;
 
-function extractJsonObject(raw: string): Record<string, unknown> | null {
-  const trimmed = raw.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced?.[1]?.trim() ?? trimmed;
-  try {
-    const parsed = JSON.parse(candidate);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    const start = candidate.indexOf('{');
-    const end = candidate.lastIndexOf('}');
-    if (start >= 0 && end > start) {
-      try {
-        const parsed = JSON.parse(candidate.slice(start, end + 1));
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          return parsed as Record<string, unknown>;
-        }
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
-}
-
 function normalizeStringList(raw: unknown, maxItems = 6, maxLen = 40): string[] {
   if (Array.isArray(raw)) {
     const seen = new Set<string>();
@@ -134,7 +108,7 @@ export function parseCharacterDraft(
   raw: string,
   fallbackDraft?: PartialCharacterDraftInput,
 ): { draft: CharacterDraftDTO; summary?: string } | null {
-  const obj = extractJsonObject(raw);
+  const obj = parseJsonObject(raw);
   if (!obj) return null;
 
   const rawLore =
@@ -259,35 +233,18 @@ ${idea}
   }
 
   let rawOutput = '';
-  const charAgent = new Agent({
-    sessionId: `char_gen_${Date.now()}`,
-    initialState: {
-      systemPrompt: CHARACTER_GENERATOR_SYSTEM_PROMPT,
-      model: runtime.model,
-      thinkingLevel: runtime.thinkingLevel,
-      tools: [],
-      messages: [],
-    },
-    streamFn: runtime.streamFn,
-    getApiKey: runtime.getApiKey,
-  });
-
-  const unsub = charAgent.subscribe((ev) => {
-    if (ev.type === 'message_update' && ev.assistantMessageEvent.type === 'text_delta') {
-      rawOutput += ev.assistantMessageEvent.delta;
-    }
-  });
-
   try {
-    await charAgent.prompt(userPrompt);
+    rawOutput = await runTextCompletion(runtime, {
+      sessionId: `char_gen_${Date.now()}`,
+      systemPrompt: CHARACTER_GENERATOR_SYSTEM_PROMPT,
+      prompt: userPrompt,
+    });
   } catch (err) {
     const reason = err instanceof Error ? err.message : '模型调用超时或中断';
     throw new CharacterGenerationError(
       'CHARACTER_GENERATION_FAILED',
       `AI 生成角色失败：${reason}`,
     );
-  } finally {
-    unsub();
   }
 
   const parsed = parseCharacterDraft(rawOutput, input.currentDraft);

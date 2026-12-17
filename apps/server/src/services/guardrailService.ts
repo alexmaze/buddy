@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { BuddyDB } from '../db/client.js';
 import { childrenTable, dailyUsageTable } from '../db/schema.js';
 import {
@@ -120,30 +120,23 @@ export function addDailyUsageSeconds(
   if (deltaSeconds <= 0) return;
   const timeZone = getFamilyTimeZone(db);
   const today = formatLocalDate(now, timeZone);
-  const existing = db
-    .select()
-    .from(dailyUsageTable)
-    .where(and(eq(dailyUsageTable.childId, childId), eq(dailyUsageTable.date, today)))
-    .get();
-
   const iso = now.toISOString();
-  if (!existing) {
-    db.insert(dailyUsageTable)
-      .values({
-        id: `usage_${crypto.randomUUID()}`,
-        childId,
-        date: today,
-        totalSeconds: Math.round(deltaSeconds),
+  const added = Math.round(deltaSeconds);
+
+  db.insert(dailyUsageTable)
+    .values({
+      id: `usage_${crypto.randomUUID()}`,
+      childId,
+      date: today,
+      totalSeconds: added,
+      updatedAt: iso,
+    })
+    .onConflictDoUpdate({
+      target: [dailyUsageTable.childId, dailyUsageTable.date],
+      set: {
+        totalSeconds: sql`${dailyUsageTable.totalSeconds} + ${added}`,
         updatedAt: iso,
-      })
-      .run();
-  } else {
-    db.update(dailyUsageTable)
-      .set({
-        totalSeconds: existing.totalSeconds + Math.round(deltaSeconds),
-        updatedAt: iso,
-      })
-      .where(eq(dailyUsageTable.id, existing.id))
-      .run();
-  }
+      },
+    })
+    .run();
 }

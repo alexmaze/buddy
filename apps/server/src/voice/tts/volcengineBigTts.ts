@@ -72,6 +72,9 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
   private resolveDone!: () => void;
   private rejectDone!: (err: Error) => void;
   private readonly donePromise: Promise<void>;
+  private readonly abortSignal?: AbortSignal;
+  private readonly onAbortHandler?: () => void;
+  private finishTimer: NodeJS.Timeout | null = null;
 
   constructor(
     config: VolcTtsConfig,
@@ -82,6 +85,8 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
       this.resolveDone = resolve;
       this.rejectDone = reject;
     });
+    // Prevent Node UnhandledPromiseRejection if WS errors before finish() is awaited
+    this.donePromise.catch(() => {});
 
     const wssBase = toWssBaseUrl(config.baseUrl);
     const url = `${wssBase}/text-to-speech/${encodeURIComponent(options.voiceId)}/streaming-input`;
@@ -93,10 +98,12 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
     });
 
     if (options.signal) {
+      this.abortSignal = options.signal;
       if (options.signal.aborted) {
         this.abort();
       } else {
-        options.signal.addEventListener('abort', () => this.abort(), { once: true });
+        this.onAbortHandler = () => this.abort();
+        options.signal.addEventListener('abort', this.onAbortHandler, { once: true });
       }
     }
 
@@ -149,13 +156,17 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
         this.pcmRemainder = merged.length > evenLen ? merged.subarray(evenLen) : Buffer.alloc(0);
         if (evenLen === 0) return;
         const alignedPcm = merged.subarray(0, evenLen);
-        this.emitChain = this.emitChain.then(async () => {
-          if (this.isAborted) return;
-          await this.onChunk({
-            data: alignedPcm,
-            mimeType: 'audio/pcm;rate=24000',
+        this.emitChain = this.emitChain
+          .then(async () => {
+            if (this.isAborted) return;
+            await this.onChunk({
+              data: alignedPcm,
+              mimeType: 'audio/pcm;rate=24000',
+            });
+          })
+          .catch((err) => {
+            this.failWithError(err instanceof Error ? err : new Error(String(err)));
           });
-        });
         return;
       }
 
@@ -208,7 +219,12 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
   }
 
   async finish(): Promise<void> {
-    if (this.isAborted || this.isClosed) {
+    if (this.isAborted) {
+      await this.emitChain;
+      return;
+    }
+    if (this.isClosed) {
+      await this.donePromise;
       await this.emitChain;
       return;
     }
@@ -217,6 +233,9 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
       this.completeNormally();
       return;
     }
+    this.finishTimer = setTimeout(() => {
+      this.completeNormally();
+    }, 30_000);
     this.sendOrQueue({ event: 'close' });
     await this.donePromise;
     await this.emitChain;
@@ -227,7 +246,7 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
     this.isAborted = true;
     this.isClosed = true;
     this.pendingQueue.length = 0;
-    this.safeCloseWs();
+    this.cleanupResources();
     this.resolveDone();
   }
 
@@ -249,15 +268,26 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
   private completeNormally(): void {
     if (this.isClosed) return;
     this.isClosed = true;
-    this.safeCloseWs();
+    this.cleanupResources();
     this.resolveDone();
   }
 
   private failWithError(err: Error): void {
     if (this.isClosed || this.isAborted) return;
     this.isClosed = true;
-    this.safeCloseWs();
+    this.cleanupResources();
     this.rejectDone(err);
+  }
+
+  private cleanupResources(): void {
+    if (this.finishTimer) {
+      clearTimeout(this.finishTimer);
+      this.finishTimer = null;
+    }
+    if (this.abortSignal && this.onAbortHandler) {
+      this.abortSignal.removeEventListener('abort', this.onAbortHandler);
+    }
+    this.safeCloseWs();
   }
 
   private safeCloseWs(): void {

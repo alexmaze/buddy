@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -53,18 +54,22 @@ export function ChildRosterProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [switchingChild, setSwitchingChild] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
-  const loadCharactersForChild = useCallback(async (targetChild: ChildProfileDTO) => {
+  const loadCharactersForChild = useCallback(async (targetChild: ChildProfileDTO, seq: number) => {
     const { characters: chars } = await api.getChildCharacters(targetChild.id);
+    if (seq !== requestSeqRef.current) return;
     setChild(targetChild);
     setCharacters(chars);
     writeStoredChildId(targetChild.id);
   }, []);
 
   const refresh = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     setError(null);
     try {
       const { children: list } = await api.getChildren();
+      if (seq !== requestSeqRef.current) return;
       setChildrenList(list);
 
       if (list.length === 0) {
@@ -75,7 +80,7 @@ export function ChildRosterProvider({ children }: { children: ReactNode }) {
       }
 
       if (list.length === 1) {
-        await loadCharactersForChild(list[0]!);
+        await loadCharactersForChild(list[0]!, seq);
         return;
       }
 
@@ -83,16 +88,20 @@ export function ChildRosterProvider({ children }: { children: ReactNode }) {
       const storedId = readStoredChildId();
       const matched = storedId ? list.find((c) => c.id === storedId) ?? null : null;
       if (matched) {
-        await loadCharactersForChild(matched);
+        await loadCharactersForChild(matched, seq);
       } else {
         setChild(null);
         setCharacters([]);
         writeStoredChildId(null);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载伙伴信息失败');
+      if (seq === requestSeqRef.current) {
+        setError(err instanceof Error ? err.message : '加载伙伴信息失败');
+      }
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [loadCharactersForChild]);
 
@@ -102,23 +111,29 @@ export function ChildRosterProvider({ children }: { children: ReactNode }) {
 
   const selectChild = useCallback(
     async (childId: string) => {
+      const seq = ++requestSeqRef.current;
       setSwitchingChild(true);
       setError(null);
       try {
         let target = childrenList.find((c) => c.id === childId) ?? null;
         if (!target) {
           const { children: freshList } = await api.getChildren();
+          if (seq !== requestSeqRef.current) return;
           setChildrenList(freshList);
           target = freshList.find((c) => c.id === childId) ?? null;
         }
         if (!target) {
           throw new Error('未找到该孩子档案');
         }
-        await loadCharactersForChild(target);
+        await loadCharactersForChild(target, seq);
       } catch (err) {
-        setError(err instanceof Error ? err.message : '切换孩子失败');
+        if (seq === requestSeqRef.current) {
+          setError(err instanceof Error ? err.message : '切换孩子失败');
+        }
       } finally {
-        setSwitchingChild(false);
+        if (seq === requestSeqRef.current) {
+          setSwitchingChild(false);
+        }
       }
     },
     [childrenList, loadCharactersForChild],

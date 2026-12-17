@@ -71,10 +71,19 @@ export class DebugTraceStore {
     this.broadcast({ type: 'traces.cleared' });
   }
 
+  private readonly disposeListeners = new Set<() => void>();
+
   subscribe(listener: DebugStoreListener): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  }
+
+  onDispose(listener: () => void): () => void {
+    this.disposeListeners.add(listener);
+    return () => {
+      this.disposeListeners.delete(listener);
     };
   }
 
@@ -85,6 +94,14 @@ export class DebugTraceStore {
     }
     this.pendingDeltas.clear();
     this.listeners.clear();
+    for (const cb of Array.from(this.disposeListeners)) {
+      try {
+        cb();
+      } catch {
+        // ignore
+      }
+    }
+    this.disposeListeners.clear();
   }
 
   readonly handleEvent = (ev: DebugTelemetryEvent): void => {
@@ -149,7 +166,19 @@ export class DebugTraceStore {
       if (evicted) {
         this.byId.delete(evicted.id);
         this.pendingDeltas.delete(evicted.id);
+        if (evicted.sessionId && this.latestTraceBySession.get(evicted.sessionId) === evicted.id) {
+          this.latestTraceBySession.delete(evicted.sessionId);
+        }
       }
+    }
+
+    // Sweep stale unconsumed context-meta entries so maps stay bounded
+    const cutoff = Date.now() - 15_000;
+    for (const [k, v] of this.pendingPruneByKey) {
+      if (v.capturedAt < cutoff) this.pendingPruneByKey.delete(k);
+    }
+    for (const [k, v] of this.pendingCompactionByKey) {
+      if (v.capturedAt < cutoff) this.pendingCompactionByKey.delete(k);
     }
   }
 
@@ -162,8 +191,7 @@ export class DebugTraceStore {
       const latestId = this.latestTraceBySession.get(sessionId);
       if (latestId) return this.byId.get(latestId);
     }
-    // Fallback to most recent running trace
-    return this.traces.find((t) => t.status === 'running');
+    return undefined;
   }
 
   private ensureVoiceMetrics(trace: DebugTraceRecord): DebugVoiceMetrics {

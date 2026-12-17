@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { CharacterArchiveDTO, ExplorationCardDTO } from '@buddy/shared';
 import { ArrowLeft, BookOpen, Printer, Sparkles, Trash2 } from 'lucide-react';
@@ -13,11 +13,21 @@ const STAGE_LABEL: Record<string, string> = {
   best_friend: '铁杆好友',
 };
 
+function buildSafePrintHtml(rawHtml: string): string {
+  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">`;
+  const stripped = rawHtml.replace(/<script\b[\s\S]*?<\/script>/gi, '');
+  if (/<head\b[^>]*>/i.test(stripped)) {
+    return stripped.replace(/<head\b[^>]*>/i, (m) => `${m}${cspMeta}`);
+  }
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8">${cspMeta}</head><body>${stripped}</body></html>`;
+}
+
 function printCardHtml(card: ExplorationCardDTO) {
   const win = window.open('', '_blank', 'width=860,height=720');
   if (!win) return;
+  win.opener = null;
   win.document.open();
-  win.document.write(card.htmlContent);
+  win.document.write(buildSafePrintHtml(card.htmlContent));
   win.document.close();
   win.focus();
   setTimeout(() => {
@@ -32,6 +42,8 @@ export function ExplorationArchivePage() {
 
   const [archive, setArchive] = useState<CharacterArchiveDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
 
   const activeChar =
     characters.find((c) => c.slug === slug) ??
@@ -39,19 +51,28 @@ export function ExplorationArchivePage() {
     null;
 
   useEffect(() => {
-    if (!rosterLoading && (!child || (characters.length > 0 && !activeChar))) {
+    if (!rosterLoading && (!child || !activeChar)) {
       navigate('/', { replace: true });
     }
-  }, [rosterLoading, child, characters.length, activeChar, navigate]);
+  }, [rosterLoading, child, activeChar, navigate]);
 
   const loadArchive = useCallback(async () => {
     if (!child || !activeChar) return;
+    const seq = ++loadSeqRef.current;
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await api.getCharacterArchive(child.id, activeChar.id);
+      if (seq !== loadSeqRef.current) return;
       setArchive(res.archive);
+    } catch (err) {
+      if (seq === loadSeqRef.current) {
+        setLoadError(err instanceof Error ? err.message : '加载探索档案失败');
+      }
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [child, activeChar]);
 
@@ -121,6 +142,15 @@ export function ExplorationArchivePage() {
             </div>
           </div>
         </header>
+
+        {loadError && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            <span>{loadError}</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => void loadArchive()}>
+              重试
+            </Button>
+          </div>
+        )}
 
         {loading && (
           <p className="py-12 text-center text-sm text-slate-400">正在打开探索档案...</p>

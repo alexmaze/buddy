@@ -85,6 +85,13 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
     root: config.uploadsDir,
     prefix: '/uploads/',
     decorateReply: false,
+    setHeaders: (res) => {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox",
+      );
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    },
   });
 
   // Serve built Web frontend in single-container production mode

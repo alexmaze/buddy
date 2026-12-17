@@ -670,7 +670,8 @@ export class VoiceSessionController {
     sess.asrStream = null;
     sess.agent.abort();
 
-    const durationSec = Math.max(1, Math.round((Date.now() - sess.startedAtMs) / 1000));
+    const endMs = reason === 'idle' ? sess.lastActivityMs : Date.now();
+    const durationSec = Math.max(1, Math.round((endMs - sess.startedAtMs) / 1000));
     const nowIso = new Date().toISOString();
 
     this.deps.db

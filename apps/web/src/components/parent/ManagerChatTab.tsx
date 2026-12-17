@@ -173,12 +173,15 @@ export function ManagerChatTab({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const activeChildIdRef = useRef(childId);
+  activeChildIdRef.current = childId;
+  const [sendError, setSendError] = useState<string | null>(null);
 
   const isFullscreen = location.hash === '#manager-full';
 
   const handleToggleFullscreen = () => {
     if (isFullscreen) {
-      navigate(-1);
+      navigate(location.pathname, { replace: true });
     } else {
       navigate(`${location.pathname}#manager-full`);
     }
@@ -188,20 +191,29 @@ export function ManagerChatTab({
     if (!isFullscreen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        navigate(-1);
+        navigate(location.pathname, { replace: true });
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isFullscreen, navigate]);
-
-  const loadMessages = async () => {
-    const res = await api.getManagerMessages(pinToken, childId);
-    setMessages(res.messages);
-  };
+  }, [isFullscreen, location.pathname, navigate]);
 
   useEffect(() => {
-    void loadMessages();
+    let cancelled = false;
+    setSendError(null);
+    void api
+      .getManagerMessages(pinToken, childId)
+      .then((res) => {
+        if (!cancelled) setMessages(res.messages);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setSendError(err instanceof Error ? err.message : '加载对话记录失败');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [pinToken, childId]);
 
   // Auto-resize composer textarea up to 140px
@@ -215,11 +227,16 @@ export function ManagerChatTab({
   const handleSend = async (text?: string) => {
     const content = (text ?? draft).trim();
     if (!content || sending) return;
+    const targetChildId = childId;
+    const prevDraft = draft;
     setDraft('');
+    setSendError(null);
     setSending(true);
     try {
-      const res = await api.sendManagerMessage(pinToken, childId, content);
-      setMessages((prev) => [...prev, res.userMessage, res.replyMessage]);
+      const res = await api.sendManagerMessage(pinToken, targetChildId, content);
+      if (activeChildIdRef.current === targetChildId) {
+        setMessages((prev) => [...prev, res.userMessage, res.replyMessage]);
+      }
       if (
         res.replyMessage.toolActions.some(
           (a) =>
@@ -229,6 +246,11 @@ export function ManagerChatTab({
         )
       ) {
         onWhispersChanged?.();
+      }
+    } catch (err) {
+      if (activeChildIdRef.current === targetChildId) {
+        if (!text) setDraft(prevDraft);
+        setSendError(err instanceof Error ? err.message : '发送失败，请稍后重试');
       }
     } finally {
       setSending(false);
@@ -424,6 +446,11 @@ export function ManagerChatTab({
 
       {/* Multiline Composer Footer */}
       <div className="shrink-0 border-t border-slate-100 bg-white px-3 py-2.5 sm:px-5 sm:py-3">
+        {sendError && (
+          <div className="mx-auto mb-2 max-w-4xl rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs text-rose-700">
+            {sendError}
+          </div>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault();

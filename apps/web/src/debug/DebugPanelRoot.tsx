@@ -34,7 +34,7 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const draggingRef = useRef(false);
 
-  const { traces, maxCapacity, connected, clearTraces } = useDebugStream(true);
+  const { traces, maxCapacity, connected, clearTraces } = useDebugStream(open);
 
   useEffect(() => {
     onDockStateChange?.({ open, dock });

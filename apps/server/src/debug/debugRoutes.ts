@@ -56,9 +56,33 @@ export function registerDebugRoutes(
         'X-Accel-Buffering': 'no',
       });
 
+      let cleaned = false;
+      let unsubscribe = () => {};
+      let unsubDispose = () => {};
+      let heartbeat: NodeJS.Timeout | null = null;
+
+      const cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
+        if (heartbeat) {
+          clearInterval(heartbeat);
+          heartbeat = null;
+        }
+        unsubscribe();
+        unsubDispose();
+      };
+
+      const writeRaw = (chunk: string) => {
+        if (cleaned || res.writableEnded || res.destroyed) return;
+        try {
+          res.write(chunk);
+        } catch {
+          cleanup();
+        }
+      };
+
       const writeEvent = (ev: DebugSseEvent) => {
-        if (res.writableEnded || res.destroyed) return;
-        res.write(`data: ${JSON.stringify(ev)}\n\n`);
+        writeRaw(`data: ${JSON.stringify(ev)}\n\n`);
       };
 
       writeEvent({
@@ -67,16 +91,20 @@ export function registerDebugRoutes(
         maxCapacity: store.capacity,
       });
 
-      const unsubscribe = store.subscribe(writeEvent);
-      const heartbeat = setInterval(() => {
-        if (res.writableEnded || res.destroyed) return;
-        res.write(': keepalive\n\n');
+      unsubscribe = store.subscribe(writeEvent);
+      unsubDispose = store.onDispose(() => {
+        cleanup();
+        if (!res.writableEnded && !res.destroyed) {
+          try {
+            res.end();
+          } catch {
+            // ignore
+          }
+        }
+      });
+      heartbeat = setInterval(() => {
+        writeRaw(': keepalive\n\n');
       }, 25_000);
-
-      const cleanup = () => {
-        clearInterval(heartbeat);
-        unsubscribe();
-      };
 
       request.raw.on('close', cleanup);
       request.raw.on('aborted', cleanup);

@@ -102,6 +102,8 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
       this.resolveResult = resolve;
       this.rejectResult = reject;
     });
+    // Prevent Node UnhandledPromiseRejection if WS errors before finish() is awaited
+    this.resultPromise.catch(() => {});
 
     const connectId = crypto.randomUUID();
     this.ws = new WebSocket(config.endpoint, {
@@ -186,13 +188,13 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
     if (this.settled || this.finishRequested || pcmChunk.length === 0) return;
     if (this.isOpen && this.ws.readyState === WebSocket.OPEN) {
       this.sendAudioFrame(pcmChunk, false);
-    } else {
+    } else if (this.pendingAudio.length < 200) {
       this.pendingAudio.push(pcmChunk);
     }
   }
 
   async finish(): Promise<string> {
-    if (this.settled) return this.latestText.trim();
+    if (this.settled) return this.resultPromise;
     this.finishRequested = true;
     // Safety timeout so we never hang if remote server delays final flag
     this.finishTimer = setTimeout(() => {

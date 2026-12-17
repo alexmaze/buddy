@@ -457,6 +457,9 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           slot.timeoutMs === null || slot.timeoutMs === undefined || !Number.isFinite(slot.timeoutMs)
             ? null
             : Math.round(slot.timeoutMs),
+        ...(slot.maxHistoryMessages !== undefined
+          ? { maxHistoryMessages: slot.maxHistoryMessages }
+          : {}),
       });
 
       const updated = await api.updateModelSettings(pinToken, {

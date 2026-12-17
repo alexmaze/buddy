@@ -247,10 +247,15 @@ export function ParentConsolePage({
     };
   }, [childMenuOpen]);
 
+  const loadSeqRef = useRef(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
   const loadAll = useCallback(
     async (overrideChildId?: string) => {
+      const seq = ++loadSeqRef.current;
       const targetChildId = overrideChildId ?? selectedChildId;
       setLoading(true);
+      setLoadError(null);
       try {
         let dash: ParentDashboardDTO;
         try {
@@ -263,6 +268,7 @@ export function ParentConsolePage({
             throw err;
           }
         }
+        if (seq !== loadSeqRef.current) return;
 
         const resolvedChildId = dash.child.id;
         setSelectedChildId(resolvedChildId);
@@ -274,6 +280,7 @@ export function ParentConsolePage({
           api.getModelSettings(pinToken),
           api.getMcpSettings(pinToken),
         ]);
+        if (seq !== loadSeqRef.current) return;
 
         setDashboard(dash);
         setAlerts(alertRes.alerts);
@@ -283,7 +290,8 @@ export function ParentConsolePage({
         setDebugEnabled(Boolean(dash.debugPanelEnabled));
         onDebugPanelEnabledChange?.(Boolean(dash.debugPanelEnabled));
       } catch (err) {
-        const msg = err instanceof Error ? err.message : '';
+        if (seq !== loadSeqRef.current) return;
+        const msg = err instanceof Error ? err.message : '加载家长控制台失败';
         if (
           msg.includes('401') ||
           msg.includes('403') ||
@@ -291,9 +299,13 @@ export function ParentConsolePage({
           msg.includes('Unauthorized')
         ) {
           onPinExpired?.();
+        } else {
+          setLoadError(msg);
         }
       } finally {
-        setLoading(false);
+        if (seq === loadSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [pinToken, selectedChildId, onPinExpired, onDebugPanelEnabledChange],
@@ -399,7 +411,14 @@ export function ParentConsolePage({
   }
 
   if (!dashboard) {
-    return null;
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-slate-50 px-4 text-center text-slate-600">
+        <p className="text-sm">{loadError || '家长控制台数据暂未加载'}</p>
+        <Button type="button" variant="outline" size="sm" onClick={() => void loadAll()}>
+          重新加载
+        </Button>
+      </div>
+    );
   }
 
   const usedMin = Math.round(dashboard.child.todayUsedSeconds / 60);

@@ -162,6 +162,7 @@ export function openDatabase(dbPath: string): DatabaseHandle {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   }
   const sqlite = new Database(dbPath);
+  sqlite.pragma('busy_timeout = 5000');
   sqlite.exec(INIT_SQL);
 
   // Idempotent migration for existing databases created before model_override_json existed

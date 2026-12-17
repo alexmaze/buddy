@@ -84,7 +84,24 @@ export function getOrCreateRelation(
     updatedAt: now,
   };
 
-  db.insert(childCharacterRelationsTable).values(created).run();
+  const inserted = db
+    .insert(childCharacterRelationsTable)
+    .values(created)
+    .onConflictDoNothing()
+    .run();
+  if (inserted.changes === 0) {
+    const concurrent = db
+      .select()
+      .from(childCharacterRelationsTable)
+      .where(
+        and(
+          eq(childCharacterRelationsTable.childId, childId),
+          eq(childCharacterRelationsTable.characterId, characterId),
+        ),
+      )
+      .get();
+    if (concurrent) return concurrent;
+  }
   return created;
 }
 

@@ -111,7 +111,10 @@ export function ChildProfileTab({
     setChildPinMessage(null);
     setChildPinError(null);
     setResetNotice(null);
-  }, [child]);
+    // Only reset form & status banners when switching to a different child,
+    // not when onRefresh returns a new object reference for the same child.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [child.id]);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();

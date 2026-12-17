@@ -181,12 +181,23 @@ export function ChildChatPage() {
       <button
         type="button"
         disabled={session.guardrailLocked || !session.connected}
-        onMouseDown={session.startHoldToTalk}
-        onMouseUp={session.stopHoldToTalk}
-        onTouchStart={session.startHoldToTalk}
-        onTouchEnd={session.stopHoldToTalk}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore synthetic events
+          }
+          void session.startHoldToTalk();
+        }}
+        onPointerUp={() => {
+          session.stopHoldToTalk();
+        }}
+        onPointerCancel={() => {
+          session.stopHoldToTalk();
+        }}
         className={cn(
-          'flex h-13 w-full max-w-[280px] items-center justify-center gap-2 rounded-full px-6 text-base font-bold shadow-md transition-all active:scale-95 cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-50 sm:h-14 sm:w-auto sm:min-w-[210px] sm:px-7 sm:text-lg',
+          'flex h-13 w-full max-w-[280px] touch-none items-center justify-center gap-2 rounded-full px-6 text-base font-bold shadow-md transition-all active:scale-95 cursor-pointer select-none disabled:cursor-not-allowed disabled:opacity-50 sm:h-14 sm:w-auto sm:min-w-[210px] sm:px-7 sm:text-lg',
           session.micActive
             ? 'bg-emerald-500 text-white'
             : 'bg-amber-400 text-slate-900 hover:bg-amber-500',

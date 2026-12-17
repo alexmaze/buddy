@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { Agent } from '@mariozechner/pi-agent-core';
 import type {
   AvatarGenerationPreviewDTO,
   AvatarSvgDraft,
@@ -9,6 +8,7 @@ import type {
   CharacterLore,
 } from '@buddy/shared';
 import type { BuddyModelRuntime } from '../agent/modelFactory.js';
+import { parseJsonObject, runTextCompletion } from '../agent/oneShotLlm.js';
 
 export interface CanvasGenerationInput {
   title: string;
@@ -210,28 +210,11 @@ export async function generateInteractiveCanvas(
   }
 
   let rawOutput = '';
-  const visualAgent = new Agent({
-    sessionId: `visual_${Date.now()}`,
-    initialState: {
-      systemPrompt: VISUAL_SYSTEM_PROMPT,
-      model: runtime.model,
-      thinkingLevel: runtime.thinkingLevel,
-      tools: [],
-      messages: [],
-    },
-    streamFn: runtime.streamFn,
-    getApiKey: runtime.getApiKey,
-  });
-
-  const unsub = visualAgent.subscribe((ev) => {
-    if (ev.type === 'message_update' && ev.assistantMessageEvent.type === 'text_delta') {
-      rawOutput += ev.assistantMessageEvent.delta;
-    }
-  });
-
   try {
-    await visualAgent.prompt(
-      `请为以下主题制作一张互动科普画布（根据主题自动匹配最合适的视觉画风，按类型设计对应版式）：
+    rawOutput = await runTextCompletion(runtime, {
+      sessionId: `visual_${Date.now()}`,
+      systemPrompt: VISUAL_SYSTEM_PROMPT,
+      prompt: `请为以下主题制作一张互动科普画布（根据主题自动匹配最合适的视觉画风，按类型设计对应版式）：
 - 呈现要求：结构清晰、逻辑直观、有探索感与趣味性，避免低幼化；根据传入的摘要与关键知识点自然匹配信息密度。
 - 标题：${input.title}
 - 视觉类型（visualType）：${input.visualType}
@@ -239,11 +222,9 @@ export async function generateInteractiveCanvas(
 - 关键知识点：${input.keyPoints.join('；')}
 - 趣味小问题：${input.quizQuestion ?? '无'}
 - 参考主题色：${input.themeColor}，点缀色：${input.accentColor}`,
-    );
+    });
   } catch {
     return buildFallbackInteractiveCard(input);
-  } finally {
-    unsub();
   }
 
   const fragment = extractHtmlFragment(rawOutput);
@@ -558,35 +539,8 @@ const AVATAR_SVG_SYSTEM_PROMPT = `AVATAR_SVG_GENERATOR
   }
 }`;
 
-function extractJsonObject(raw: string): Record<string, unknown> | null {
-  const trimmed = raw.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced?.[1]?.trim() ?? trimmed;
-  try {
-    const parsed = JSON.parse(candidate);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Try extracting the outermost { ... } block
-    const start = candidate.indexOf('{');
-    const end = candidate.lastIndexOf('}');
-    if (start >= 0 && end > start) {
-      try {
-        const parsed = JSON.parse(candidate.slice(start, end + 1));
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          return parsed as Record<string, unknown>;
-        }
-      } catch {
-        return null;
-      }
-    }
-  }
-  return null;
-}
-
 function parseAvatarDraft(raw: string): AvatarSvgDraft | null {
-  const obj = extractJsonObject(raw);
+  const obj = parseJsonObject(raw);
   if (!obj) return null;
 
   const baseBehind = typeof obj.baseBehind === 'string' ? obj.baseBehind.trim() : '';
@@ -677,35 +631,18 @@ ${JSON.stringify(input.currentDraft)}
   }
 
   let rawOutput = '';
-  const avatarAgent = new Agent({
-    sessionId: `avatar_${Date.now()}`,
-    initialState: {
-      systemPrompt: AVATAR_SVG_SYSTEM_PROMPT,
-      model: runtime.model,
-      thinkingLevel: runtime.thinkingLevel,
-      tools: [],
-      messages: [],
-    },
-    streamFn: runtime.streamFn,
-    getApiKey: runtime.getApiKey,
-  });
-
-  const unsub = avatarAgent.subscribe((ev) => {
-    if (ev.type === 'message_update' && ev.assistantMessageEvent.type === 'text_delta') {
-      rawOutput += ev.assistantMessageEvent.delta;
-    }
-  });
-
   try {
-    await avatarAgent.prompt(userPrompt);
+    rawOutput = await runTextCompletion(runtime, {
+      sessionId: `avatar_${Date.now()}`,
+      systemPrompt: AVATAR_SVG_SYSTEM_PROMPT,
+      prompt: userPrompt,
+    });
   } catch (err) {
     const reason = err instanceof Error ? err.message : '模型调用超时或中断';
     throw new AvatarGenerationError(
       'AVATAR_GENERATION_FAILED',
       `AI 生成头像失败：${reason}`,
     );
-  } finally {
-    unsub();
   }
 
   const draft = parseAvatarDraft(rawOutput);

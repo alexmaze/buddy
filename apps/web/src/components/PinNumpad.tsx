@@ -32,19 +32,16 @@ export function PinNumpad({
 
   const appendDigit = useCallback(
     (d: string) => {
-      if (loading) return;
+      if (loading || digits.length >= PIN_LENGTH) return;
       onClearError?.();
-      setDigits((prev) => {
-        if (prev.length >= PIN_LENGTH) return prev;
-        const next = prev + d;
-        if (next.length === PIN_LENGTH) {
-          // Defer callback so the 4th dot renders before submitting
-          queueMicrotask(() => onComplete(next));
-        }
-        return next;
-      });
+      const next = digits + d;
+      setDigits(next);
+      if (next.length === PIN_LENGTH) {
+        // Defer callback so the 4th dot renders before submitting
+        queueMicrotask(() => onComplete(next));
+      }
     },
-    [loading, onComplete, onClearError],
+    [digits, loading, onComplete, onClearError],
   );
 
   const handleBackspace = useCallback(() => {

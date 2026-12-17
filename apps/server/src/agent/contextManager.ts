@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
-import { Agent, type AgentMessage } from '@mariozechner/pi-agent-core';
+import type { AgentMessage } from '@mariozechner/pi-agent-core';
 import type { ManagerMessageDTO } from '@buddy/shared';
 import { eq } from 'drizzle-orm';
 import type { BuddyDB } from '../db/client.js';
 import { appConfigTable } from '../db/schema.js';
 import { emitDebugEvent, getCurrentDebugScope } from '../debug/telemetryBus.js';
 import type { BuddyModelRuntime } from './modelFactory.js';
+import { runTextCompletion } from './oneShotLlm.js';
 
 export const COMPANION_HISTORY_SOFT_CAP_TOKENS = 12_000;
 export const MANAGER_HISTORY_SOFT_CAP_TOKENS = 24_000;
@@ -316,7 +317,7 @@ async function summarizeManagerTurns(
   compactorRuntime: BuddyModelRuntime,
   previousSummary: string | null,
   turns: ManagerMessageDTO[],
-): Promise<string> {
+): Promise<string | null> {
   if (compactorRuntime.mode === 'mock') {
     const parentHighlights = turns
       .filter((t) => t.role === 'parent')
@@ -335,36 +336,14 @@ async function summarizeManagerTurns(
     : `【需要压缩的历史对话】\n${transcript}`;
 
   let output = '';
-  const compactor = new Agent({
-    sessionId: `compact_mgr_${crypto.randomUUID()}`,
-    initialState: {
-      systemPrompt: COMPACTION_SYSTEM_PROMPT,
-      model: compactorRuntime.model,
-      thinkingLevel: compactorRuntime.thinkingLevel,
-      tools: [],
-      messages: [],
-    },
-    streamFn: compactorRuntime.streamFn,
-    getApiKey: compactorRuntime.getApiKey,
-  });
-
-  const unsub = compactor.subscribe((ev) => {
-    if (ev.type === 'message_update' && ev.assistantMessageEvent.type === 'text_delta') {
-      output += ev.assistantMessageEvent.delta;
-    }
-  });
-
   try {
-    await compactor.prompt(prompt);
+    output = await runTextCompletion(compactorRuntime, {
+      sessionId: `compact_mgr_${crypto.randomUUID()}`,
+      systemPrompt: COMPACTION_SYSTEM_PROMPT,
+      prompt,
+    });
   } catch {
-    const fallbackHighlights = turns
-      .filter((t) => t.role === 'parent')
-      .map((t) => t.content.slice(0, 24))
-      .slice(-3)
-      .join('、');
-    return `${previousSummary ? `${previousSummary}；` : ''}较早讨论了：${fallbackHighlights || '孩子成长情况'}。`;
-  } finally {
-    unsub();
+    return null;
   }
 
   return output.trim() || previousSummary || '家长与管理者 AI 讨论了孩子近期成长与引导安排。';
@@ -483,25 +462,29 @@ export async function prepareManagerContext(options: {
     toSummarize,
   );
 
-  saveManagerCompactionCheckpoint(db, childId, {
-    summaryText: nextSummary,
-    compactedThroughMessageId: lastSummarized.id,
-    compactedThroughCreatedAt: lastSummarized.createdAt,
-    updatedAt: new Date().toISOString(),
-  });
+  // Only advance persisted checkpoint when summarization actually succeeded;
+  // on transient LLM failure, fall back to in-memory windowing for this turn.
+  if (nextSummary !== null) {
+    saveManagerCompactionCheckpoint(db, childId, {
+      summaryText: nextSummary,
+      compactedThroughMessageId: lastSummarized.id,
+      compactedThroughCreatedAt: lastSummarized.createdAt,
+      updatedAt: new Date().toISOString(),
+    });
+  }
 
   emitDebugEvent({
     type: 'context.compacted',
     sessionId: `mgr_${childId}`,
     budgetTokens,
-    compacted: true,
+    compacted: nextSummary !== null,
     keptCount: keptMessages.length,
   });
 
   return {
-    summaryText: nextSummary,
+    summaryText: nextSummary ?? checkpoint?.summaryText ?? null,
     keptMessages,
-    compacted: true,
+    compacted: nextSummary !== null,
     budgetTokens,
   };
 }

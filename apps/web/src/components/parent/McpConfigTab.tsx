@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type {
   McpConnectionTestResultDTO,
   McpServerInput,
@@ -50,6 +50,7 @@ interface EditableHeaderRow {
 }
 
 interface EditableMcpServer {
+  localKey: string;
   id: string;
   name: string;
   enabled: boolean;
@@ -87,6 +88,7 @@ function makeServerId(baseName: string, existingIds: Set<string>): string {
 
 function mapPublicToEditable(server: McpServerPublicDTO): EditableMcpServer {
   return {
+    localKey: makeRowId(),
     id: server.id,
     name: server.name,
     enabled: server.enabled,
@@ -223,6 +225,7 @@ function parseMcpServersJson(
     usedIds.add(id);
 
     imported.push({
+      localKey: makeRowId(),
       id,
       name: typeof cfg.name === 'string' && cfg.name.trim() ? cfg.name.trim() : key,
       enabled: cfg.disabled === true ? false : true,
@@ -273,7 +276,13 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [jsonWarnings, setJsonWarnings] = useState<string[]>([]);
 
+  const skipNextSyncRef = useRef(false);
+
   useEffect(() => {
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+      return;
+    }
     setServers(settings.servers.map(mapPublicToEditable));
   }, [settings]);
 
@@ -287,6 +296,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
     setServers((prev) => [
       ...prev,
       {
+        localKey: makeRowId(),
         id: newId,
         name: '新远程 MCP 服务',
         enabled: true,
@@ -371,7 +381,9 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
         }));
       }
       // If server already existed in DB, sync parent state with updated cache
+      // without clobbering unsaved local edits in this tab.
       if (nextSettings.servers.some((s) => s.id === server.id)) {
+        skipNextSyncRef.current = true;
         onUpdated(nextSettings);
       }
     } catch (err) {
@@ -522,7 +534,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
             const activeCount = server.cachedTools.filter((t) => !disabledSet.has(t.name)).length;
 
             return (
-              <Card key={server.id} className={server.enabled ? '' : 'opacity-75'}>
+              <Card key={server.localKey} className={server.enabled ? '' : 'opacity-75'}>
                 <CardHeader className="pb-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">

@@ -1,40 +1,6 @@
 import type { ResolvedVoiceRuntime } from '../agent/modelFactory.js';
-import type { ASRProvider, TTSProvider } from '../voice/interfaces.js';
+import type { TTSProvider } from '../voice/interfaces.js';
 import { emitDebugEvent, getCurrentDebugScope, isDebugTelemetryActive } from './telemetryBus.js';
-
-function wrapAsrProvider(inner: ASRProvider): ASRProvider {
-  return {
-    mode: inner.mode,
-    openStream(options) {
-      const innerSession = inner.openStream(options);
-      if (!isDebugTelemetryActive()) return innerSession;
-
-      const scope = getCurrentDebugScope();
-      const openedAt = Date.now();
-
-      return {
-        pushPcm16(pcmChunk) {
-          innerSession.pushPcm16(pcmChunk);
-        },
-        async finish() {
-          const text = await innerSession.finish();
-          emitDebugEvent({
-            type: 'voice.asr',
-            traceId: scope?.turnTraceId,
-            sessionId: scope?.sessionId,
-            asrMode: inner.mode,
-            asrMs: Math.max(0, Date.now() - openedAt),
-            asrText: text,
-          });
-          return text;
-        },
-        abort() {
-          innerSession.abort();
-        },
-      };
-    },
-  };
-}
 
 function wrapTtsProvider(inner: TTSProvider): TTSProvider {
   return {
@@ -97,7 +63,6 @@ function wrapTtsProvider(inner: TTSProvider): TTSProvider {
 export function wrapVoiceRuntimeWithDebug(runtime: ResolvedVoiceRuntime): ResolvedVoiceRuntime {
   return {
     ...runtime,
-    asr: wrapAsrProvider(runtime.asr),
     tts: wrapTtsProvider(runtime.tts),
   };
 }
