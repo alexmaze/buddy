@@ -16,6 +16,11 @@ import type { AppConfig } from '../config.js';
 import type { BuddyDB } from '../db/client.js';
 import { charactersTable, childrenTable } from '../db/schema.js';
 import {
+  getFamilyTimeZone,
+  isValidTimeZone,
+  saveFamilyTimeZone,
+} from './environmentContext.js';
+import {
   getStoredMcpSettings,
   replaceStoredMcpSettings,
 } from './mcpConfigService.js';
@@ -104,6 +109,7 @@ export function exportFullConfigBundle(db: BuddyDB, config: AppConfig): BuddyCon
   return {
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
+    familyTimezone: getFamilyTimeZone(db),
     modelSettings: {
       providers: storedModels.providers.map((p) => ({
         id: p.id,
@@ -161,6 +167,11 @@ export function importFullConfigBundle(
     let charactersCreated = 0;
     let childrenUpdated = 0;
     let childrenCreated = 0;
+
+    // 0. Family Timezone (when present and valid)
+    if (bundle.familyTimezone && isValidTimeZone(bundle.familyTimezone)) {
+      saveFamilyTimeZone(txDb, bundle.familyTimezone);
+    }
 
     // 1. Model & Voice Settings (full replace)
     if (options.importModelSettings && bundle.modelSettings) {

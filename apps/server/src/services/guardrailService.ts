@@ -2,6 +2,11 @@ import crypto from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import type { BuddyDB } from '../db/client.js';
 import { childrenTable, dailyUsageTable } from '../db/schema.js';
+import {
+  formatDateInTimeZone,
+  getFamilyTimeZone,
+  getZonedDateParts,
+} from './environmentContext.js';
 
 export interface GuardrailStatus {
   bedtimeActive: boolean;
@@ -12,7 +17,10 @@ export interface GuardrailStatus {
   hasActiveExtension: boolean;
 }
 
-export function formatLocalDate(date = new Date()): string {
+export function formatLocalDate(date = new Date(), timeZone?: string): string {
+  if (timeZone) {
+    return formatDateInTimeZone(date, timeZone);
+  }
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
@@ -30,8 +38,15 @@ export function isWithinBedtimeWindow(
   now: Date,
   bedtimeStart: string,
   bedtimeEnd: string,
+  timeZone?: string,
 ): boolean {
-  const cur = now.getHours() * 60 + now.getMinutes();
+  let cur: number;
+  if (timeZone) {
+    const parts = getZonedDateParts(now, timeZone);
+    cur = parts.hour * 60 + parts.minute;
+  } else {
+    cur = now.getHours() * 60 + now.getMinutes();
+  }
   const start = parseHhMmToMinutes(bedtimeStart);
   const end = parseHhMmToMinutes(bedtimeEnd);
 
@@ -61,7 +76,8 @@ export function getGuardrailStatus(
     };
   }
 
-  const today = formatLocalDate(now);
+  const timeZone = getFamilyTimeZone(db);
+  const today = formatLocalDate(now, timeZone);
   const usageRow = db
     .select()
     .from(dailyUsageTable)
@@ -75,7 +91,7 @@ export function getGuardrailStatus(
     child.tempExtensionUntil && new Date(child.tempExtensionUntil).getTime() > now.getTime(),
   );
 
-  const rawBedtime = isWithinBedtimeWindow(now, child.bedtimeStart, child.bedtimeEnd);
+  const rawBedtime = isWithinBedtimeWindow(now, child.bedtimeStart, child.bedtimeEnd, timeZone);
   const bedtimeActive = rawBedtime && !hasActiveExtension;
   const dailyLimitReached = todayUsedSeconds >= dailyLimitSeconds && !hasActiveExtension;
   const remainingSeconds = hasActiveExtension
@@ -102,7 +118,8 @@ export function addDailyUsageSeconds(
   now = new Date(),
 ): void {
   if (deltaSeconds <= 0) return;
-  const today = formatLocalDate(now);
+  const timeZone = getFamilyTimeZone(db);
+  const today = formatLocalDate(now, timeZone);
   const existing = db
     .select()
     .from(dailyUsageTable)

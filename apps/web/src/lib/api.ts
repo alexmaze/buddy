@@ -215,9 +215,10 @@ export const api = {
       dailyLimitMin?: number;
       bedtimeStart?: string;
       bedtimeEnd?: string;
+      familyTimezone?: string;
     },
   ) =>
-    requestJson<{ ok: boolean }>(`/api/parent/children/${childId}`, {
+    requestJson<{ ok: boolean; familyTimezone?: string }>(`/api/parent/children/${childId}`, {
       method: 'PUT',
       headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify(data),

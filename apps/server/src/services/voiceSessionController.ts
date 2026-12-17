@@ -30,6 +30,11 @@ import {
   sessionsTable,
 } from '../db/schema.js';
 import {
+  buildCompanionEnvironmentContext,
+  getFamilyTimeZone,
+  getLastIsolatedInteractionIso,
+} from './environmentContext.js';
+import {
   addDailyUsageSeconds,
   getGuardrailStatus,
 } from './guardrailService.js';
@@ -194,7 +199,19 @@ export class VoiceSessionController {
     const canRenderCanvas = this.capabilities.has('svg_canvas');
 
     const sessionId = `sess_${crypto.randomUUID()}`;
-    const nowIso = new Date().toISOString();
+    const sessionStartedAt = new Date();
+    const nowIso = sessionStartedAt.toISOString();
+    const familyTimeZone = getFamilyTimeZone(db);
+    const lastInteractionIso = relation.hasMet
+      ? getLastIsolatedInteractionIso(db, child.id, character.id)
+      : null;
+    const environment = buildCompanionEnvironmentContext({
+      timeZone: familyTimeZone,
+      now: sessionStartedAt,
+      lastInteractionIso,
+      clientType: this.clientType,
+      capabilities: this.capabilities,
+    });
 
     const mcpTools = buildCompanionMcpTools(db, {
       onToolStart: (statusMessage) => {
@@ -228,6 +245,7 @@ export class VoiceSessionController {
       activeWhispers,
       enableCanvasTool: canRenderCanvas,
       enableExternalTools: mcpTools.length > 0,
+      environment,
     };
 
     const systemPrompt = buildCompanionSystemPrompt({

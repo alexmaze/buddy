@@ -5,6 +5,10 @@ import type {
   RelationshipStage,
   WhisperTaskDTO,
 } from '@buddy/shared';
+import {
+  formatCompanionEnvironmentSection,
+  type CompanionEnvironmentContext,
+} from './environmentContext.js';
 
 export interface BuildPromptInput {
   characterName: string;
@@ -18,6 +22,7 @@ export interface BuildPromptInput {
   activeWhispers?: WhisperTaskDTO[];
   enableCanvasTool?: boolean;
   enableExternalTools?: boolean;
+  environment?: CompanionEnvironmentContext;
   bedtimeWrapup: boolean;
   dailyLimitWrapup: boolean;
 }
@@ -125,6 +130,12 @@ export function buildCompanionSystemPrompt(input: BuildPromptInput): string {
     for (const w of input.activeWhispers) {
       lines.push(`  * ${w.goal}`);
     }
+  }
+
+  // Session-level static environment context (built once at session start to preserve prompt cache)
+  if (input.environment) {
+    lines.push('');
+    lines.push(...formatCompanionEnvironmentSection(input.environment));
   }
 
   // Dynamic bedtime / anti-addiction soft wrap-up

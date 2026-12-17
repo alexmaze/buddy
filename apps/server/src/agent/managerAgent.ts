@@ -27,6 +27,11 @@ import {
   safetyAlertsTable,
   sessionsTable,
 } from '../db/schema.js';
+import {
+  buildManagerEnvironmentSection,
+  formatDateInTimeZone,
+  getFamilyTimeZone,
+} from '../services/environmentContext.js';
 import { getGuardrailStatus } from '../services/guardrailService.js';
 import {
   createWhisper,
@@ -173,6 +178,7 @@ function buildCharacterDetailSnapshot(db: BuddyDB, childId: string, characterQue
     .limit(10)
     .all();
 
+  const timeZone = getFamilyTimeZone(db);
   return {
     found: true as const,
     character: {
@@ -205,7 +211,7 @@ function buildCharacterDetailSnapshot(db: BuddyDB, childId: string, characterQue
         : null,
       recentExplorationCards: cards.map((c) => ({
         title: c.title,
-        date: c.createdAt.slice(0, 10),
+        date: formatDateInTimeZone(new Date(c.createdAt), timeZone),
       })),
     },
   };
@@ -244,6 +250,7 @@ function buildChildSettingsSnapshot(db: BuddyDB, childId: string) {
   const guardrail = getGuardrailStatus(db, childId);
   return {
     childName: child?.name ?? '孩子',
+    familyTimezone: getFamilyTimeZone(db),
     subtitleMode: child?.subtitleMode ?? 'pinyin',
     singleSessionReminderMin: child?.singleSessionReminderMin ?? 20,
     dailyLimitMin: child?.dailyLimitMin ?? 45,
@@ -277,6 +284,7 @@ function buildChildOverviewSnapshot(db: BuddyDB, childId: string) {
       effectiveTurns: r.effectiveTurns,
     }));
 
+  const timeZone = getFamilyTimeZone(db);
   const recentSessions = db
     .select()
     .from(sessionsTable)
@@ -285,7 +293,7 @@ function buildChildOverviewSnapshot(db: BuddyDB, childId: string) {
     .limit(10)
     .all()
     .map((s) => ({
-      date: s.startedAt.slice(0, 10),
+      date: formatDateInTimeZone(new Date(s.startedAt), timeZone),
       characterName: charMap.get(s.characterId) ?? s.characterId,
       emotionLabel: s.emotionLabel,
       summaryText: s.summaryText,
@@ -307,7 +315,7 @@ function buildChildOverviewSnapshot(db: BuddyDB, childId: string) {
     .map((c) => ({
       title: c.title,
       characterName: charMap.get(c.characterId) ?? c.characterId,
-      date: c.createdAt.slice(0, 10),
+      date: formatDateInTimeZone(new Date(c.createdAt), timeZone),
     }));
 
   return {
@@ -755,6 +763,8 @@ export async function runManagerChatTurn(
     },
   ];
 
+  const managerBasePrompt = `${MANAGER_SYSTEM_PROMPT}\n\n${buildManagerEnvironmentSection(db)}`;
+
   // Load all prior manager history (excluding the just-inserted user message)
   // and automatically compact older turns when exceeding the model's token budget.
   const allPrior = listManagerMessages(db, childId).slice(0, -1);
@@ -764,14 +774,14 @@ export async function runManagerChatTurn(
     allPriorMessages: allPrior,
     contextWindow: runtime.model.contextWindow,
     maxTokens: runtime.model.maxTokens,
-    systemPrompt: MANAGER_SYSTEM_PROMPT,
+    systemPrompt: managerBasePrompt,
     toolCount: tools.length,
     compactorRuntime: compactorRuntime ?? runtime,
   });
 
   const effectiveSystemPrompt = compactedCtx.summaryText
-    ? `${MANAGER_SYSTEM_PROMPT}\n\n【较早历史对话压缩摘要】\n${compactedCtx.summaryText}`
-    : MANAGER_SYSTEM_PROMPT;
+    ? `${managerBasePrompt}\n\n【较早历史对话压缩摘要】\n${compactedCtx.summaryText}`
+    : managerBasePrompt;
 
   const initialMessages = compactedCtx.keptMessages.map((m) =>
     m.role === 'parent'

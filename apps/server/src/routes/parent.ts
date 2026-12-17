@@ -62,6 +62,11 @@ import {
   exportFullConfigBundle,
   importFullConfigBundle,
 } from '../services/configTransferService.js';
+import {
+  getFamilyTimeZone,
+  isValidTimeZone,
+  saveFamilyTimeZone,
+} from '../services/environmentContext.js';
 import { formatLocalDate, getGuardrailStatus } from '../services/guardrailService.js';
 import { testMcpServerConnection } from '../services/mcpClientService.js';
 import {
@@ -181,13 +186,13 @@ export function registerParentRoutes(
       .limit(40)
       .all();
 
+    const familyTimezone = getFamilyTimeZone(db);
     // Build 7-day emotion barometer
     const days: DailyEmotionPoint[] = [];
     const dayMap = new Map<string, DailyEmotionPoint>();
     for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const dateStr = formatLocalDate(d);
+      const d = new Date(Date.now() - i * 86_400_000);
+      const dateStr = formatLocalDate(d, familyTimezone);
       const point: DailyEmotionPoint = {
         date: dateStr,
         dominantEmotion: 'calm',
@@ -200,7 +205,7 @@ export function registerParentRoutes(
     }
 
     for (const s of sessions) {
-      const dateStr = s.startedAt.slice(0, 10);
+      const dateStr = formatLocalDate(new Date(s.startedAt), familyTimezone);
       const point = dayMap.get(dateStr);
       if (point) {
         point.sessionCount += 1;
@@ -257,6 +262,7 @@ export function registerParentRoutes(
 
     const payload: ParentDashboardDTO = {
       child: childDto,
+      familyTimezone,
       emotionBarometer: days,
       recentSummaries,
       unresolvedAlertCount: unresolvedAlerts.length,
@@ -350,6 +356,22 @@ export function registerParentRoutes(
     return { messages };
   });
 
+  app.put('/api/parent/timezone', pinGuard, async (request, reply) => {
+    const parsed = z
+      .object({
+        familyTimezone: z.string().min(1).max(100),
+      })
+      .safeParse(request.body);
+    if (!parsed.success || !isValidTimeZone(parsed.data.familyTimezone)) {
+      return reply.status(400).send({
+        error: 'INVALID_TIMEZONE',
+        message: '无效的 IANA 时区标识，例如 Asia/Shanghai',
+      });
+    }
+    const saved = saveFamilyTimeZone(db, parsed.data.familyTimezone);
+    return { ok: true, familyTimezone: saved };
+  });
+
   app.put('/api/parent/children/:childId', pinGuard, async (request, reply) => {
     const { childId } = request.params as { childId: string };
     const schema = z.object({
@@ -359,6 +381,7 @@ export function registerParentRoutes(
       dailyLimitMin: z.number().int().min(5).max(240).optional(),
       bedtimeStart: z.string().regex(/^\d{2}:\d{2}$/).optional(),
       bedtimeEnd: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+      familyTimezone: z.string().min(1).max(100).optional(),
     });
 
     const parsed = schema.safeParse(request.body);
@@ -366,12 +389,25 @@ export function registerParentRoutes(
       return reply.status(400).send({ error: 'INVALID_PAYLOAD', details: parsed.error.flatten() });
     }
 
-    db.update(childrenTable)
-      .set(parsed.data)
-      .where(eq(childrenTable.id, childId))
-      .run();
+    const { familyTimezone, ...childPatch } = parsed.data;
+    if (familyTimezone !== undefined) {
+      if (!isValidTimeZone(familyTimezone)) {
+        return reply.status(400).send({
+          error: 'INVALID_TIMEZONE',
+          message: '无效的 IANA 时区标识，例如 Asia/Shanghai',
+        });
+      }
+      saveFamilyTimeZone(db, familyTimezone);
+    }
 
-    return { ok: true };
+    if (Object.keys(childPatch).length > 0) {
+      db.update(childrenTable)
+        .set(childPatch)
+        .where(eq(childrenTable.id, childId))
+        .run();
+    }
+
+    return { ok: true, familyTimezone: getFamilyTimeZone(db) };
   });
 
   app.post('/api/parent/children/:childId/extend', pinGuard, async (request, reply) => {

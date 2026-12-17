@@ -23,6 +23,7 @@ FROM node:24-slim AS runner
 
 WORKDIR /app
 ENV NODE_ENV=production
+ENV TZ=Asia/Shanghai
 ENV PORT=3001
 ENV HOST=0.0.0.0
 ENV DATABASE_PATH=/app/data/buddy.db

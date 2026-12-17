@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import * as SwitchPrimitive from '@radix-ui/react-switch';
-import type {
-  AuditMessageDTO,
-  EmotionLabel,
-  McpSettingsPublicDTO,
-  ModelSettingsPublicDTO,
-  ParentCharacterDTO,
-  ParentDashboardDTO,
-  SafetyAlertDTO,
-  SubtitleMode,
+import {
+  FAMILY_TIMEZONE_PRESETS,
+  type AuditMessageDTO,
+  type EmotionLabel,
+  type McpSettingsPublicDTO,
+  type ModelSettingsPublicDTO,
+  type ParentCharacterDTO,
+  type ParentDashboardDTO,
+  type SafetyAlertDTO,
+  type SubtitleMode,
 } from '@buddy/shared';
 import {
   AlertTriangle,
@@ -129,6 +130,7 @@ export function ParentConsolePage({
   const [singleReminderMin, setSingleReminderMin] = useState(20);
   const [bedtimeStart, setBedtimeStart] = useState('21:00');
   const [bedtimeEnd, setBedtimeEnd] = useState('07:00');
+  const [familyTimezone, setFamilyTimezone] = useState('Asia/Shanghai');
 
   // Security credentials form state
   const [currentPin, setCurrentPin] = useState('');
@@ -172,6 +174,7 @@ export function ParentConsolePage({
       setSingleReminderMin(dash.child.singleSessionReminderMin);
       setBedtimeStart(dash.child.bedtimeStart);
       setBedtimeEnd(dash.child.bedtimeEnd);
+      setFamilyTimezone(dash.familyTimezone || 'Asia/Shanghai');
       setDebugEnabled(Boolean(dash.debugPanelEnabled));
       onDebugPanelEnabledChange?.(Boolean(dash.debugPanelEnabled));
     } catch (err) {
@@ -201,6 +204,7 @@ export function ParentConsolePage({
         singleSessionReminderMin: singleReminderMin,
         bedtimeStart,
         bedtimeEnd,
+        familyTimezone,
       });
       setSaveMessage('已保存孩子档案与防沉迷设置');
       await loadAll();
@@ -685,6 +689,36 @@ export function ParentConsolePage({
                       onChange={(e) => setBedtimeEnd(e.target.value)}
                     />
                   </label>
+
+                  <div className="space-y-1.5 text-sm font-medium sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span>家庭时区（影响伙伴时间感知、夜间休眠与每日时长统计）</span>
+                      <button
+                        type="button"
+                        className="text-xs font-medium text-amber-600 hover:text-amber-700 hover:underline"
+                        onClick={() => {
+                          const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+                          if (detected) setFamilyTimezone(detected);
+                        }}
+                      >
+                        使用当前设备时区
+                      </button>
+                    </div>
+                    <select
+                      value={familyTimezone}
+                      onChange={(e) => setFamilyTimezone(e.target.value)}
+                      className="flex h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm"
+                    >
+                      {!FAMILY_TIMEZONE_PRESETS.some((tz) => tz.id === familyTimezone) && (
+                        <option value={familyTimezone}>{familyTimezone}（当前设备/自定义）</option>
+                      )}
+                      {FAMILY_TIMEZONE_PRESETS.map((tz) => (
+                        <option key={tz.id} value={tz.id}>
+                          {tz.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
                   <div className="flex flex-wrap items-center gap-3 pt-2 sm:col-span-2">
                     <Button type="submit" variant="warm" disabled={saving}>

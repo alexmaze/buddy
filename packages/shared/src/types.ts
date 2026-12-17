@@ -196,8 +196,28 @@ export interface DailyEmotionPoint {
   emotionCounts: Record<EmotionLabel, number>;
 }
 
+export interface FamilyTimeZonePreset {
+  id: string;
+  label: string;
+}
+
+export const FAMILY_TIMEZONE_PRESETS: readonly FamilyTimeZonePreset[] = [
+  { id: 'Asia/Shanghai', label: '中国标准时间（北京 / 上海，UTC+8）' },
+  { id: 'Asia/Hong_Kong', label: '中国香港（UTC+8）' },
+  { id: 'Asia/Taipei', label: '中国台北（UTC+8）' },
+  { id: 'Asia/Singapore', label: '新加坡（UTC+8）' },
+  { id: 'Asia/Tokyo', label: '日本东京（UTC+9）' },
+  { id: 'Australia/Sydney', label: '澳大利亚悉尼（AEST/AEDT）' },
+  { id: 'Europe/London', label: '英国伦敦（GMT/BST）' },
+  { id: 'Europe/Paris', label: '欧洲中部（巴黎 / 柏林）' },
+  { id: 'America/New_York', label: '美国东部（纽约）' },
+  { id: 'America/Los_Angeles', label: '美国西部（洛杉矶）' },
+  { id: 'UTC', label: '协调世界时（UTC）' },
+] as const;
+
 export interface ParentDashboardDTO {
   child: ChildProfileDTO;
+  familyTimezone: string;
   emotionBarometer: DailyEmotionPoint[];
   recentSummaries: SessionSummaryDTO[];
   unresolvedAlertCount: number;
@@ -687,6 +707,7 @@ export type ExportedChildConfig = z.infer<typeof ExportedChildConfigSchema>;
 export const BuddyConfigBundleSchema = z.object({
   schemaVersion: z.literal(1),
   exportedAt: z.string(),
+  familyTimezone: z.string().min(1).max(100).optional(),
   modelSettings: ModelSettingsUpdateSchema.optional(),
   mcpSettings: z
     .object({

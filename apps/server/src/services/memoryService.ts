@@ -7,7 +7,7 @@ import {
   messagesTable,
   sessionsTable,
 } from '../db/schema.js';
-import { formatLocalDate } from './guardrailService.js';
+import { formatDateInTimeZone, getFamilyTimeZone } from './environmentContext.js';
 
 export const EMPTY_MEMORY: CharacterMemory = {
   likes: [],
@@ -52,7 +52,7 @@ export function getOrCreateRelation(
     )
     .get();
 
-  const today = formatLocalDate();
+  const today = formatDateInTimeZone(new Date(), getFamilyTimeZone(db));
   if (existing) {
     if (existing.todayStatusDate !== today && defaultDailyStatus) {
       db.update(childCharacterRelationsTable)

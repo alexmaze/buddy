@@ -17,6 +17,11 @@ import {
   sessionsTable,
 } from '../db/schema.js';
 import {
+  buildPostSessionTimeHint,
+  formatDateInTimeZone,
+  getFamilyTimeZone,
+} from './environmentContext.js';
+import {
   computeRelationshipStage,
   getOrCreateRelation,
   mergeUnique,
@@ -186,9 +191,12 @@ export async function processCompletedSession(
     }
   });
 
+  const sessionTimeHint = buildPostSessionTimeHint(db, session.startedAt);
+  const timePrefix = sessionTimeHint ? `${sessionTimeHint}\n\n` : '';
+
   try {
     await analyzer.prompt(
-      `请分析以下对话并输出 JSON：\n\n${transcript}${existingMemHint}${whisperHint}`,
+      `${timePrefix}请分析以下对话并输出 JSON：\n\n${transcript}${existingMemHint}${whisperHint}`,
     );
   } finally {
     unsub();
@@ -282,10 +290,11 @@ export async function processCompletedSession(
     const charName = charRow?.name ?? '成长伙伴';
     const validIds = new Set(activeWhispers.map((w) => w.id));
 
+    const progressDate = formatDateInTimeZone(new Date(now), getFamilyTimeZone(db));
     for (const item of parsed.whisperProgress) {
       if (item.mentioned && validIds.has(item.whisperId)) {
         appendWhisperProgress(db, item.whisperId, {
-          date: now.slice(0, 10),
+          date: progressDate,
           sessionId: session.id,
           characterId: session.characterId,
           characterName: charName,
