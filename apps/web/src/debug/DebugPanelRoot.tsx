@@ -132,23 +132,9 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
         title="打开 Debug 面板 (Ctrl+Shift+D)"
         className="fixed right-3 bottom-3 z-[60] flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-900/90 px-3 py-1.5 font-mono text-xs text-slate-200 shadow-lg backdrop-blur transition hover:border-sky-500/60 hover:bg-slate-900"
       >
-        <span
-          className={`h-2 w-2 rounded-full ${
-            runningCount > 0
-              ? 'bg-sky-400 animate-pulse'
-              : connected
-                ? 'bg-emerald-400'
-                : 'bg-rose-400'
-          }`}
-        />
+        <span className="h-2 w-2 rounded-full bg-slate-400" />
         <Bug className="h-3.5 w-3.5 text-sky-400" />
         <span>Debug</span>
-        <span className="text-slate-400">({traces.length})</span>
-        {latestTtft !== undefined && (
-          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-amber-300">
-            {formatMs(latestTtft)}
-          </span>
-        )}
       </button>
     );
   }

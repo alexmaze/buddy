@@ -52,39 +52,70 @@ export async function runTextCompletion(
   return output;
 }
 
+function findBalancedJsonObjects(text: string): string[] {
+  const results: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const start = text.indexOf('{', i);
+    if (start === -1) break;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let foundEnd = -1;
+    for (let j = start; j < text.length; j++) {
+      const ch = text[j]!;
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === '{') {
+        depth++;
+      } else if (ch === '}') {
+        depth--;
+        if (depth === 0) {
+          foundEnd = j;
+          break;
+        }
+      }
+    }
+    if (foundEnd !== -1) {
+      results.push(text.slice(start, foundEnd + 1));
+      i = foundEnd + 1;
+    } else {
+      break;
+    }
+  }
+  return results;
+}
+
 /**
- * Extracts the first balanced JSON object `{ ... }` from an LLM response
+ * Extracts the first valid balanced JSON object `{ ... }` from an LLM response
  * (tolerating markdown code fences and surrounding prose).
  */
 export function extractJsonObject(raw: string): string | null {
-  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = (fenced ? fenced[1]! : raw).trim();
-  const start = candidate.indexOf('{');
-  if (start === -1) return null;
+  const candidates: string[] = [];
+  for (const match of raw.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)) {
+    if (match[1]) candidates.push(match[1].trim());
+  }
+  candidates.push(raw.trim());
 
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let i = start; i < candidate.length; i++) {
-    const ch = candidate[i]!;
-    if (inString) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === '\\') {
-        escaped = true;
-      } else if (ch === '"') {
-        inString = false;
-      }
-      continue;
-    }
-    if (ch === '"') {
-      inString = true;
-    } else if (ch === '{') {
-      depth++;
-    } else if (ch === '}') {
-      depth--;
-      if (depth === 0) {
-        return candidate.slice(start, i + 1);
+  for (const text of candidates) {
+    for (const slice of findBalancedJsonObjects(text)) {
+      try {
+        const parsed = JSON.parse(slice);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return slice;
+        }
+      } catch {
+        // continue scanning later `{...}` candidates
       }
     }
   }

@@ -346,7 +346,7 @@ async function summarizeManagerTurns(
     return null;
   }
 
-  return output.trim() || previousSummary || '家长与管理者 AI 讨论了孩子近期成长与引导安排。';
+  return output.trim() || null;
 }
 
 export interface ManagerCompactionResult {

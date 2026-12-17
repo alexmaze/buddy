@@ -286,8 +286,11 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
     setServers(settings.servers.map(mapPublicToEditable));
   }, [settings]);
 
-  const updateServer = (id: string, updater: (prev: EditableMcpServer) => EditableMcpServer) => {
-    setServers((prev) => prev.map((s) => (s.id === id ? updater(s) : s)));
+  const updateServer = (
+    localKey: string,
+    updater: (prev: EditableMcpServer) => EditableMcpServer,
+  ) => {
+    setServers((prev) => prev.map((s) => (s.localKey === localKey ? updater(s) : s)));
   };
 
   const handleAddServer = () => {
@@ -315,14 +318,14 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
     setSaveError(null);
   };
 
-  const handleDeleteServer = (id: string) => {
-    setServers((prev) => prev.filter((s) => s.id !== id));
+  const handleDeleteServer = (localKey: string) => {
+    setServers((prev) => prev.filter((s) => s.localKey !== localKey));
     setSaveMessage(null);
     setSaveError(null);
   };
 
-  const handleToggleTool = (serverId: string, toolName: string) => {
-    updateServer(serverId, (s) => {
+  const handleToggleTool = (localKey: string, toolName: string) => {
+    updateServer(localKey, (s) => {
       const set = new Set(s.disabledTools);
       if (set.has(toolName)) {
         set.delete(toolName);
@@ -333,8 +336,8 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
     });
   };
 
-  const handleSetAllTools = (serverId: string, enableAll: boolean) => {
-    updateServer(serverId, (s) => ({
+  const handleSetAllTools = (localKey: string, enableAll: boolean) => {
+    updateServer(localKey, (s) => ({
       ...s,
       disabledTools: enableAll ? [] : s.cachedTools.map((t) => t.name),
     }));
@@ -347,6 +350,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
     try {
       const payload = { servers: servers.map(toServerInput) };
       const updated = await api.saveMcpSettings(pinToken, payload);
+      skipNextSyncRef.current = true;
       onUpdated(updated);
       setServers(updated.servers.map(mapPublicToEditable));
       setSaveMessage('已保存 MCP 工具配置（儿童端新会话自动热生效）。');
@@ -358,7 +362,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
   };
 
   const handleTestAndSync = async (server: EditableMcpServer) => {
-    setTestingId(server.id);
+    setTestingId(server.localKey);
     setSaveError(null);
     try {
       const input = toServerInput(server);
@@ -366,16 +370,16 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
         serverId: server.id,
         server: input,
       });
-      setTestResults((prev) => ({ ...prev, [server.id]: result }));
+      setTestResults((prev) => ({ ...prev, [server.localKey]: result }));
       if (result.ok) {
-        updateServer(server.id, (s) => ({
+        updateServer(server.localKey, (s) => ({
           ...s,
           cachedTools: result.tools,
           lastSyncedAt: new Date().toISOString(),
           lastError: null,
         }));
       } else {
-        updateServer(server.id, (s) => ({
+        updateServer(server.localKey, (s) => ({
           ...s,
           lastError: result.error ?? '连接失败',
         }));
@@ -389,7 +393,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
     } catch (err) {
       setTestResults((prev) => ({
         ...prev,
-        [server.id]: {
+        [server.localKey]: {
           ok: false,
           latencyMs: 0,
           tools: [],
@@ -529,7 +533,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
       ) : (
         <div className="space-y-4">
           {servers.map((server) => {
-            const testRes = testResults[server.id];
+            const testRes = testResults[server.localKey];
             const disabledSet = new Set(server.disabledTools);
             const activeCount = server.cachedTools.filter((t) => !disabledSet.has(t.name)).length;
 
@@ -543,7 +547,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                           type="checkbox"
                           checked={server.enabled}
                           onChange={(e) =>
-                            updateServer(server.id, (s) => ({ ...s, enabled: e.target.checked }))
+                            updateServer(server.localKey, (s) => ({ ...s, enabled: e.target.checked }))
                           }
                           className="h-4 w-4 rounded border-slate-300 accent-amber-500"
                         />
@@ -567,20 +571,20 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                         type="button"
                         variant="outline"
                         size="sm"
-                        disabled={testingId === server.id || !server.url.trim()}
+                        disabled={testingId === server.localKey || !server.url.trim()}
                         onClick={() => void handleTestAndSync(server)}
                       >
                         <RefreshCw
-                          className={`h-3.5 w-3.5 ${testingId === server.id ? 'animate-spin' : ''}`}
+                          className={`h-3.5 w-3.5 ${testingId === server.localKey ? 'animate-spin' : ''}`}
                         />
-                        {testingId === server.id ? '连接中...' : '测试连接 & 拉取工具'}
+                        {testingId === server.localKey ? '连接中...' : '测试连接 & 拉取工具'}
                       </Button>
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
                         className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                        onClick={() => handleDeleteServer(server.id)}
+                        onClick={() => handleDeleteServer(server.localKey)}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -595,7 +599,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                       <Input
                         value={server.name}
                         onChange={(e) =>
-                          updateServer(server.id, (s) => ({ ...s, name: e.target.value }))
+                          updateServer(server.localKey, (s) => ({ ...s, name: e.target.value }))
                         }
                         placeholder="如：Tavily 联网搜索"
                       />
@@ -606,7 +610,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                         value={server.id}
                         disabled={!server.isNew}
                         onChange={(e) =>
-                          updateServer(server.id, (s) => ({ ...s, id: e.target.value }))
+                          updateServer(server.localKey, (s) => ({ ...s, id: e.target.value }))
                         }
                         placeholder="tavily-search"
                       />
@@ -616,7 +620,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                       <select
                         value={server.transport}
                         onChange={(e) =>
-                          updateServer(server.id, (s) => ({
+                          updateServer(server.localKey, (s) => ({
                             ...s,
                             transport: e.target.value as McpTransport,
                           }))
@@ -637,7 +641,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                         step={1000}
                         value={server.timeoutMs}
                         onChange={(e) =>
-                          updateServer(server.id, (s) => ({
+                          updateServer(server.localKey, (s) => ({
                             ...s,
                             timeoutMs: Number(e.target.value) || 15_000,
                           }))
@@ -651,7 +655,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                     <Input
                       value={server.url}
                       onChange={(e) =>
-                        updateServer(server.id, (s) => ({ ...s, url: e.target.value }))
+                        updateServer(server.localKey, (s) => ({ ...s, url: e.target.value }))
                       }
                       placeholder="https://mcp.example.com/mcp"
                       className="font-mono text-xs"
@@ -671,7 +675,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                         size="sm"
                         className="h-7 px-2 text-xs"
                         onClick={() =>
-                          updateServer(server.id, (s) => ({
+                          updateServer(server.localKey, (s) => ({
                             ...s,
                             headers: [
                               ...s.headers,
@@ -705,7 +709,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                               autoComplete="off"
                               value={h.key}
                               onChange={(e) =>
-                                updateServer(server.id, (s) => ({
+                                updateServer(server.localKey, (s) => ({
                                   ...s,
                                   headers: s.headers.map((row) =>
                                     row.rowId === h.rowId
@@ -730,7 +734,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                                   type="button"
                                   className="ml-2 shrink-0 text-amber-600 hover:underline"
                                   onClick={() =>
-                                    updateServer(server.id, (s) => ({
+                                    updateServer(server.localKey, (s) => ({
                                       ...s,
                                       headers: s.headers.map((row) =>
                                         row.rowId === h.rowId
@@ -749,7 +753,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                                 autoComplete={h.isSecret ? 'new-password' : 'off'}
                                 value={h.value}
                                 onChange={(e) =>
-                                  updateServer(server.id, (s) => ({
+                                  updateServer(server.localKey, (s) => ({
                                     ...s,
                                     headers: s.headers.map((row) =>
                                       row.rowId === h.rowId
@@ -768,7 +772,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                               size="sm"
                               className="h-9 px-2 text-slate-400 hover:text-rose-600"
                               onClick={() =>
-                                updateServer(server.id, (s) => ({
+                                updateServer(server.localKey, (s) => ({
                                   ...s,
                                   headers: s.headers.filter((row) => row.rowId !== h.rowId),
                                 }))
@@ -829,7 +833,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                           <button
                             type="button"
                             className="text-xs text-amber-600 hover:underline"
-                            onClick={() => handleSetAllTools(server.id, true)}
+                            onClick={() => handleSetAllTools(server.localKey, true)}
                           >
                             全选
                           </button>
@@ -837,7 +841,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                           <button
                             type="button"
                             className="text-xs text-slate-500 hover:underline"
-                            onClick={() => handleSetAllTools(server.id, false)}
+                            onClick={() => handleSetAllTools(server.localKey, false)}
                           >
                             全不选
                           </button>
@@ -865,7 +869,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                               <input
                                 type="checkbox"
                                 checked={checked}
-                                onChange={() => handleToggleTool(server.id, tool.name)}
+                                onChange={() => handleToggleTool(server.localKey, tool.name)}
                                 className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 accent-amber-500"
                               />
                               <div className="min-w-0 flex-1">

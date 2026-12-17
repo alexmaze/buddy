@@ -90,6 +90,7 @@ export function registerDebugRoutes(
         traces: store.listTraces(),
         maxCapacity: store.capacity,
       });
+      if (cleaned) return;
 
       unsubscribe = store.subscribe(writeEvent);
       unsubDispose = store.onDispose(() => {

@@ -73,26 +73,36 @@ export class MicVadRecorder {
         },
       });
     } catch (err) {
-      this.starting = false;
-      throw err;
-    }
-
-    // If stop() was called while getUserMedia was pending, release tracks immediately
-    if (gen !== this.startGen) {
-      stream.getTracks().forEach((t) => t.stop());
-      this.starting = false;
+      if (gen === this.startGen) {
+        this.starting = false;
+        throw err;
+      }
       return;
     }
 
-    this.mediaStream = stream;
-    const ctx = new AudioContext();
-    this.audioCtx = ctx;
+    // If stop() or a newer start() ran while getUserMedia was pending, release tracks
+    // without touching the newer start's `this.starting` state.
+    if (gen !== this.startGen) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
 
-    const source = ctx.createMediaStreamSource(stream);
-    const processor = ctx.createScriptProcessor(4096, 1, 1);
-    this.processor = processor;
-    this.active = true;
-    this.starting = false;
+    let ctx: AudioContext;
+    let source: MediaStreamAudioSourceNode;
+    let processor: ScriptProcessorNode;
+    try {
+      this.mediaStream = stream;
+      ctx = new AudioContext();
+      this.audioCtx = ctx;
+      source = ctx.createMediaStreamSource(stream);
+      processor = ctx.createScriptProcessor(4096, 1, 1);
+      this.processor = processor;
+      this.active = true;
+      this.starting = false;
+    } catch (err) {
+      this.stop();
+      throw err;
+    }
 
     // Optional browser SpeechRecognition fallback when server runs in zero-key mock mode
     const SpeechRecognitionCtor =

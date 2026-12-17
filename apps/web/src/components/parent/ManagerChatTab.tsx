@@ -171,7 +171,8 @@ export function ManagerChatTab({
   const navigate = useNavigate();
   const [messages, setMessages] = useState<ManagerMessageDTO[]>([]);
   const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
+  const [sendingByChild, setSendingByChild] = useState<Record<string, boolean>>({});
+  const sending = Boolean(sendingByChild[childId]);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const activeChildIdRef = useRef(childId);
   activeChildIdRef.current = childId;
@@ -231,11 +232,17 @@ export function ManagerChatTab({
     const prevDraft = draft;
     setDraft('');
     setSendError(null);
-    setSending(true);
+    setSendingByChild((prev) => ({ ...prev, [targetChildId]: true }));
     try {
       const res = await api.sendManagerMessage(pinToken, targetChildId, content);
       if (activeChildIdRef.current === targetChildId) {
-        setMessages((prev) => [...prev, res.userMessage, res.replyMessage]);
+        setMessages((prev) => {
+          const existingIds = new Set(prev.map((m) => m.id));
+          const additions = [res.userMessage, res.replyMessage].filter(
+            (m) => !existingIds.has(m.id),
+          );
+          return additions.length > 0 ? [...prev, ...additions] : prev;
+        });
       }
       if (
         res.replyMessage.toolActions.some(
@@ -253,13 +260,22 @@ export function ManagerChatTab({
         setSendError(err instanceof Error ? err.message : '发送失败，请稍后重试');
       }
     } finally {
-      setSending(false);
+      setSendingByChild((prev) => ({ ...prev, [targetChildId]: false }));
     }
   };
 
   const handleClear = async () => {
-    await api.clearManagerMessages(pinToken, childId);
-    setMessages([]);
+    const targetChildId = childId;
+    try {
+      await api.clearManagerMessages(pinToken, targetChildId);
+      if (activeChildIdRef.current === targetChildId) {
+        setMessages([]);
+      }
+    } catch (err) {
+      if (activeChildIdRef.current === targetChildId) {
+        setSendError(err instanceof Error ? err.message : '清空对话失败');
+      }
+    }
   };
 
   const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {

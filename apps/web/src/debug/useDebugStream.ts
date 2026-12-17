@@ -17,6 +17,7 @@ export function useDebugStream(enabled: boolean): UseDebugStreamResult {
   useEffect(() => {
     if (!enabled) {
       setConnected(false);
+      setTraces([]);
       return;
     }
 

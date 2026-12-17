@@ -101,6 +101,7 @@ export function ChildRosterProvider({ children }: { children: ReactNode }) {
     } finally {
       if (seq === requestSeqRef.current) {
         setLoading(false);
+        setSwitchingChild(false);
       }
     }
   }, [loadCharactersForChild]);
@@ -132,6 +133,7 @@ export function ChildRosterProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         if (seq === requestSeqRef.current) {
+          setLoading(false);
           setSwitchingChild(false);
         }
       }

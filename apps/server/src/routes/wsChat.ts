@@ -78,16 +78,27 @@ export function registerWsChatRoute(
       }
 
       // Fast-path synchronous events must not wait behind an active LLM/TTS turn
-      if (event.type === 'client.hello') {
-        controller.setClientHello(event.clientType, event.capabilities);
-        return;
-      }
-      if (event.type === 'audio.chunk') {
-        controller.handleAudioChunk(event.data);
-        return;
-      }
-      if (event.type === 'barge_in') {
-        controller.handleBargeIn();
+      if (
+        event.type === 'client.hello' ||
+        event.type === 'audio.chunk' ||
+        event.type === 'barge_in'
+      ) {
+        try {
+          if (event.type === 'client.hello') {
+            controller.setClientHello(event.clientType, event.capabilities);
+          } else if (event.type === 'audio.chunk') {
+            controller.handleAudioChunk(event.data);
+          } else {
+            controller.handleBargeIn();
+          }
+        } catch (err) {
+          app.log.error({ err }, 'WebSocket fast-path event handling error');
+          sendEvent(socket, {
+            type: 'error',
+            code: 'INTERNAL_ERROR',
+            message: err instanceof Error ? err.message : '服务处理异常',
+          });
+        }
         return;
       }
 

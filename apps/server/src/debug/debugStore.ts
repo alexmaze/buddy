@@ -542,12 +542,10 @@ export class DebugTraceStore {
 
   private onVoiceBargeIn(ev: Extract<DebugTelemetryEvent, { type: 'voice.barge_in' }>): void {
     const trace = this.resolveTargetTrace(undefined, ev.sessionId);
-    if (!trace) return;
+    if (!trace || trace.status !== 'running') return;
     const voice = this.ensureVoiceMetrics(trace);
     voice.bargeInAt = ev.timestamp;
-    if (trace.status === 'running') {
-      trace.status = 'aborted';
-    }
+    trace.status = 'aborted';
     this.broadcast({ type: 'trace.upsert', trace });
   }
 

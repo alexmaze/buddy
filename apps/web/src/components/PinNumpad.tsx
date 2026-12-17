@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Delete, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -25,34 +25,40 @@ export function PinNumpad({
   onClearError,
 }: PinNumpadProps) {
   const [digits, setDigits] = useState<string>('');
+  const digitsRef = useRef<string>('');
 
   useEffect(() => {
+    digitsRef.current = '';
     setDigits('');
   }, [resetSignal]);
 
   const appendDigit = useCallback(
     (d: string) => {
-      if (loading || digits.length >= PIN_LENGTH) return;
+      if (loading || digitsRef.current.length >= PIN_LENGTH) return;
       onClearError?.();
-      const next = digits + d;
+      const next = digitsRef.current + d;
+      digitsRef.current = next;
       setDigits(next);
       if (next.length === PIN_LENGTH) {
         // Defer callback so the 4th dot renders before submitting
         queueMicrotask(() => onComplete(next));
       }
     },
-    [digits, loading, onComplete, onClearError],
+    [loading, onComplete, onClearError],
   );
 
   const handleBackspace = useCallback(() => {
     if (loading) return;
     onClearError?.();
-    setDigits((prev) => prev.slice(0, -1));
+    const next = digitsRef.current.slice(0, -1);
+    digitsRef.current = next;
+    setDigits(next);
   }, [loading, onClearError]);
 
   const handleClear = useCallback(() => {
     if (loading) return;
     onClearError?.();
+    digitsRef.current = '';
     setDigits('');
   }, [loading, onClearError]);
 

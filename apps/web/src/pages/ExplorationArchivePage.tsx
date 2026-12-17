@@ -14,12 +14,35 @@ const STAGE_LABEL: Record<string, string> = {
 };
 
 function buildSafePrintHtml(rawHtml: string): string {
-  const cspMeta = `<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'">`;
-  const stripped = rawHtml.replace(/<script\b[\s\S]*?<\/script>/gi, '');
-  if (/<head\b[^>]*>/i.test(stripped)) {
-    return stripped.replace(/<head\b[^>]*>/i, (m) => `${m}${cspMeta}`);
-  }
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8">${cspMeta}</head><body>${stripped}</body></html>`;
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(rawHtml, 'text/html');
+
+  // Remove executable / active elements and untrusted meta directives
+  doc
+    .querySelectorAll('script, iframe, object, embed, base, meta[http-equiv]')
+    .forEach((el) => el.remove());
+
+  // Strip inline event handlers and javascript: URLs from all elements
+  doc.querySelectorAll('*').forEach((el) => {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      const val = attr.value.trim().toLowerCase();
+      if (
+        name.startsWith('on') ||
+        ((name === 'href' || name === 'src' || name === 'xlink:href' || name === 'action') &&
+          val.startsWith('javascript:'))
+      ) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  });
+
+  const styles = Array.from(doc.head.querySelectorAll('style'))
+    .map((s) => s.outerHTML)
+    .join('\n');
+  const cspMeta =
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data: https: http:; font-src data: https: http:;">';
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8">${cspMeta}${styles}</head><body>${doc.body.innerHTML}</body></html>`;
 }
 
 function printCardHtml(card: ExplorationCardDTO) {

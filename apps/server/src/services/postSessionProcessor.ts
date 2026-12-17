@@ -114,7 +114,8 @@ export async function processCompletedSession(
     .run();
   if (claim.changes !== 1) return;
 
-  const msgs = db
+  try {
+    const msgs = db
     .select()
     .from(messagesTable)
     .where(eq(messagesTable.sessionId, sessionId))
@@ -170,21 +171,11 @@ export async function processCompletedSession(
   const sessionTimeHint = buildPostSessionTimeHint(db, session.startedAt);
   const timePrefix = sessionTimeHint ? `${sessionTimeHint}\n\n` : '';
 
-  let rawResponse = '';
-  try {
-    rawResponse = await runTextCompletion(runtime, {
-      sessionId: `post_${sessionId}`,
-      systemPrompt: ANALYZER_SYSTEM_PROMPT,
-      prompt: `${timePrefix}请分析以下对话并输出 JSON：\n\n${transcript}${existingMemHint}${whisperHint}`,
-    });
-  } catch (err) {
-    // Release claim so a later retry can summarize this session
-    db.update(sessionsTable)
-      .set({ status: 'active' })
-      .where(and(eq(sessionsTable.id, sessionId), eq(sessionsTable.status, 'summarizing')))
-      .run();
-    throw err;
-  }
+  const rawResponse = await runTextCompletion(runtime, {
+    sessionId: `post_${sessionId}`,
+    systemPrompt: ANALYZER_SYSTEM_PROMPT,
+    prompt: `${timePrefix}请分析以下对话并输出 JSON：\n\n${transcript}${existingMemHint}${whisperHint}`,
+  });
 
   let parsed = AnalysisResultSchema.parse({});
   try {
@@ -302,4 +293,12 @@ export async function processCompletedSession(
       }
     }
   });
+  } catch (err) {
+    // Release claim if any post-claim step fails so a later retry can summarize this session
+    db.update(sessionsTable)
+      .set({ status: 'active' })
+      .where(and(eq(sessionsTable.id, sessionId), eq(sessionsTable.status, 'summarizing')))
+      .run();
+    throw err;
+  }
 }

@@ -47,6 +47,7 @@ export function ChildChatPage() {
   const [showTextBar, setShowTextBar] = useState(false);
   const [draftText, setDraftText] = useState('');
   const [extendDialogOpen, setExtendDialogOpen] = useState(false);
+  const holdPointerIdRef = useRef<number | null>(null);
 
   const activeChar =
     characters.find((c) => c.slug === slug) ??
@@ -55,10 +56,10 @@ export function ChildChatPage() {
 
   // Redirect back to Buddy Hub if no child is selected or slug is invalid/hidden
   useEffect(() => {
-    if (!loading && (!child || (characters.length > 0 && !activeChar))) {
+    if (!loading && (!child || !activeChar)) {
       navigate('/', { replace: true });
     }
-  }, [loading, child, characters.length, activeChar, navigate]);
+  }, [loading, child, activeChar, navigate]);
 
   const subtitleMode: SubtitleMode = child?.subtitleMode ?? 'pinyin';
 
@@ -182,7 +183,9 @@ export function ChildChatPage() {
         type="button"
         disabled={session.guardrailLocked || !session.connected}
         onPointerDown={(e) => {
+          if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
           e.preventDefault();
+          holdPointerIdRef.current = e.pointerId;
           try {
             e.currentTarget.setPointerCapture(e.pointerId);
           } catch {
@@ -190,10 +193,14 @@ export function ChildChatPage() {
           }
           void session.startHoldToTalk();
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
+          if (holdPointerIdRef.current !== e.pointerId) return;
+          holdPointerIdRef.current = null;
           session.stopHoldToTalk();
         }}
-        onPointerCancel={() => {
+        onPointerCancel={(e) => {
+          if (holdPointerIdRef.current !== e.pointerId) return;
+          holdPointerIdRef.current = null;
           session.stopHoldToTalk();
         }}
         className={cn(
@@ -309,7 +316,7 @@ export function ChildChatPage() {
         )}
 
         {session.canvas ? (
-          <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5 lg:grid lg:grid-cols-[260px_1fr] lg:items-stretch lg:gap-4">
+          <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5 lg:grid lg:grid-cols-[260px_1fr] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch lg:gap-4">
             {/* Mobile compact companion + subtitle strip */}
             <div className="flex shrink-0 items-start gap-2.5 rounded-2xl border border-white/85 bg-white/85 px-3 py-2 shadow-xs backdrop-blur-xs lg:hidden">
               <CharacterAvatar
