@@ -121,6 +121,14 @@ export class CompanionAgentSession {
       if (signal.aborted) {
         wasAborted = true;
       }
+      if (
+        event.type === 'message_update' &&
+        event.assistantMessageEvent.type === 'text_start'
+      ) {
+        // Reset expression-tag parser for each new assistant text block (e.g. after tool calls)
+        rawBuffer = '';
+        tagParsed = false;
+      }
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
         const delta = event.assistantMessageEvent.delta;
         if (!tagParsed) {

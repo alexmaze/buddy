@@ -153,7 +153,11 @@ async function withMcpClient<T>(
     try {
       return await tryTransport('streamable-http');
     } catch (streamableErr) {
-      if (signal.aborted) {
+      const statusCode =
+        streamableErr && typeof streamableErr === 'object' && 'code' in streamableErr
+          ? (streamableErr as { code?: unknown }).code
+          : undefined;
+      if (signal.aborted || statusCode === 401 || statusCode === 403) {
         throw streamableErr;
       }
       return await tryTransport('sse');

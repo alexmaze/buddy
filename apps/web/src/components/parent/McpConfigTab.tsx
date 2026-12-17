@@ -690,6 +690,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                         {server.headers.map((h) => (
                           <div key={h.rowId} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
                             <Input
+                              autoComplete="off"
                               value={h.key}
                               onChange={(e) =>
                                 updateServer(server.id, (s) => ({
@@ -733,6 +734,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                             ) : (
                               <Input
                                 type={h.isSecret ? 'password' : 'text'}
+                                autoComplete={h.isSecret ? 'new-password' : 'off'}
                                 value={h.value}
                                 onChange={(e) =>
                                   updateServer(server.id, (s) => ({
