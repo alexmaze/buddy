@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Sparkles, Lock } from 'lucide-react';
 import { PwaInstallBanner } from '@/components/PwaInstallPrompt';
+import { ThemeCycleButton } from '@/components/ThemeToggle';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
@@ -8,9 +9,6 @@ import { api } from '@/lib/api';
 interface LoginPageProps {
   onSuccess: () => void;
 }
-
-const WARM_LOGIN_BACKGROUND =
-  'radial-gradient(circle at 20% 8%, #FEF3C766 0%, transparent 46%), radial-gradient(circle at 82% 16%, #E0F2FE77 0%, transparent 46%), radial-gradient(circle at 50% 92%, #FFE4E633 0%, transparent 50%), #FFFDF7';
 
 export function LoginPage({ onSuccess }: LoginPageProps) {
   const [password, setPassword] = useState('');
@@ -32,19 +30,19 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
   };
 
   return (
-    <div
-      className="flex min-h-dvh flex-col items-center justify-center gap-4 px-4 py-8 sm:p-6"
-      style={{ background: WARM_LOGIN_BACKGROUND }}
-    >
-      <Card className="w-full max-w-md rounded-3xl border border-white/90 bg-white/85 shadow-[0_12px_40px_rgb(15,23,42,0.06)] backdrop-blur-md">
+    <div className="bg-buddy-hub relative flex min-h-dvh flex-col items-center justify-center gap-4 px-4 py-8 sm:p-6">
+      <div className="fixed right-4 top-4 z-20 sm:right-6 sm:top-6">
+        <ThemeCycleButton />
+      </div>
+      <Card className="w-full max-w-md rounded-3xl border border-white/90 bg-white/85 shadow-[0_12px_40px_rgb(15,23,42,0.06)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_14px_44px_rgb(0,0,0,0.45)]">
         <CardHeader className="items-center text-center pb-4">
-          <div className="mb-2 flex h-15 w-15 items-center justify-center rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-900 shadow-lg shadow-amber-400/30 ring-4 ring-white">
+          <div className="mb-2 flex h-15 w-15 items-center justify-center rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-900 shadow-lg shadow-amber-400/30 ring-4 ring-white dark:ring-slate-800">
             <Sparkles className="h-7 w-7" />
           </div>
-          <CardTitle className="text-2xl font-extrabold tracking-tight text-slate-900">
+          <CardTitle className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
             小小世界
           </CardTitle>
-          <CardDescription className="text-slate-500">
+          <CardDescription className="text-slate-500 dark:text-slate-400">
             家庭专属空间 · 一次登录后持久保持
           </CardDescription>
         </CardHeader>
@@ -57,7 +55,7 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
                 placeholder="输入家庭访问密码"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="h-11 rounded-full border-slate-200/80 bg-white/90 pl-10 pr-4 shadow-2xs"
+                className="h-11 rounded-full pl-10 pr-4"
                 autoFocus
               />
             </div>

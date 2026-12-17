@@ -49,8 +49,8 @@ export function DialogContent({
   const isScoped = Boolean(container);
 
   const overlayClassName = isScoped
-    ? 'pointer-events-auto absolute inset-0 bg-slate-900/45 backdrop-blur-xs'
-    : 'fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs';
+    ? 'pointer-events-auto absolute inset-0 bg-slate-900/45 dark:bg-slate-950/70 backdrop-blur-xs'
+    : 'fixed inset-0 z-50 bg-slate-900/45 dark:bg-slate-950/70 backdrop-blur-xs';
 
   return (
     <DialogPrimitive.Portal container={container ?? undefined}>
@@ -92,14 +92,14 @@ export function DialogContent({
         }}
         className={cn(
           isScoped
-            ? 'pointer-events-auto absolute left-1/2 top-1/2 w-[92%] max-w-lg max-h-[92%] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-white/90 bg-white/95 p-6 shadow-2xl shadow-slate-900/12 backdrop-blur-lg focus:outline-none'
-            : 'fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-lg max-h-[92vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-white/90 bg-white/95 p-6 shadow-2xl shadow-slate-900/12 backdrop-blur-lg focus:outline-none',
+            ? 'pointer-events-auto absolute left-1/2 top-1/2 w-[92%] max-w-lg max-h-[92%] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-white/90 bg-white/95 p-6 text-slate-900 shadow-2xl shadow-slate-900/12 backdrop-blur-lg focus:outline-none dark:border-slate-700/80 dark:bg-slate-900/95 dark:text-slate-100 dark:shadow-black/50'
+            : 'fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-lg max-h-[92vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-white/90 bg-white/95 p-6 text-slate-900 shadow-2xl shadow-slate-900/12 backdrop-blur-lg focus:outline-none dark:border-slate-700/80 dark:bg-slate-900/95 dark:text-slate-100 dark:shadow-black/50',
           className,
         )}
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer">
+        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer">
           <X className="h-4 w-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
@@ -117,7 +117,7 @@ export function DialogTitle({
   ...props
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>) {
   return (
-    <DialogPrimitive.Title className={cn('text-lg font-bold text-slate-900', className)} {...props} />
+    <DialogPrimitive.Title className={cn('text-lg font-bold text-slate-900 dark:text-slate-100', className)} {...props} />
   );
 }
 
@@ -126,6 +126,6 @@ export function DialogDescription({
   ...props
 }: React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>) {
   return (
-    <DialogPrimitive.Description className={cn('text-sm text-slate-500', className)} {...props} />
+    <DialogPrimitive.Description className={cn('text-sm text-slate-500 dark:text-slate-400', className)} {...props} />
   );
 }

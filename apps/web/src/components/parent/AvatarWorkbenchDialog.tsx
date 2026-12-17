@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { useTheme } from '@/contexts/ThemeContext';
 import { api } from '@/lib/api';
 
 interface AvatarWorkbenchDialogProps {
@@ -73,6 +74,7 @@ export function AvatarWorkbenchDialog({
   character,
   onApplied,
 }: AvatarWorkbenchDialogProps) {
+  const { isDark } = useTheme();
   const [appearancePrompt, setAppearancePrompt] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [revisionText, setRevisionText] = useState('');
@@ -207,9 +209,9 @@ export function AvatarWorkbenchDialog({
 
         <div className="space-y-4">
           {/* 1. Appearance description & style tags */}
-          <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3">
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3 dark:border-slate-700/80 dark:bg-slate-800/70">
             <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-semibold text-slate-700">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                 外貌与风格说明（应用后会自动记住，下次可继续修改）
               </label>
               <span className="text-[11px] text-slate-400">
@@ -222,11 +224,11 @@ export function AvatarWorkbenchDialog({
               onChange={(e) => setAppearancePrompt(e.target.value)}
               disabled={isBusy}
               placeholder={`例如：冷峻的深蓝银色科幻机甲领航员，棱角分明的战术头盔与青色发光护目镜，硬朗动漫风；或青衣束发的国风水墨剑客（留空则按「${character.name}」人设自动匹配画风）`}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] font-medium text-slate-500 mr-1">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 mr-1">
                 可选画风（不选则按说明与人设发挥）：
               </span>
               {STYLE_TAG_PRESETS.map((tag) => {
@@ -240,7 +242,7 @@ export function AvatarWorkbenchDialog({
                     className={`rounded-full px-2.5 py-0.5 text-xs transition-colors ${
                       active
                         ? 'bg-amber-500 text-white font-semibold'
-                        : 'bg-white text-slate-600 border border-slate-200 hover:border-amber-300'
+                        : 'bg-white text-slate-600 border border-slate-200 hover:border-amber-300 dark:bg-slate-800/80 dark:text-slate-300 dark:border-slate-700/80 dark:hover:border-amber-500/50'
                     }`}
                   >
                     {tag}
@@ -277,7 +279,7 @@ export function AvatarWorkbenchDialog({
                 {busyMode === 'fallback' ? (
                   <RefreshCw className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Wand2 className="h-3.5 w-3.5 text-slate-500" />
+                  <Wand2 className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
                 )}
                 使用本地默认模板
               </Button>
@@ -286,7 +288,7 @@ export function AvatarWorkbenchDialog({
 
           {/* Error banner */}
           {errorMsg && (
-            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700">
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
@@ -294,10 +296,10 @@ export function AvatarWorkbenchDialog({
 
           {/* 2. Preview area */}
           {preview && previewUrls ? (
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-4 dark:border-slate-700/80 dark:bg-slate-800/80">
               {(preview.draft.summary || preview.modelLabel) && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-medium text-slate-700">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
                     {preview.draft.summary || '当前 7 态预览'}
                   </span>
                   {preview.modelLabel && (
@@ -312,7 +314,9 @@ export function AvatarWorkbenchDialog({
                   <div
                     className="flex h-32 w-32 items-center justify-center rounded-full shadow-md"
                     style={{
-                      background: `radial-gradient(circle at 30% 25%, #FFFFFF 0%, ${character.lore.themeColor}22 100%)`,
+                      background: isDark
+                        ? `radial-gradient(circle at 30% 25%, #1E293B 0%, ${character.lore.themeColor}33 100%)`
+                        : `radial-gradient(circle at 30% 25%, #FFFFFF 0%, ${character.lore.themeColor}22 100%)`,
                       border: `4px solid ${character.lore.themeColor}55`,
                     }}
                   >
@@ -322,7 +326,7 @@ export function AvatarWorkbenchDialog({
                       className="h-[92%] w-[92%] rounded-full object-cover"
                     />
                   </div>
-                  <span className="text-xs font-semibold text-slate-600">
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                     放大预览：{EXPRESSIONS.find((e) => e.key === focusedExpr)?.label}
                   </span>
                 </div>
@@ -337,16 +341,16 @@ export function AvatarWorkbenchDialog({
                         onClick={() => setFocusedExpr(key)}
                         className={`flex flex-col items-center gap-1 rounded-xl border p-1.5 transition-all ${
                           isFocused
-                            ? 'border-amber-500 bg-amber-50/70 ring-2 ring-amber-200'
-                            : 'border-slate-200 bg-slate-50/60 hover:border-amber-300'
+                            ? 'border-amber-500 bg-amber-50/70 ring-2 ring-amber-200 dark:bg-amber-500/15 dark:ring-amber-500/30'
+                            : 'border-slate-200 bg-slate-50/60 hover:border-amber-300 dark:border-slate-700/80 dark:bg-slate-800/70 dark:hover:border-amber-500/50'
                         }`}
                       >
                         <img
                           src={previewUrls[key]}
                           alt={label}
-                          className="h-12 w-12 rounded-full object-cover bg-white"
+                          className="h-12 w-12 rounded-full object-cover bg-white dark:bg-slate-900"
                         />
-                        <span className="text-[11px] font-medium text-slate-600">{label}</span>
+                        <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">{label}</span>
                       </button>
                     );
                   })}
@@ -354,20 +358,20 @@ export function AvatarWorkbenchDialog({
               </div>
 
               {/* 3. Conversational incremental refinement */}
-              <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3 space-y-2.5">
+              <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 p-3 space-y-2.5 dark:border-amber-500/30 dark:bg-amber-500/15">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-700">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                     对当前预览提修改意见（基于当前结果增量微调）
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] text-slate-500">微调范围：</span>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">微调范围：</span>
                     <select
                       value={targetExpression}
                       disabled={isBusy}
                       onChange={(e) =>
                         setTargetExpression(e.target.value as CharacterExpression | 'all')
                       }
-                      className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700"
+                      className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100"
                     >
                       <option value="all">整体造型 / 全部表情</option>
                       {EXPRESSIONS.map((ex) => (
@@ -391,7 +395,7 @@ export function AvatarWorkbenchDialog({
                       }
                     }}
                     placeholder="例如：线条改硬朗利落一点、换成深青金属配色、把思考表情的眼神改向右上角..."
-                    className="bg-white text-sm"
+                    className="bg-white text-sm dark:bg-slate-800/90"
                   />
                   <Button
                     type="button"
@@ -416,7 +420,7 @@ export function AvatarWorkbenchDialog({
                       type="button"
                       disabled={isBusy}
                       onClick={() => setRevisionText(hint)}
-                      className="rounded-full border border-amber-200 bg-white px-2.5 py-0.5 text-[11px] text-slate-600 hover:border-amber-400 hover:text-amber-700"
+                      className="rounded-full border border-amber-200 bg-white px-2.5 py-0.5 text-[11px] text-slate-600 hover:border-amber-400 hover:text-amber-700 dark:border-amber-500/30 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-amber-400/60 dark:hover:text-amber-300"
                     >
                       + {hint}
                     </button>
@@ -425,13 +429,13 @@ export function AvatarWorkbenchDialog({
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-xs text-slate-500">
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center text-xs text-slate-500 dark:border-slate-700/80 dark:bg-slate-800/50 dark:text-slate-400">
               点击上方「AI 生成 7 态预览」后，这里会展示全套 7 个表情的圆形预览效果，并可继续输入修改意见微调。
             </div>
           )}
 
           {/* 4. Footer actions */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 dark:border-slate-800">
             <div>
               {isBuiltin && hasCustomUploads && (
                 <Button
@@ -440,7 +444,7 @@ export function AvatarWorkbenchDialog({
                   variant="ghost"
                   disabled={isBusy}
                   onClick={() => void handleResetBuiltin()}
-                  className="text-xs text-slate-500 hover:text-slate-800"
+                  className="text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100"
                 >
                   {busyMode === 'reset' ? (
                     <RefreshCw className="h-3.5 w-3.5 animate-spin" />

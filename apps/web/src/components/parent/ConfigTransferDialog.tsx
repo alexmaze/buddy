@@ -175,11 +175,11 @@ export function ConfigTransferDialog({
 
         <div className="space-y-5">
           {/* Export Section */}
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-700/80 dark:bg-slate-800/70">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h4 className="text-sm font-bold text-slate-900">一、导出当前全量配置</h4>
-                <p className="text-xs text-slate-500">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">一、导出当前全量配置</h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   打包为带版本号（schemaVersion: 1）的标准 JSON 文件，方便跨设备迁移与备份。
                 </p>
               </div>
@@ -211,7 +211,7 @@ export function ConfigTransferDialog({
               </div>
             </div>
 
-            <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
                 导出文件包含明文大模型与语音 API Key（便于本人一键完整迁移），请妥善保管，切勿公开分享。
@@ -219,20 +219,20 @@ export function ConfigTransferDialog({
             </div>
 
             {exportNotice && (
-              <p className="text-xs font-medium text-emerald-700">{exportNotice}</p>
+              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300">{exportNotice}</p>
             )}
           </div>
 
           {/* Import Section */}
-          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-700/80 dark:bg-slate-800/80">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h4 className="text-sm font-bold text-slate-900">二、导入配置文件</h4>
-                <p className="text-xs text-slate-500">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">二、导入配置文件</h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   选择导出的 .json 文件，或直接将配置 JSON 粘贴到下方文本框。
                 </p>
               </div>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700/80 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
                 <Upload className="h-3.5 w-3.5" />
                 选择 .json 文件
                 <input
@@ -256,33 +256,33 @@ export function ConfigTransferDialog({
                 setImportError(null);
               }}
               placeholder='粘贴 Buddy 配置 JSON（{"schemaVersion": 1, ...}）'
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 font-mono text-xs text-slate-700 focus:border-amber-400 focus:bg-white focus:outline-none"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/50 p-3 font-mono text-xs text-slate-700 focus:border-amber-400 focus:bg-white focus:outline-none dark:border-slate-700/80 dark:bg-slate-900/60 dark:text-slate-200 dark:placeholder:text-slate-500 dark:focus:bg-slate-800/90"
             />
 
             {parsedPreview.error && (
-              <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300">
                 <XCircle className="h-4 w-4 shrink-0" />
                 <span>{parsedPreview.error}</span>
               </div>
             )}
 
             {bundle && (
-              <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs">
+              <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs dark:border-emerald-500/30 dark:bg-emerald-500/15">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-emerald-900">配置校验通过，请勾选要导入的模块：</span>
-                  <Badge variant="outline" className="bg-white text-[11px] text-slate-600">
+                  <span className="font-bold text-emerald-900 dark:text-emerald-200">配置校验通过，请勾选要导入的模块：</span>
+                  <Badge variant="outline" className="bg-white text-[11px] text-slate-600 dark:bg-slate-800/90 dark:text-slate-300">
                     导出时间：{new Date(bundle.exportedAt).toLocaleString('zh-CN')}
                   </Badge>
                 </div>
 
-                <div className="space-y-2 text-slate-700">
+                <div className="space-y-2 text-slate-700 dark:text-slate-200">
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
                       disabled={!bundle.modelSettings}
                       checked={importModelSettings && Boolean(bundle.modelSettings)}
                       onChange={(e) => setImportModelSettings(e.target.checked)}
-                      className="rounded border-slate-300"
+                      className="rounded border-slate-300 dark:border-slate-600"
                     />
                     <span>
                       <strong>模型与语音配置</strong>
@@ -298,7 +298,7 @@ export function ConfigTransferDialog({
                       disabled={!bundle.mcpSettings}
                       checked={importMcpSettings && Boolean(bundle.mcpSettings)}
                       onChange={(e) => setImportMcpSettings(e.target.checked)}
-                      className="rounded border-slate-300"
+                      className="rounded border-slate-300 dark:border-slate-600"
                     />
                     <span>
                       <strong>远程 MCP 工具配置</strong>
@@ -314,7 +314,7 @@ export function ConfigTransferDialog({
                       disabled={!bundle.characters?.length}
                       checked={importCharacters && Boolean(bundle.characters?.length)}
                       onChange={(e) => setImportCharacters(e.target.checked)}
-                      className="rounded border-slate-300"
+                      className="rounded border-slate-300 dark:border-slate-600"
                     />
                     <span>
                       <strong>角色工坊人设与单角色模型覆写</strong>
@@ -330,7 +330,7 @@ export function ConfigTransferDialog({
                       disabled={!bundle.children?.length}
                       checked={importChildren && Boolean(bundle.children?.length)}
                       onChange={(e) => setImportChildren(e.target.checked)}
-                      className="rounded border-slate-300"
+                      className="rounded border-slate-300 dark:border-slate-600"
                     />
                     <span>
                       <strong>孩子档案与防沉迷作息</strong>
@@ -344,14 +344,14 @@ export function ConfigTransferDialog({
             )}
 
             {importError && (
-              <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300">
                 <XCircle className="h-4 w-4 shrink-0" />
                 <span>{importError}</span>
               </div>
             )}
 
             {importResult && (
-              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   导入完成并已热生效：

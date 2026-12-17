@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CharacterExpression } from '@buddy/shared';
+import { useTheme } from '@/contexts/ThemeContext';
 import { cn } from '@/lib/utils';
 import type { AssistantPhase } from '@/hooks/useVoiceSession';
 
@@ -96,6 +97,7 @@ export function CharacterAvatar({
   micLevel = 0,
   onTap,
 }: CharacterAvatarProps) {
+  const { isDark } = useTheme();
   const isLg = size === 'lg';
   const isAnimated = size === 'lg' || size === 'md';
   const isSpeaking = phase === 'speaking';
@@ -212,7 +214,9 @@ export function CharacterAvatar({
           isAnimated && (isSpeaking ? 'animate-buddy-speak' : 'animate-buddy-breathe'),
         )}
         style={{
-          background: `radial-gradient(circle at 30% 25%, #FFFFFF 0%, ${themeColor}24 100%)`,
+          background: isDark
+            ? `radial-gradient(circle at 30% 25%, #1E293B 0%, ${themeColor}2E 100%)`
+            : `radial-gradient(circle at 30% 25%, #FFFFFF 0%, ${themeColor}24 100%)`,
           border: `${size === 'xs' ? '2.5px' : '4px'} solid ${activeBorderColor}`,
           boxShadow: isListening
             ? '0 12px 32px -8px rgba(16, 185, 129, 0.42)'
@@ -220,7 +224,9 @@ export function CharacterAvatar({
               ? '0 12px 32px -8px rgba(245, 158, 11, 0.38)'
               : isSpeaking
                 ? `0 14px 36px -10px ${themeColor}66`
-                : '0 10px 28px -10px rgba(15, 23, 42, 0.14)',
+                : isDark
+                  ? '0 10px 28px -10px rgba(0, 0, 0, 0.55)'
+                  : '0 10px 28px -10px rgba(15, 23, 42, 0.14)',
         }}
       >
         {canRenderImage ? (

@@ -37,15 +37,18 @@ const RELATIONSHIP_STAGE_META: Record<
 > = {
   first_meet: {
     label: '初见',
-    className: 'border-slate-200 bg-slate-50 text-slate-600',
+    className:
+      'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-300',
   },
   familiar: {
     label: '熟悉',
-    className: 'border-sky-200 bg-sky-50 text-sky-700',
+    className:
+      'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300',
   },
   best_friend: {
     label: '挚友',
-    className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
+    className:
+      'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300',
   },
 };
 
@@ -260,7 +263,7 @@ export function ChildProfileTab({
               title={
                 totalChildren <= 1 ? '至少需要保留 1 个孩子档案' : `删除「${child.name}」的档案`
               }
-              className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+              className="text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
               onClick={() => {
                 setDeleteChildConfirmText('');
                 setDeleteChildError(null);
@@ -284,7 +287,7 @@ export function ChildProfileTab({
               <select
                 value={subtitleMode}
                 onChange={(e) => setSubtitleMode(e.target.value as SubtitleMode)}
-                className="flex h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm"
+                className="flex h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100"
               >
                 <option value="pinyin">带拼音（识字辅助）</option>
                 <option value="hanzi">纯汉字</option>
@@ -304,8 +307,8 @@ export function ChildProfileTab({
                       onClick={() => setChildAvatar(preset.id)}
                       className={`flex items-center gap-1.5 rounded-2xl border px-3 py-1.5 text-sm transition cursor-pointer ${
                         selected
-                          ? 'border-amber-400 bg-amber-50 font-semibold text-slate-900 shadow-2xs'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                          ? 'border-amber-400 bg-amber-50 font-semibold text-slate-900 shadow-2xs dark:border-amber-500/60 dark:bg-amber-500/15 dark:text-slate-100'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-slate-600'
                       }`}
                     >
                       <span className="text-lg leading-none">{preset.emoji}</span>
@@ -329,12 +332,12 @@ export function ChildProfileTab({
                       title={preset.label}
                       className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition cursor-pointer ${
                         selected
-                          ? 'border-slate-800 bg-slate-100 font-semibold text-slate-900'
-                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                          ? 'border-slate-800 bg-slate-100 font-semibold text-slate-900 dark:border-slate-300 dark:bg-slate-700/80 dark:text-slate-100'
+                          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-slate-600'
                       }`}
                     >
                       <span
-                        className="h-4 w-4 rounded-full border border-black/10"
+                        className="h-4 w-4 rounded-full border border-black/10 dark:border-white/20"
                         style={{ backgroundColor: preset.color }}
                       />
                       <span>{preset.label}</span>
@@ -392,7 +395,7 @@ export function ChildProfileTab({
                 临时续时 +15 分钟
               </Button>
               {saveMessage && (
-                <span className="text-sm font-medium text-emerald-600">{saveMessage}</span>
+                <span className="text-sm font-medium text-emerald-600 dark:text-emerald-400">{saveMessage}</span>
               )}
             </div>
           </form>
@@ -405,7 +408,7 @@ export function ChildProfileTab({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <CardTitle className="flex items-center gap-2 text-base">
-                <Lock className="h-4 w-4 text-amber-600" />
+                <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400" />
                 专属切换 PIN 码
               </CardTitle>
               <CardDescription>
@@ -426,7 +429,7 @@ export function ChildProfileTab({
               placeholder={child.hasPin ? '输入新的 4 位 PIN 码' : '输入 4 位数字 PIN 码'}
               value={childPinInput}
               onChange={(e) => setChildPinInput(e.target.value.replace(/\D/g, '').slice(0, 4))}
-              className="w-48 bg-white"
+              className="w-48 bg-white dark:bg-slate-800/90"
             />
             <Button type="submit" size="sm" variant="warm" disabled={savingChildPin}>
               {child.hasPin ? '修改 PIN 码' : '设置 PIN 码'}
@@ -443,10 +446,10 @@ export function ChildProfileTab({
               </Button>
             )}
             {childPinMessage && (
-              <span className="text-xs font-medium text-emerald-600">{childPinMessage}</span>
+              <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">{childPinMessage}</span>
             )}
             {childPinError && (
-              <span className="text-xs font-medium text-rose-600">{childPinError}</span>
+              <span className="text-xs font-medium text-rose-600 dark:text-rose-400">{childPinError}</span>
             )}
           </form>
         </CardContent>
@@ -456,7 +459,7 @@ export function ChildProfileTab({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <Users className="h-4 w-4 text-sky-600" />
+            <Users className="h-4 w-4 text-sky-600 dark:text-sky-400" />
             伙伴权限与记忆（仅针对「{child.name}」）
           </CardTitle>
           <CardDescription>
@@ -465,16 +468,16 @@ export function ChildProfileTab({
         </CardHeader>
         <CardContent className="space-y-3">
           {resetNotice && (
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
               <div className="flex items-center gap-2">
-                <Check className="h-4 w-4 shrink-0 text-emerald-600" />
+                <Check className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span>{resetNotice}</span>
               </div>
               <Button
                 size="sm"
                 variant="ghost"
                 onClick={() => setResetNotice(null)}
-                className="h-7 px-2 text-xs text-emerald-700 hover:bg-emerald-100"
+                className="h-7 px-2 text-xs text-emerald-700 hover:bg-emerald-100 dark:text-emerald-300 dark:hover:bg-emerald-500/20"
               >
                 知道了
               </Button>
@@ -486,7 +489,7 @@ export function ChildProfileTab({
               角色工坊里还没有伙伴，请先前往「家庭与系统 → 角色工坊」创建。
             </p>
           ) : (
-            <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-white">
+            <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 bg-white dark:divide-slate-800 dark:border-slate-700/80 dark:bg-slate-800/80">
               {characters.map((ch) => {
                 const stage =
                   RELATIONSHIP_STAGE_META[ch.relationshipStage] ??
@@ -507,7 +510,7 @@ export function ChildProfileTab({
                       </span>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="truncate text-sm font-bold text-slate-900">
+                          <span className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
                             {ch.name}
                           </span>
                           {!ch.isActive && (
@@ -523,7 +526,7 @@ export function ChildProfileTab({
                             {ch.sessionCount > 0 ? ` · ${ch.sessionCount}次对话` : ''}
                           </Badge>
                         </div>
-                        <p className="truncate text-xs text-slate-500">
+                        <p className="truncate text-xs text-slate-500 dark:text-slate-400">
                           {ch.visibleForChild
                             ? `对「${child.name}」可见`
                             : `已对「${child.name}」隐藏`}
@@ -533,13 +536,13 @@ export function ChildProfileTab({
 
                     <div className="flex shrink-0 items-center gap-3">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs text-slate-500">可见</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400">可见</span>
                         <SwitchPrimitive.Root
                           checked={ch.visibleForChild}
                           disabled={togglingCharId === ch.id}
                           onCheckedChange={(checked) => void handleToggleVisibility(ch, checked)}
                           aria-label={`切换 ${ch.name} 对 ${child.name} 的可见性`}
-                          className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent bg-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-emerald-500"
+                          className="relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent bg-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-emerald-500 dark:bg-slate-700"
                         >
                           <SwitchPrimitive.Thumb className="pointer-events-none block h-4 w-4 rounded-full bg-white shadow-sm ring-0 transition-transform data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0" />
                         </SwitchPrimitive.Root>
@@ -549,7 +552,7 @@ export function ChildProfileTab({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-8 text-xs text-amber-700 hover:bg-amber-50 hover:text-amber-800"
+                        className="h-8 text-xs text-amber-700 hover:bg-amber-50 hover:text-amber-800 dark:text-amber-400 dark:hover:bg-amber-500/15 dark:hover:text-amber-300"
                         onClick={() => {
                           setResetError(null);
                           setResetTarget(ch);
@@ -579,7 +582,7 @@ export function ChildProfileTab({
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-amber-700">
+            <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
               <Eraser className="h-5 w-5" />
               重置「{child.name}」与「{resetTarget?.name}」的聊天记忆？
             </DialogTitle>
@@ -588,14 +591,14 @@ export function ChildProfileTab({
             </DialogDescription>
           </DialogHeader>
 
-          <ul className="list-disc space-y-1.5 rounded-2xl border border-amber-200 bg-amber-50/70 px-6 py-3 text-xs text-slate-700">
+          <ul className="list-disc space-y-1.5 rounded-2xl border border-amber-200 bg-amber-50/70 px-6 py-3 text-xs text-slate-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-slate-200">
             <li>该孩子与该角色的专属记忆、昵称称呼、对话次数与关系阶段（恢复为「初见」）</li>
             <li>该角色名下的全部历史聊天会话、对话内容及关联安全告警</li>
             <li>该角色名下保存的探索卡片与悄悄话互动进度日志</li>
           </ul>
 
           {resetError && (
-            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{resetError}</span>
             </div>
@@ -641,7 +644,7 @@ export function ChildProfileTab({
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-rose-600">
+            <DialogTitle className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
               <Trash2 className="h-5 w-5" />
               永久删除「{child.name}」的档案？
             </DialogTitle>
@@ -652,7 +655,7 @@ export function ChildProfileTab({
           <div className="space-y-3">
             <label className="block space-y-1.5 text-sm font-medium">
               <span>
-                请输入孩子名字 <strong className="text-rose-600">{child.name}</strong> 以确认删除：
+                请输入孩子名字 <strong className="text-rose-600 dark:text-rose-400">{child.name}</strong> 以确认删除：
               </span>
               <Input
                 value={deleteChildConfirmText}
@@ -661,7 +664,7 @@ export function ChildProfileTab({
               />
             </label>
             {deleteChildError && (
-              <p className="text-xs font-medium text-rose-600">{deleteChildError}</p>
+              <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{deleteChildError}</p>
             )}
             <div className="flex justify-end gap-2 pt-1">
               <Button

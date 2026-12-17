@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { CharacterArchiveDTO, ExplorationCardDTO } from '@buddy/shared';
 import { ArrowLeft, BookOpen, Loader2, Printer, Sparkles, Trash2 } from 'lucide-react';
+import { ThemeCycleButton } from '@/components/ThemeToggle';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useChildRoster } from '@/contexts/ChildRosterContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { api } from '@/lib/api';
 
 const STAGE_LABEL: Record<string, string> = {
@@ -62,6 +64,7 @@ export function ExplorationArchivePage() {
   const { slug, cardId } = useParams<{ slug: string; cardId?: string }>();
   const navigate = useNavigate();
   const { child, characters, loading: rosterLoading } = useChildRoster();
+  const { isDark } = useTheme();
 
   const [archive, setArchive] = useState<CharacterArchiveDTO | null>(null);
   const [loading, setLoading] = useState(true);
@@ -204,7 +207,7 @@ export function ExplorationArchivePage() {
 
   if (rosterLoading || !activeChar) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#FFFDF7] text-slate-500">
+      <div className="flex min-h-dvh items-center justify-center bg-[#FFFDF7] text-slate-500 dark:bg-[#0F1420] dark:text-slate-400">
         正在打开探索档案...
       </div>
     );
@@ -217,7 +220,9 @@ export function ExplorationArchivePage() {
     <div
       className="min-h-dvh w-full max-w-full overflow-x-hidden px-4 py-4 sm:px-6 sm:py-8"
       style={{
-        background: `radial-gradient(circle at 50% 10%, ${activeChar.lore.themeColor}1A 0%, #FFFDF7 52%, ${activeChar.lore.themeColor}10 100%)`,
+        background: isDark
+          ? `radial-gradient(circle at 50% 10%, ${activeChar.lore.themeColor}22 0%, #0F1420 55%, ${activeChar.lore.themeColor}12 100%)`
+          : `radial-gradient(circle at 50% 10%, ${activeChar.lore.themeColor}1A 0%, #FFFDF7 52%, ${activeChar.lore.themeColor}10 100%)`,
       }}
     >
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
@@ -228,34 +233,36 @@ export function ExplorationArchivePage() {
             onClick={() => navigate(cardId ? archivePath : chatPath)}
             aria-label={cardId ? '返回列表' : `返回 ${activeChar.name}`}
             title={cardId ? '返回列表' : `返回 ${activeChar.name}`}
-            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/90 bg-white/85 text-slate-700 shadow-xs backdrop-blur-md transition-all hover:bg-white active:scale-95 cursor-pointer"
+            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/90 bg-white/85 text-slate-700 shadow-xs backdrop-blur-md transition-all hover:bg-white active:scale-95 dark:border-slate-700/80 dark:bg-slate-800/85 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="flex items-center gap-1.5 truncate text-lg font-extrabold text-slate-900 sm:text-xl">
+              <h1 className="flex items-center gap-1.5 truncate text-lg font-extrabold text-slate-900 dark:text-slate-100 sm:text-xl">
                 <BookOpen className="h-5 w-5 shrink-0 text-amber-500" />
                 <span className="truncate">和「{activeChar.name}」的探索档案</span>
               </h1>
               {archive && (
                 <Badge
                   variant="secondary"
-                  className="border border-white/80 bg-white/85 text-xs font-semibold text-slate-700 shadow-2xs"
+                  className="border border-white/80 bg-white/85 text-xs font-semibold text-slate-700 shadow-2xs dark:border-slate-700/80 dark:bg-slate-800/85 dark:text-slate-200"
                 >
                   {STAGE_LABEL[archive.relationshipStage] ?? '成长伙伴'}
                 </Badge>
               )}
             </div>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               这里收藏着你们一起画过的科学探索卡片和共同小回忆（其他伙伴看不到哦）。
             </p>
           </div>
+
+          <ThemeCycleButton className="mt-0.5 shrink-0" />
         </header>
 
         {loadError && (
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/35 dark:bg-rose-950/50 dark:text-rose-300">
             <span>{loadError}</span>
             <Button type="button" variant="outline" size="sm" onClick={() => void loadArchive()}>
               重试
@@ -276,7 +283,7 @@ export function ExplorationArchivePage() {
         )}
 
         {cardId && !cardLoading && cardError && (
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/35 dark:bg-rose-950/50 dark:text-rose-300">
             <span>{cardError}</span>
             <Button
               type="button"
@@ -290,10 +297,10 @@ export function ExplorationArchivePage() {
         )}
 
         {cardId && !cardLoading && selectedCard && (
-          <div className="space-y-3 rounded-3xl border border-white/90 bg-white/85 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md sm:p-5">
+          <div className="space-y-3 rounded-3xl border border-white/90 bg-white/85 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_34px_rgb(0,0,0,0.4)] sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <h2 className="truncate text-base font-bold text-slate-900 sm:text-lg">
+                <h2 className="truncate text-base font-bold text-slate-900 dark:text-slate-100 sm:text-lg">
                   {selectedCard.title}
                 </h2>
                 <p className="text-xs text-slate-400">{selectedCard.createdAt.slice(0, 10)}</p>
@@ -307,7 +314,7 @@ export function ExplorationArchivePage() {
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="text-rose-500"
+                  className="text-rose-500 dark:text-rose-400"
                   onClick={() => void handleDelete(selectedCard.id)}
                 >
                   <Trash2 className="h-4 w-4" />
@@ -315,12 +322,12 @@ export function ExplorationArchivePage() {
                 </Button>
               </div>
             </div>
-            <div className="overflow-hidden rounded-2xl border border-amber-200 bg-[#FFFDF7]">
+            <div className="overflow-hidden rounded-2xl border border-amber-200 bg-[#FFFDF7] dark:border-amber-500/30 dark:bg-slate-950">
               <iframe
                 title={selectedCard.title}
                 sandbox="allow-scripts"
                 srcDoc={selectedCard.htmlContent}
-                className="h-[62dvh] min-h-[360px] w-full border-0"
+                className="h-[62dvh] min-h-[360px] w-full border-0 bg-[#FFFDF7] transition-[filter] dark:brightness-90 dark:contrast-[0.98]"
               />
             </div>
           </div>
@@ -330,13 +337,13 @@ export function ExplorationArchivePage() {
         {!cardId && !loading && archive && (
           <div className="space-y-6">
             {/* Saved Exploration Cards */}
-            <section className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md sm:p-6">
-              <h2 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-700">
+            <section className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_34px_rgb(0,0,0,0.35)] sm:p-6">
+              <h2 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-700 dark:text-slate-200">
                 <Sparkles className="h-4 w-4 text-amber-500" />
                 探索卡片收藏（{archive.cardsTotal}）
               </h2>
               {archive.cards.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-amber-200 bg-amber-50/40 p-6 text-center text-sm text-slate-500">
+                <div className="rounded-2xl border border-dashed border-amber-200 bg-amber-50/40 p-6 text-center text-sm text-slate-500 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-slate-400">
                   还没有收藏探索卡片哦～聊天时让伙伴为你画出科普图并收藏，就会出现在这里！
                 </div>
               ) : (
@@ -347,19 +354,19 @@ export function ExplorationArchivePage() {
                         key={card.id}
                         type="button"
                         onClick={() => navigate(`${archivePath}/${encodeURIComponent(card.id)}`)}
-                        className="flex w-full flex-col items-start rounded-2xl border border-amber-200 bg-amber-50/50 p-4 text-left transition-all hover:border-amber-400 hover:shadow-sm active:scale-[0.99] cursor-pointer"
+                        className="flex w-full flex-col items-start rounded-2xl border border-amber-200 bg-amber-50/50 p-4 text-left transition-all hover:border-amber-400 hover:shadow-sm active:scale-[0.99] dark:border-amber-500/25 dark:bg-slate-800/75 dark:hover:border-amber-400/60 cursor-pointer"
                       >
                         <div className="flex w-full items-center justify-between gap-2">
-                          <span className="truncate font-bold text-slate-800">{card.title}</span>
+                          <span className="truncate font-bold text-slate-800 dark:text-slate-100">{card.title}</span>
                           <span className="shrink-0 text-xs text-slate-400">
                             {card.createdAt.slice(0, 10)}
                           </span>
                         </div>
-                        <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
+                        <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                           {card.summary}
                         </p>
                         {card.quizQuestion && (
-                          <p className="mt-2 text-xs font-medium text-amber-700">
+                          <p className="mt-2 text-xs font-medium text-amber-700 dark:text-amber-300">
                             思考题：{card.quizQuestion}
                           </p>
                         )}
@@ -389,14 +396,14 @@ export function ExplorationArchivePage() {
 
             {/* Shared Highlights & Promises */}
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md sm:p-5">
-                <h2 className="mb-2.5 text-sm font-bold text-slate-700">共同小回忆</h2>
+              <div className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_34px_rgb(0,0,0,0.35)] sm:p-5">
+                <h2 className="mb-2.5 text-sm font-bold text-slate-700 dark:text-slate-200">共同小回忆</h2>
                 {archive.highlights.length === 0 ? (
                   <p className="text-xs text-slate-400">多聊几次就会记下你们的精彩瞬间啦～</p>
                 ) : (
-                  <ul className="space-y-1.5 text-sm text-slate-700">
+                  <ul className="space-y-1.5 text-sm text-slate-700 dark:text-slate-200">
                     {archive.highlights.map((h, i) => (
-                      <li key={i} className="rounded-xl bg-amber-50/60 px-3 py-2">
+                      <li key={i} className="rounded-xl bg-amber-50/60 px-3 py-2 dark:bg-amber-500/10">
                         ✨ {h}
                       </li>
                     ))}
@@ -404,8 +411,8 @@ export function ExplorationArchivePage() {
                 )}
               </div>
 
-              <div className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md sm:p-5">
-                <h2 className="mb-2.5 text-sm font-bold text-slate-700">
+              <div className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_34px_rgb(0,0,0,0.35)] sm:p-5">
+                <h2 className="mb-2.5 text-sm font-bold text-slate-700 dark:text-slate-200">
                   一起探索过的主题 & 小约定
                 </h2>
                 {archive.exploredTopics.length === 0 && archive.promises.length === 0 ? (
@@ -420,7 +427,7 @@ export function ExplorationArchivePage() {
                       ))}
                     </div>
                     {archive.promises.map((p, i) => (
-                      <p key={i} className="rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-slate-600">
+                      <p key={i} className="rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-slate-600 dark:bg-slate-800/80 dark:text-slate-300">
                         🤝 {p}
                       </p>
                     ))}

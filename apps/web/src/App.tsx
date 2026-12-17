@@ -201,7 +201,7 @@ export function App() {
 
   if (!authChecked) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#FFFDF7] text-slate-500">
+      <div className="flex min-h-dvh items-center justify-center bg-[#FFFDF7] text-slate-500 dark:bg-[#0F1420] dark:text-slate-400">
         正在打开小小世界...
       </div>
     );

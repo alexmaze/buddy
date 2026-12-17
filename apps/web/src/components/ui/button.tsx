@@ -7,13 +7,16 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-slate-900 text-white hover:bg-slate-800 shadow-sm shadow-slate-900/15',
+        default:
+          'bg-slate-900 text-white hover:bg-slate-800 shadow-sm shadow-slate-900/15 dark:bg-amber-400 dark:text-slate-950 dark:hover:bg-amber-300 dark:shadow-amber-500/20',
         warm: 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-900 hover:from-amber-400 hover:to-amber-500/95 shadow-sm shadow-amber-400/30',
         outline:
-          'border border-white/90 bg-white/85 text-slate-700 shadow-2xs backdrop-blur-xs hover:bg-white hover:border-slate-200/90',
-        secondary: 'bg-slate-100/90 text-slate-800 hover:bg-slate-200/80',
-        ghost: 'hover:bg-white/80 text-slate-700',
-        destructive: 'bg-gradient-to-b from-rose-500 to-rose-600 text-white hover:from-rose-500 hover:to-rose-700 shadow-sm shadow-rose-500/25',
+          'border border-white/90 bg-white/85 text-slate-700 shadow-2xs backdrop-blur-xs hover:bg-white hover:border-slate-200/90 dark:border-slate-700/80 dark:bg-slate-800/85 dark:text-slate-200 dark:hover:bg-slate-800 dark:hover:border-slate-600',
+        secondary:
+          'bg-slate-100/90 text-slate-800 hover:bg-slate-200/80 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700',
+        ghost: 'hover:bg-white/80 text-slate-700 dark:text-slate-300 dark:hover:bg-slate-800/80',
+        destructive:
+          'bg-gradient-to-b from-rose-500 to-rose-600 text-white hover:from-rose-500 hover:to-rose-700 shadow-sm shadow-rose-500/25',
       },
       size: {
         default: 'h-10 px-4 py-2',

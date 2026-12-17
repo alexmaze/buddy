@@ -543,8 +543,8 @@ export function CharacterWorkshopTab({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-lg font-bold text-slate-900">角色工坊（家庭共享角色池）</h3>
-          <p className="text-sm text-slate-500">
+          <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">角色工坊（家庭共享角色池）</h3>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
             统一管理家庭内的 AI 伙伴人设、专属音色与 7 态表情头像；如需针对单个孩子隐藏角色或重置记忆，请前往「孩子管理 → 档案与防沉迷」。
           </p>
         </div>
@@ -575,7 +575,7 @@ export function CharacterWorkshopTab({
                       {ch.modelOverride?.enabled && (
                         <Badge
                           variant="outline"
-                          className="shrink-0 text-[10px] font-normal text-amber-700 border-amber-200 bg-amber-50"
+                          className="shrink-0 text-[10px] font-normal text-amber-700 border-amber-200 bg-amber-50 dark:text-amber-300 dark:border-amber-500/30 dark:bg-amber-500/15"
                         >
                           <Cpu className="mr-1 h-3 w-3" />
                           {ch.modelOverride.modelId}
@@ -597,7 +597,7 @@ export function CharacterWorkshopTab({
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-8 w-8 p-0 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    className="h-8 w-8 p-0 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/15 dark:hover:text-rose-400"
                     aria-label={`删除角色：${ch.name}`}
                     title="删除角色"
                     onClick={() => openDeleteConfirm(ch)}
@@ -608,12 +608,12 @@ export function CharacterWorkshopTab({
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
-              <p className="text-xs leading-relaxed text-slate-600">{ch.lore.identity}</p>
+              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">{ch.lore.identity}</p>
 
               {/* 7-expression SVG / Upload strip */}
-              <div className="rounded-2xl bg-slate-50 p-3">
+              <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/70">
                 <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-600">
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                     7 态表情图集
                   </span>
                   <div className="flex items-center gap-1.5">
@@ -624,7 +624,7 @@ export function CharacterWorkshopTab({
                           variant="ghost"
                           disabled={avatarBusyId === ch.id}
                           onClick={() => void handleResetBuiltinAvatars(ch)}
-                          className="h-7 px-2 text-xs text-slate-500"
+                          className="h-7 px-2 text-xs text-slate-500 dark:text-slate-400"
                           title="恢复内置手绘形象"
                         >
                           <RotateCcw className="h-3 w-3" />
@@ -651,7 +651,7 @@ export function CharacterWorkshopTab({
                     return (
                       <label
                         key={key}
-                        className="group relative flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5 text-center cursor-pointer hover:border-amber-400"
+                        className="group relative flex flex-col items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5 text-center cursor-pointer hover:border-amber-400 dark:border-slate-700/80 dark:bg-slate-800/80 dark:hover:border-amber-500/60"
                         title={`上传自定义「${label}」表情图片`}
                       >
                         {hasImage ? (
@@ -668,7 +668,7 @@ export function CharacterWorkshopTab({
                             内置
                           </div>
                         )}
-                        <span className="text-[10px] text-slate-500">{label}</span>
+                        <span className="text-[10px] text-slate-500 dark:text-slate-400">{label}</span>
                         <span className="absolute inset-0 hidden items-center justify-center rounded-xl bg-slate-900/50 text-white group-hover:flex">
                           <Upload className="h-3.5 w-3.5" />
                         </span>
@@ -715,7 +715,7 @@ export function CharacterWorkshopTab({
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-rose-600">
+            <DialogTitle className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
               <Trash2 className="h-5 w-5" />
               确认删除角色「{deleteTarget?.name}」？
             </DialogTitle>
@@ -724,14 +724,14 @@ export function CharacterWorkshopTab({
             </DialogDescription>
           </DialogHeader>
 
-          <ul className="list-disc space-y-1.5 rounded-2xl border border-rose-100 bg-rose-50/60 px-6 py-3 text-xs text-slate-700">
+          <ul className="list-disc space-y-1.5 rounded-2xl border border-rose-100 bg-rose-50/60 px-6 py-3 text-xs text-slate-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-slate-200">
             <li>角色设定、音色配置及自定义上传或生成的头像文件</li>
             <li>孩子与该角色的专属记忆、关系进度与全部历史对话记录</li>
             <li>该角色名下的探索卡片、安全告警与专属悄悄话</li>
           </ul>
 
           {deleteError && (
-            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{deleteError}</span>
             </div>
@@ -782,9 +782,9 @@ export function CharacterWorkshopTab({
           </DialogHeader>
 
           {/* AI Character Assistant Panel */}
-          <div className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-3.5 space-y-2.5">
+          <div className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-3.5 space-y-2.5 dark:border-amber-500/30 dark:bg-amber-500/15">
             <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
                 <Wand2 className="h-3.5 w-3.5 text-amber-500" />
                 {isRefineMode
                   ? 'AI 助手（基于当前表单按意见微调）'
@@ -811,7 +811,7 @@ export function CharacterWorkshopTab({
                     ? '例如：语气更沉稳硬朗一点、换成成熟男声、把外貌说明改成科幻机甲画风...'
                     : '例如：冷峻但靠谱的星际领航员，说话干练爱用宇宙典故，硬朗科幻动漫风...'
                 }
-                className="bg-white text-sm"
+                className="bg-white text-sm dark:bg-slate-800/90"
               />
               <Button
                 type="button"
@@ -840,7 +840,7 @@ export function CharacterWorkshopTab({
                   type="button"
                   disabled={isEditorBusy}
                   onClick={() => setAiInput(preset)}
-                  className="rounded-full border border-amber-200 bg-white px-2.5 py-0.5 text-[11px] text-slate-600 transition-colors hover:border-amber-400 hover:text-amber-700"
+                  className="rounded-full border border-amber-200 bg-white px-2.5 py-0.5 text-[11px] text-slate-600 transition-colors hover:border-amber-400 hover:text-amber-700 dark:border-amber-500/30 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-amber-400/60 dark:hover:text-amber-300"
                 >
                   + {preset}
                 </button>
@@ -848,14 +848,14 @@ export function CharacterWorkshopTab({
             </div>
 
             {aiError && (
-              <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300">
                 <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                 <span>{aiError}</span>
               </div>
             )}
 
             {aiNotice && (
-              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+              <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300">
                 <Check className="h-4 w-4 shrink-0 mt-0.5" />
                 <span>{aiNotice}</span>
               </div>
@@ -865,7 +865,7 @@ export function CharacterWorkshopTab({
           <form onSubmit={handleSave} className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">角色名称</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">角色名称</label>
                 <Input
                   required
                   disabled={isEditorBusy}
@@ -875,7 +875,7 @@ export function CharacterWorkshopTab({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   豆包 3.0 专属音色
                 </label>
                 <div className="flex items-center gap-1.5">
@@ -887,7 +887,7 @@ export function CharacterWorkshopTab({
                       setVoiceId(nextVoiceId);
                       void playVoicePreview(nextVoiceId);
                     }}
-                    className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                    className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100"
                   >
                     {!isVoiceInOptions && voiceId && (
                       <option value={voiceId}>当前自定义音色（{voiceId}）</option>
@@ -943,24 +943,24 @@ export function CharacterWorkshopTab({
                     ) : voicePreviewState === 'playing' ? (
                       <Square className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
                     ) : (
-                      <Volume2 className="h-4 w-4 text-slate-600" />
+                      <Volume2 className="h-4 w-4 text-slate-600 dark:text-slate-300" />
                     )}
                   </Button>
                 </div>
                 {voicePreviewError ? (
-                  <p className="mt-1 text-[11px] text-rose-600">{voicePreviewError}</p>
+                  <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">{voicePreviewError}</p>
                 ) : voicePreviewHint ? (
-                  <p className="mt-1 text-[11px] text-slate-500">{voicePreviewHint}</p>
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{voicePreviewHint}</p>
                 ) : voicePreviewState === 'loading' ? (
-                  <p className="mt-1 text-[11px] text-amber-600">正在生成试听语音...</p>
+                  <p className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">正在生成试听语音...</p>
                 ) : voicePreviewState === 'playing' ? (
-                  <p className="mt-1 text-[11px] text-emerald-600">正在试听音色...</p>
+                  <p className="mt-1 text-[11px] text-emerald-600 dark:text-emerald-400">正在试听音色...</p>
                 ) : null}
               </div>
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">身份与背景故事</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">身份与背景故事</label>
               <Input
                 required
                 disabled={isEditorBusy}
@@ -972,7 +972,7 @@ export function CharacterWorkshopTab({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   性格特质（顿号分隔）
                 </label>
                 <Input
@@ -982,7 +982,7 @@ export function CharacterWorkshopTab({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   爱好特点（顿号分隔）
                 </label>
                 <Input
@@ -995,7 +995,7 @@ export function CharacterWorkshopTab({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   标志性习惯 / 反差特点（顿号分隔）
                 </label>
                 <Input
@@ -1006,7 +1006,7 @@ export function CharacterWorkshopTab({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                   擅长话题（顿号分隔）
                 </label>
                 <Input
@@ -1019,7 +1019,7 @@ export function CharacterWorkshopTab({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">
+              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                 常用口头禅（斜杠分隔）
               </label>
               <Input
@@ -1030,7 +1030,7 @@ export function CharacterWorkshopTab({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">说话与引导风格</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">说话与引导风格</label>
               <Input
                 disabled={isEditorBusy}
                 value={speakingStyle}
@@ -1039,7 +1039,7 @@ export function CharacterWorkshopTab({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">
+              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                 今日开场小状态（增强活人感，可选）
               </label>
               <Input
@@ -1051,7 +1051,7 @@ export function CharacterWorkshopTab({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600">
+              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                 外貌与风格说明（自动带入 AI 头像工作台，可选）
               </label>
               <textarea
@@ -1060,20 +1060,20 @@ export function CharacterWorkshopTab({
                 value={appearancePrompt}
                 onChange={(e) => setAppearancePrompt(e.target.value)}
                 placeholder="例如：深蓝银色战术服与护目镜的星际领航员，线条硬朗利落的动漫插画风格"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100 dark:placeholder:text-slate-500"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">主题色</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">主题色</label>
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
                     disabled={isEditorBusy}
                     value={themeColor}
                     onChange={(e) => setThemeColor(e.target.value)}
-                    className="h-9 w-12 cursor-pointer rounded-lg border border-slate-200"
+                    className="h-9 w-12 cursor-pointer rounded-lg border border-slate-200 dark:border-slate-700/80 dark:bg-slate-800"
                   />
                   <Input
                     disabled={isEditorBusy}
@@ -1083,14 +1083,14 @@ export function CharacterWorkshopTab({
                 </div>
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">点缀色</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">点缀色</label>
                 <div className="flex items-center gap-2">
                   <input
                     type="color"
                     disabled={isEditorBusy}
                     value={accentColor}
                     onChange={(e) => setAccentColor(e.target.value)}
-                    className="h-9 w-12 cursor-pointer rounded-lg border border-slate-200"
+                    className="h-9 w-12 cursor-pointer rounded-lg border border-slate-200 dark:border-slate-700/80 dark:bg-slate-800"
                   />
                   <Input
                     disabled={isEditorBusy}
@@ -1104,24 +1104,24 @@ export function CharacterWorkshopTab({
             {/* Collapsible per-character model override */}
             <details
               open={overrideEnabled}
-              className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-xs"
+              className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-slate-700/80 dark:bg-slate-800/70"
             >
-              <summary className="flex cursor-pointer select-none items-center justify-between font-semibold text-slate-700">
+              <summary className="flex cursor-pointer select-none items-center justify-between font-semibold text-slate-700 dark:text-slate-200">
                 <span className="flex items-center gap-1.5">
                   <Cpu className="h-3.5 w-3.5 text-amber-500" />
                   高级：自定义对话模型（默认继承全局陪伴对话）
                 </span>
-                <span className="text-[11px] font-normal text-slate-500">
+                <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400">
                   {overrideEnabled ? '已启用覆盖' : '继承全局'}
                 </span>
               </summary>
               <div className="mt-3 space-y-3">
-                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={overrideEnabled}
                     onChange={(e) => setOverrideEnabled(e.target.checked)}
-                    className="rounded border-slate-300"
+                    className="rounded border-slate-300 dark:border-slate-600"
                   />
                   为该角色单独指定大模型与上下文/思考等级
                 </label>
@@ -1129,11 +1129,11 @@ export function CharacterWorkshopTab({
                 {overrideEnabled && (
                   <div className="grid grid-cols-2 gap-2.5">
                     <label className="space-y-1">
-                      <span className="text-slate-600">模型供应商</span>
+                      <span className="text-slate-600 dark:text-slate-300">模型供应商</span>
                       <select
                         value={overrideProviderId}
                         onChange={(e) => setOverrideProviderId(e.target.value)}
-                        className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                        className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100"
                       >
                         {(modelSettings?.providers ?? []).map((p) => (
                           <option key={p.id} value={p.id}>
@@ -1143,7 +1143,7 @@ export function CharacterWorkshopTab({
                       </select>
                     </label>
                     <label className="space-y-1">
-                      <span className="text-slate-600">模型 ID</span>
+                      <span className="text-slate-600 dark:text-slate-300">模型 ID</span>
                       <Input
                         value={overrideModelId}
                         onChange={(e) => setOverrideModelId(e.target.value)}
@@ -1152,13 +1152,13 @@ export function CharacterWorkshopTab({
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-slate-600">思考等级</span>
+                      <span className="text-slate-600 dark:text-slate-300">思考等级</span>
                       <select
                         value={overrideThinkingLevel}
                         onChange={(e) =>
                           setOverrideThinkingLevel(e.target.value as ModelThinkingLevel)
                         }
-                        className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
+                        className="h-9 w-full rounded-xl border border-slate-200 bg-white px-2.5 text-xs dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100"
                       >
                         {THINKING_LEVELS.map((opt) => (
                           <option key={opt.value} value={opt.value}>
@@ -1168,7 +1168,7 @@ export function CharacterWorkshopTab({
                       </select>
                     </label>
                     <label className="space-y-1">
-                      <span className="text-slate-600">上下文窗口</span>
+                      <span className="text-slate-600 dark:text-slate-300">上下文窗口</span>
                       <Input
                         type="number"
                         min={1024}
@@ -1180,7 +1180,7 @@ export function CharacterWorkshopTab({
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-slate-600">最大输出 Token</span>
+                      <span className="text-slate-600 dark:text-slate-300">最大输出 Token</span>
                       <Input
                         type="number"
                         min={128}
@@ -1192,7 +1192,7 @@ export function CharacterWorkshopTab({
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-slate-600">温度（可选）</span>
+                      <span className="text-slate-600 dark:text-slate-300">温度（可选）</span>
                       <Input
                         type="number"
                         min={0}
@@ -1205,7 +1205,7 @@ export function CharacterWorkshopTab({
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-slate-600">超时 ms（可选）</span>
+                      <span className="text-slate-600 dark:text-slate-300">超时 ms（可选）</span>
                       <Input
                         type="number"
                         min={1000}

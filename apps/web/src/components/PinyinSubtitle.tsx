@@ -25,7 +25,7 @@ export function PinyinSubtitle({
     return (
       <p
         className={cn(
-          'font-bold tracking-wide text-slate-800 break-words',
+          'font-bold tracking-wide text-slate-800 dark:text-slate-100 break-words',
           alignClass,
           compact
             ? 'text-sm leading-relaxed sm:text-base'
@@ -44,7 +44,7 @@ export function PinyinSubtitle({
   return (
     <p
       className={cn(
-        'flex flex-wrap items-end font-bold text-slate-800 break-words',
+        'flex flex-wrap items-end font-bold text-slate-800 dark:text-slate-100 break-words',
         alignClass,
         compact
           ? 'gap-x-0.5 gap-y-1 text-sm leading-snug sm:text-base'

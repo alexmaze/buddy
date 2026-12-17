@@ -6,6 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
+    <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#FFFDF7" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -15,8 +16,31 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180x180.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>小小世界</title>
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('buddy_theme_mode') || 'system';
+          var isDark =
+            mode === 'dark' ||
+            (mode !== 'light' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var bg = isDark ? '#0F1420' : '#FFFDF7';
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.style.colorScheme = isDark ? 'dark' : 'light';
+          root.style.backgroundColor = bg;
+          var colorSchemeMeta = document.querySelector('meta[name="color-scheme"]');
+          if (colorSchemeMeta) colorSchemeMeta.setAttribute('content', isDark ? 'dark' : 'light');
+          var themeMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeMeta) themeMeta.setAttribute('content', bg);
+          var appleStatusMeta = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+          if (appleStatusMeta) appleStatusMeta.setAttribute('content', isDark ? 'black-translucent' : 'default');
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#FFFDF7] text-slate-800 antialiased selection:bg-amber-200">
+  <body class="bg-[#FFFDF7] text-slate-800 dark:bg-[#0F1420] dark:text-slate-100 antialiased selection:bg-amber-200 dark:selection:bg-amber-500/30">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

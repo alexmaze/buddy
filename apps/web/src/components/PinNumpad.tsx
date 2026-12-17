@@ -101,20 +101,20 @@ export function PinNumpad({
             <div
               key={idx}
               className={cn(
-                'flex h-13 w-12 items-center justify-center rounded-2xl border-2 bg-white transition-all',
+                'flex h-13 w-12 items-center justify-center rounded-2xl border-2 bg-white transition-all dark:bg-slate-800/90',
                 error
-                  ? 'border-rose-400 bg-rose-50/60'
+                  ? 'border-rose-400 bg-rose-50/60 dark:border-rose-500/80 dark:bg-rose-950/50'
                   : filled
-                    ? 'border-amber-400 bg-amber-50/70'
+                    ? 'border-amber-400 bg-amber-50/70 dark:border-amber-400/80 dark:bg-amber-500/15'
                     : isCurrent
-                      ? 'border-amber-300 ring-2 ring-amber-200/70'
-                      : 'border-slate-200',
+                      ? 'border-amber-300 ring-2 ring-amber-200/70 dark:border-amber-400/70 dark:ring-amber-400/30'
+                      : 'border-slate-200 dark:border-slate-700',
               )}
             >
               <span
                 className={cn(
                   'h-3.5 w-3.5 rounded-full transition-all duration-150',
-                  filled ? 'scale-100 bg-slate-900' : 'scale-0 bg-transparent',
+                  filled ? 'scale-100 bg-slate-900 dark:bg-amber-300' : 'scale-0 bg-transparent',
                 )}
               />
             </div>
@@ -144,7 +144,7 @@ export function PinNumpad({
             type="button"
             disabled={loading}
             onClick={() => appendDigit(digit)}
-            className="flex h-14 items-center justify-center rounded-2xl border border-slate-200/90 bg-white text-xl font-bold text-slate-800 shadow-2xs transition-all hover:bg-amber-50 active:scale-95 active:bg-amber-100 cursor-pointer disabled:opacity-50"
+            className="flex h-14 items-center justify-center rounded-2xl border border-slate-200/90 bg-white text-xl font-bold text-slate-800 shadow-2xs transition-all hover:bg-amber-50 active:scale-95 active:bg-amber-100 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700/90 dark:active:bg-amber-500/20 cursor-pointer disabled:opacity-50"
           >
             {digit}
           </button>
@@ -154,7 +154,7 @@ export function PinNumpad({
           type="button"
           disabled={loading || digits.length === 0}
           onClick={handleClear}
-          className="flex h-14 items-center justify-center rounded-2xl border border-slate-200/70 bg-slate-50 text-xs font-semibold text-slate-500 transition-all hover:bg-slate-100 active:scale-95 cursor-pointer disabled:opacity-40"
+          className="flex h-14 items-center justify-center rounded-2xl border border-slate-200/70 bg-slate-50 text-xs font-semibold text-slate-500 transition-all hover:bg-slate-100 active:scale-95 dark:border-slate-700/70 dark:bg-slate-800/50 dark:text-slate-400 dark:hover:bg-slate-700/70 cursor-pointer disabled:opacity-40"
         >
           清空
         </button>
@@ -173,7 +173,7 @@ export function PinNumpad({
           disabled={loading || digits.length === 0}
           onClick={handleBackspace}
           aria-label="删除一位"
-          className="flex h-14 items-center justify-center rounded-2xl border border-slate-200/70 bg-slate-50 text-slate-600 transition-all hover:bg-slate-100 active:scale-95 cursor-pointer disabled:opacity-40"
+          className="flex h-14 items-center justify-center rounded-2xl border border-slate-200/70 bg-slate-50 text-slate-600 transition-all hover:bg-slate-100 active:scale-95 dark:border-slate-700/70 dark:bg-slate-800/50 dark:text-slate-300 dark:hover:bg-slate-700/70 cursor-pointer disabled:opacity-40"
         >
           <Delete className="h-5 w-5" />
         </button>

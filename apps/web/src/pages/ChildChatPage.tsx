@@ -13,16 +13,19 @@ import {
   MoreHorizontal,
   Send,
   Subtitles,
+  SunMoon,
   X,
 } from 'lucide-react';
 import { CharacterAvatar } from '@/components/CharacterAvatar';
 import { PinInputDialog } from '@/components/PinInputDialog';
 import { PinyinSubtitle } from '@/components/PinyinSubtitle';
 import { ScienceCanvas } from '@/components/ScienceCanvas';
+import { ThemeSegmentedControl } from '@/components/ThemeToggle';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useChildRoster } from '@/contexts/ChildRosterContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { useVoiceSession, type AssistantPhase } from '@/hooks/useVoiceSession';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -121,7 +124,7 @@ function PhaseStatusPill({
       <div
         role="status"
         aria-live="polite"
-        className="inline-flex max-w-full items-center gap-2 rounded-full border-2 bg-white/95 px-4 py-1.5 text-xs font-bold text-slate-800 shadow-md backdrop-blur-md sm:text-sm"
+        className="inline-flex max-w-full items-center gap-2 rounded-full border-2 bg-white/95 px-4 py-1.5 text-xs font-bold text-slate-800 shadow-md backdrop-blur-md dark:bg-slate-900/95 dark:text-slate-100 sm:text-sm"
         style={{
           borderColor: themeColor,
           boxShadow: `0 8px 20px -6px ${themeColor}45`,
@@ -140,7 +143,7 @@ function PhaseStatusPill({
           ))}
         </span>
         <span className="truncate">{characterName} 正在说话</span>
-        <span className="shrink-0 text-[11px] font-medium text-slate-500">
+        <span className="shrink-0 text-[11px] font-medium text-slate-500 dark:text-slate-400">
           {voiceBargeInActive ? '说话/轻触打断' : '轻触打断'}
         </span>
       </div>
@@ -154,7 +157,7 @@ function PhaseStatusPill({
   return (
     <div
       role="status"
-      className="inline-flex max-w-full items-center gap-2 rounded-full border border-white/90 bg-white/85 px-4 py-1.5 text-xs font-semibold text-slate-600 shadow-xs backdrop-blur-md sm:text-sm"
+      className="inline-flex max-w-full items-center gap-2 rounded-full border border-white/90 bg-white/85 px-4 py-1.5 text-xs font-semibold text-slate-600 shadow-xs backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-800/85 dark:text-slate-300 sm:text-sm"
     >
       <span
         className={cn(
@@ -175,6 +178,7 @@ export function ChildChatPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { child, characters, loading, refresh, updateSubtitleMode } = useChildRoster();
+  const { isDark } = useTheme();
 
   const [showTextBar, setShowTextBar] = useState(false);
   const [draftText, setDraftText] = useState('');
@@ -298,7 +302,7 @@ export function ChildChatPage() {
 
   if (loading || !activeChar) {
     return (
-      <div className="flex h-dvh items-center justify-center bg-[#FFFDF7] text-slate-500">
+      <div className="flex h-dvh items-center justify-center bg-[#FFFDF7] text-slate-500 dark:bg-[#0F1420] dark:text-slate-400">
         正在前往好朋友的小天地...
       </div>
     );
@@ -394,7 +398,9 @@ export function ChildChatPage() {
     <div
       className="flex h-dvh w-full max-w-full flex-col overflow-hidden transition-colors duration-500"
       style={{
-        background: `radial-gradient(circle at 50% 18%, ${activeChar.lore.themeColor}1A 0%, #FFFDF7 52%, ${activeChar.lore.themeColor}10 100%)`,
+        background: isDark
+          ? `radial-gradient(circle at 50% 18%, ${activeChar.lore.themeColor}22 0%, #0F1420 55%, ${activeChar.lore.themeColor}14 100%)`
+          : `radial-gradient(circle at 50% 18%, ${activeChar.lore.themeColor}1A 0%, #FFFDF7 52%, ${activeChar.lore.themeColor}10 100%)`,
       }}
     >
       {/* Top Bar: Circular Back + Unambiguous Voice Mode & Barge-In Switch + Circular More Menu */}
@@ -406,7 +412,7 @@ export function ChildChatPage() {
             onClick={() => navigate('/')}
             aria-label="返回小小世界"
             title="返回小小世界"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/90 bg-white/85 text-slate-700 shadow-xs backdrop-blur-md transition-all hover:bg-white active:scale-95 cursor-pointer"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-white/90 bg-white/85 text-slate-700 shadow-xs backdrop-blur-md transition-all hover:bg-white active:scale-95 dark:border-slate-700/80 dark:bg-slate-800/85 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
@@ -417,7 +423,7 @@ export function ChildChatPage() {
           <div
             role="group"
             aria-label="说话模式"
-            className="inline-flex shrink-0 items-center rounded-full border border-slate-200/80 bg-white/80 p-0.5 shadow-xs backdrop-blur-md"
+            className="inline-flex shrink-0 items-center rounded-full border border-slate-200/80 bg-white/80 p-0.5 shadow-xs backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-800/85"
           >
             <button
               type="button"
@@ -426,8 +432,8 @@ export function ChildChatPage() {
               className={cn(
                 'rounded-full px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer sm:px-3',
                 session.inputMode === 'continuous'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800',
+                  ? 'bg-slate-900 text-white shadow-xs dark:bg-amber-400 dark:text-slate-950'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100',
               )}
             >
               <span className="sm:hidden">连续</span>
@@ -440,8 +446,8 @@ export function ChildChatPage() {
               className={cn(
                 'rounded-full px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer sm:px-3',
                 session.inputMode === 'hold_to_talk'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800',
+                  ? 'bg-slate-900 text-white shadow-xs dark:bg-amber-400 dark:text-slate-950'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100',
               )}
             >
               <span className="sm:hidden">按住</span>
@@ -464,8 +470,8 @@ export function ChildChatPage() {
               className={cn(
                 'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold shadow-xs backdrop-blur-md transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:px-3',
                 session.voiceBargeIn
-                  ? 'border-emerald-300/90 bg-emerald-50/95 text-emerald-800'
-                  : 'border-slate-200/80 bg-white/80 text-slate-600 hover:bg-white',
+                  ? 'border-emerald-300/90 bg-emerald-50/95 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
+                  : 'border-slate-200/80 bg-white/80 text-slate-600 hover:bg-white dark:border-slate-700/80 dark:bg-slate-800/85 dark:text-slate-300 dark:hover:bg-slate-800',
               )}
             >
               <span>语音打断</span>
@@ -473,7 +479,7 @@ export function ChildChatPage() {
                 aria-hidden="true"
                 className={cn(
                   'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors',
-                  session.voiceBargeIn ? 'bg-emerald-500' : 'bg-slate-300',
+                  session.voiceBargeIn ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600',
                 )}
               >
                 <span
@@ -487,7 +493,7 @@ export function ChildChatPage() {
           )}
         </div>
 
-        {/* Right: Circular More Menu (Subtitles + Exploration Archive) */}
+        {/* Right: Circular More Menu (Subtitles + Theme + Exploration Archive) */}
         <div ref={moreMenuRef} className="relative shrink-0">
           <button
             type="button"
@@ -498,8 +504,8 @@ export function ChildChatPage() {
             className={cn(
               'flex h-9 w-9 items-center justify-center rounded-full border shadow-xs backdrop-blur-md transition-all active:scale-95 cursor-pointer',
               moreMenuOpen
-                ? 'border-slate-900 bg-slate-900 text-white'
-                : 'border-white/90 bg-white/85 text-slate-700 hover:bg-white',
+                ? 'border-slate-900 bg-slate-900 text-white dark:border-amber-400 dark:bg-amber-400 dark:text-slate-950'
+                : 'border-white/90 bg-white/85 text-slate-700 hover:bg-white dark:border-slate-700/80 dark:bg-slate-800/85 dark:text-slate-200 dark:hover:bg-slate-800',
             )}
           >
             <MoreHorizontal className="h-4 w-4" />
@@ -508,17 +514,17 @@ export function ChildChatPage() {
           {moreMenuOpen && (
             <div
               role="menu"
-              className="absolute right-0 top-11 z-30 w-60 rounded-2xl border border-slate-200/80 bg-white/95 p-3 shadow-xl shadow-slate-900/10 backdrop-blur-lg"
+              className="absolute right-0 top-11 z-30 w-64 rounded-2xl border border-slate-200/80 bg-white/95 p-3 shadow-xl shadow-slate-900/10 backdrop-blur-lg dark:border-slate-700/80 dark:bg-slate-900/95 dark:shadow-black/50"
             >
               <div className="space-y-2">
-                <div className="flex items-center gap-1.5 px-1 text-xs font-semibold text-slate-500">
+                <div className="flex items-center gap-1.5 px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
                   <Subtitles className="h-3.5 w-3.5" />
                   <span>字幕显示</span>
                 </div>
                 <div
                   role="group"
                   aria-label="字幕显示模式"
-                  className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1"
+                  className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/90"
                 >
                   {SUBTITLE_OPTIONS.map((opt) => {
                     const active = subtitleMode === opt.value;
@@ -531,8 +537,8 @@ export function ChildChatPage() {
                         className={cn(
                           'rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer',
                           active
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-500 hover:text-slate-800',
+                            ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-slate-50'
+                            : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
                         )}
                       >
                         {opt.label}
@@ -542,7 +548,17 @@ export function ChildChatPage() {
                 </div>
               </div>
 
-              <div className="my-2.5 h-px bg-slate-100" />
+              <div className="my-2.5 h-px bg-slate-100 dark:bg-slate-800" />
+
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5 px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  <SunMoon className="h-3.5 w-3.5" />
+                  <span>外观主题</span>
+                </div>
+                <ThemeSegmentedControl compact />
+              </div>
+
+              <div className="my-2.5 h-px bg-slate-100 dark:bg-slate-800" />
 
               <button
                 type="button"
@@ -551,10 +567,10 @@ export function ChildChatPage() {
                   setMoreMenuOpen(false);
                   navigate(`/chat/${encodeURIComponent(activeChar.slug)}/archive`);
                 }}
-                className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 cursor-pointer"
+                className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <span className="flex items-center gap-2">
-                  <BookOpen className="h-4 w-4 text-sky-500" />
+                  <BookOpen className="h-4 w-4 text-sky-500 dark:text-sky-400" />
                   探索档案
                 </span>
                 <ChevronRight className="h-4 w-4 text-slate-400" />
@@ -572,8 +588,8 @@ export function ChildChatPage() {
         )}
       >
         {session.guardrailNotice && (
-          <div className="flex shrink-0 items-center gap-2 rounded-full bg-amber-100 px-3.5 py-1.5 text-xs font-semibold text-amber-900 shadow-xs sm:text-sm">
-            <Moon className="h-4 w-4 shrink-0 text-amber-600" />
+          <div className="flex shrink-0 items-center gap-2 rounded-full bg-amber-100 px-3.5 py-1.5 text-xs font-semibold text-amber-900 shadow-xs dark:bg-amber-500/20 dark:text-amber-200 sm:text-sm">
+            <Moon className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
             <span className="truncate">{session.guardrailNotice}</span>
           </div>
         )}
@@ -581,7 +597,7 @@ export function ChildChatPage() {
         {session.canvas ? (
           <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5 lg:grid lg:grid-cols-[260px_1fr] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch lg:gap-4">
             {/* Mobile compact companion + subtitle strip */}
-            <div className="flex shrink-0 items-start gap-2.5 rounded-2xl border border-white/90 bg-white/85 px-3 py-2 shadow-xs backdrop-blur-md lg:hidden">
+            <div className="flex shrink-0 items-start gap-2.5 rounded-2xl border border-white/90 bg-white/85 px-3 py-2 shadow-xs backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 lg:hidden">
               <CharacterAvatar
                 slug={activeChar.slug}
                 name={activeChar.name}
@@ -618,7 +634,7 @@ export function ChildChatPage() {
             </div>
 
             {/* Desktop left companion + scrolling subtitles column */}
-            <div className="hidden min-h-0 flex-col items-center gap-3 rounded-3xl border border-white/90 bg-white/80 p-4 shadow-sm backdrop-blur-md lg:flex">
+            <div className="hidden min-h-0 flex-col items-center gap-3 rounded-3xl border border-white/90 bg-white/80 p-4 shadow-sm backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 lg:flex">
               <div className="flex shrink-0 flex-col items-center gap-2">
                 <CharacterAvatar
                   slug={activeChar.slug}
@@ -631,7 +647,7 @@ export function ChildChatPage() {
                   micLevel={session.micLevel}
                   onTap={avatarTapHandler}
                 />
-                <span className="text-sm font-bold text-slate-700">{activeChar.name}</span>
+                <span className="text-sm font-bold text-slate-700 dark:text-slate-200">{activeChar.name}</span>
                 <Badge
                   variant="secondary"
                   className={cn(
@@ -652,7 +668,7 @@ export function ChildChatPage() {
               <div
                 ref={desktopCanvasSubtitleRef}
                 onScroll={(e) => handleSubtitleScroll(e.currentTarget)}
-                className="min-h-0 w-full flex-1 overflow-y-auto rounded-2xl bg-amber-50/70 p-3 text-slate-700"
+                className="min-h-0 w-full flex-1 overflow-y-auto rounded-2xl bg-amber-50/70 p-3 text-slate-700 dark:bg-slate-800/75 dark:text-slate-200"
               >
                 {showUserTranscript && (
                   <p
@@ -708,20 +724,20 @@ export function ChildChatPage() {
                   onTap={avatarTapHandler}
                 />
                 <div
-                  className="relative z-10 -mt-3.5 inline-flex max-w-[180px] items-center gap-1.5 rounded-full border bg-white/95 px-3.5 py-1 shadow-[0_4px_14px_rgba(15,23,42,0.08)] backdrop-blur-md"
+                  className="relative z-10 -mt-3.5 inline-flex max-w-[180px] items-center gap-1.5 rounded-full border bg-white/95 px-3.5 py-1 shadow-[0_4px_14px_rgba(15,23,42,0.08)] backdrop-blur-md dark:bg-slate-900/95 dark:shadow-[0_4px_14px_rgba(0,0,0,0.45)]"
                   style={{
                     borderColor: `${activeChar.lore.themeColor}55`,
                   }}
                 >
                   <span
-                    className="h-2 w-2 shrink-0 rounded-full ring-2 ring-white"
+                    className="h-2 w-2 shrink-0 rounded-full ring-2 ring-white dark:ring-slate-900"
                     style={{
                       backgroundColor: activeChar.lore.themeColor,
                       boxShadow: `0 0 6px ${activeChar.lore.themeColor}88`,
                     }}
                     aria-hidden="true"
                   />
-                  <span className="truncate text-xs font-extrabold tracking-wide text-slate-800 sm:text-sm">
+                  <span className="truncate text-xs font-extrabold tracking-wide text-slate-800 dark:text-slate-100 sm:text-sm">
                     {activeChar.name}
                   </span>
                 </div>
@@ -744,7 +760,7 @@ export function ChildChatPage() {
                     reconnecting={session.reconnecting}
                   />
                   {session.voiceMode === 'browser_fallback' && (
-                    <Badge variant="outline" className="bg-white/75 text-[11px] backdrop-blur-xs">
+                    <Badge variant="outline" className="bg-white/75 text-[11px] backdrop-blur-xs dark:bg-slate-800/80">
                       本地语音
                     </Badge>
                   )}
@@ -756,7 +772,7 @@ export function ChildChatPage() {
             <div
               ref={subtitleScrollRef}
               onScroll={(e) => handleSubtitleScroll(e.currentTarget)}
-              className="min-h-0 w-full flex-1 overflow-y-auto rounded-3xl border border-white/90 bg-white/80 px-5 py-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md sm:px-7 sm:py-6"
+              className="min-h-0 w-full flex-1 overflow-y-auto rounded-3xl border border-white/90 bg-white/80 px-5 py-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/75 dark:shadow-[0_10px_34px_rgb(0,0,0,0.4)] sm:px-7 sm:py-6"
             >
               <div className="flex min-h-full flex-col justify-center gap-2.5">
                 {showUserTranscript && (
@@ -764,8 +780,8 @@ export function ChildChatPage() {
                     className={cn(
                       'mx-auto inline-flex max-w-full items-center justify-center gap-1.5 rounded-full px-3 py-1 text-center text-xs font-medium transition-colors sm:text-sm',
                       isRecognizingUser
-                        ? 'bg-emerald-50 text-emerald-700'
-                        : 'text-slate-400',
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                        : 'text-slate-400 dark:text-slate-400',
                     )}
                   >
                     {isRecognizingUser && (
@@ -809,8 +825,8 @@ export function ChildChatPage() {
 
         {/* Bedtime / Limit Soft Gate & Lock (keeps PIN extend button only) */}
         {(session.bedtimeActive || session.dailyLimitReached || session.guardrailLocked) && (
-          <div className="flex shrink-0 flex-col items-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/90 px-4 py-3 text-center sm:flex-row sm:gap-3 sm:rounded-3xl sm:px-6">
-            <p className="text-xs font-semibold text-indigo-900 sm:text-sm">
+          <div className="flex shrink-0 flex-col items-center gap-2 rounded-2xl border border-indigo-200 bg-indigo-50/90 px-4 py-3 text-center dark:border-indigo-500/35 dark:bg-indigo-950/70 sm:flex-row sm:gap-3 sm:rounded-3xl sm:px-6">
+            <p className="text-xs font-semibold text-indigo-900 dark:text-indigo-200 sm:text-sm">
               {session.guardrailLocked
                 ? session.bedtimeActive
                   ? '伙伴已经进入夜间休眠啦，明天再继续聊吧！'
@@ -837,14 +853,14 @@ export function ChildChatPage() {
           {showTextBar && !session.guardrailLocked && (
             <form
               onSubmit={handleSendText}
-              className="flex w-full items-center gap-2 rounded-full border border-white/90 bg-white/90 p-1.5 shadow-md backdrop-blur-md"
+              className="flex w-full items-center gap-2 rounded-full border border-white/90 bg-white/90 p-1.5 shadow-md backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-900/90"
             >
               <Input
                 placeholder={`给 ${activeChar.name} 发一句话...`}
                 value={draftText}
                 onChange={(e) => setDraftText(e.target.value)}
                 disabled={!session.connected}
-                className="h-9 min-w-0 flex-1 border-0 bg-transparent px-3 shadow-none focus-visible:ring-0"
+                className="h-9 min-w-0 flex-1 border-0 bg-transparent px-3 shadow-none focus-visible:bg-transparent focus-visible:ring-0 dark:bg-transparent dark:focus-visible:bg-transparent"
               />
               <Button
                 type="submit"
@@ -872,8 +888,8 @@ export function ChildChatPage() {
               className={cn(
                 'flex h-14 w-14 shrink-0 items-center justify-center rounded-full border shadow-md backdrop-blur-md transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:h-15 sm:w-15',
                 showTextBar
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-white/90 bg-white/90 text-slate-700 hover:bg-white',
+                  ? 'border-slate-900 bg-slate-900 text-white dark:border-amber-400 dark:bg-amber-400 dark:text-slate-950'
+                  : 'border-white/90 bg-white/90 text-slate-700 hover:bg-white dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-200 dark:hover:bg-slate-800',
               )}
             >
               {showTextBar ? <X className="h-5 w-5" /> : <Keyboard className="h-5 w-5" />}

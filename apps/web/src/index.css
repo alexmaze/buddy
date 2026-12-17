@@ -1,6 +1,17 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
+  html {
+    background-color: #fffdf7;
+    color-scheme: light;
+  }
+
+  html.dark {
+    background-color: #0f1420;
+    color-scheme: dark;
+  }
+
   html,
   body,
   #root {
@@ -118,4 +129,38 @@ ruby rt {
   color: #64748b;
   font-weight: 500;
   letter-spacing: 0.02em;
+}
+
+.dark ruby rt {
+  color: #94a3b8;
+}
+
+.bg-buddy-hub {
+  background:
+    radial-gradient(circle at 18% 6%, #fef3c766 0%, transparent 46%),
+    radial-gradient(circle at 86% 14%, #e0f2fe77 0%, transparent 46%),
+    radial-gradient(circle at 50% 95%, #ffe4e633 0%, transparent 50%),
+    #fffdf7;
+}
+
+.dark .bg-buddy-hub {
+  background:
+    radial-gradient(circle at 18% 6%, rgba(245, 158, 11, 0.11) 0%, transparent 46%),
+    radial-gradient(circle at 86% 14%, rgba(56, 189, 248, 0.10) 0%, transparent 46%),
+    radial-gradient(circle at 50% 95%, rgba(244, 114, 182, 0.07) 0%, transparent 50%),
+    #0f1420;
+}
+
+.bg-buddy-console {
+  background:
+    radial-gradient(circle at 14% 4%, #fef3c755 0%, transparent 40%),
+    radial-gradient(circle at 88% 8%, #e0f2fe66 0%, transparent 40%),
+    #fffdf7;
+}
+
+.dark .bg-buddy-console {
+  background:
+    radial-gradient(circle at 14% 4%, rgba(245, 158, 11, 0.08) 0%, transparent 42%),
+    radial-gradient(circle at 88% 8%, rgba(56, 189, 248, 0.08) 0%, transparent 42%),
+    #0d121d;
 }

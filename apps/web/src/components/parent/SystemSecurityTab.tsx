@@ -129,7 +129,7 @@ export function SystemSecurityTab({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-sky-100/90 text-sky-600">
+            <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-sky-100/90 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300">
               <Globe className="h-4 w-4" />
             </span>
             家庭时区
@@ -141,10 +141,10 @@ export function SystemSecurityTab({
         <CardContent>
           <form onSubmit={handleSaveTimezone} className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-slate-600">当前时区</span>
+              <span className="font-medium text-slate-600 dark:text-slate-300">当前时区</span>
               <button
                 type="button"
-                className="font-medium text-amber-600 hover:text-amber-700 hover:underline cursor-pointer"
+                className="font-medium text-amber-600 hover:text-amber-700 hover:underline cursor-pointer dark:text-amber-400 dark:hover:text-amber-300"
                 onClick={() => {
                   const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
                   if (detected) setFamilyTimezone(detected);
@@ -157,7 +157,7 @@ export function SystemSecurityTab({
               <select
                 value={familyTimezone}
                 onChange={(e) => setFamilyTimezone(e.target.value)}
-                className="flex h-11 min-w-[260px] flex-1 rounded-2xl border border-slate-200/80 bg-white/90 px-4 text-sm shadow-2xs focus:border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-300/60"
+                className="flex h-11 min-w-[260px] flex-1 rounded-2xl border border-slate-200/80 bg-white/90 px-4 text-sm text-slate-800 shadow-2xs focus:border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-300/60 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100 dark:focus:border-amber-400/70"
               >
                 {!FAMILY_TIMEZONE_PRESETS.some((tz) => tz.id === familyTimezone) && (
                   <option value={familyTimezone}>{familyTimezone}（当前设备/自定义）</option>
@@ -172,7 +172,7 @@ export function SystemSecurityTab({
                 {savingTimezone ? '保存中...' : '保存时区'}
               </Button>
               {timezoneMessage && (
-                <span className="text-sm font-medium text-emerald-600">{timezoneMessage}</span>
+                <span className="text-sm font-medium text-emerald-600 dark:text-emerald-400">{timezoneMessage}</span>
               )}
             </div>
           </form>
@@ -183,7 +183,7 @@ export function SystemSecurityTab({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-100/90 text-amber-600">
+            <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-amber-100/90 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300">
               <KeyRound className="h-4 w-4" />
             </span>
             家庭密码与家长 PIN 管理
@@ -257,10 +257,10 @@ export function SystemSecurityTab({
                 {savingCredentials ? '更新中...' : '更新安全凭据'}
               </Button>
               {credentialsMessage && (
-                <span className="text-sm font-medium text-emerald-600">{credentialsMessage}</span>
+                <span className="text-sm font-medium text-emerald-600 dark:text-emerald-400">{credentialsMessage}</span>
               )}
               {credentialsError && (
-                <span className="text-sm font-medium text-rose-600">{credentialsError}</span>
+                <span className="text-sm font-medium text-rose-600 dark:text-rose-400">{credentialsError}</span>
               )}
             </div>
           </form>
@@ -273,7 +273,7 @@ export function SystemSecurityTab({
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1">
               <CardTitle className="flex items-center gap-2 text-base">
-                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
+                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                   <ArrowUpDown className="h-4 w-4" />
                 </span>
                 系统配置备份与迁移（导出 / 导入）
@@ -299,7 +299,7 @@ export function SystemSecurityTab({
           <div className="flex items-center justify-between gap-4">
             <div className="space-y-1">
               <CardTitle className="flex items-center gap-2 text-base">
-                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-sky-100/90 text-sky-600">
+                <span className="flex h-7 w-7 items-center justify-center rounded-xl bg-sky-100/90 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300">
                   <Bug className="h-4 w-4" />
                 </span>
                 开发调试面板（Debug 入口）
@@ -309,7 +309,7 @@ export function SystemSecurityTab({
               </CardDescription>
             </div>
             <div className="flex shrink-0 items-center gap-2.5">
-              <span className="text-xs font-semibold text-slate-500">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                 {debugEnabled ? '已开启' : '已关闭'}
               </span>
               <SwitchPrimitive.Root
@@ -317,7 +317,7 @@ export function SystemSecurityTab({
                 disabled={savingDebugToggle}
                 onCheckedChange={(checked) => void handleDebugChange(checked)}
                 aria-label="切换开发调试面板"
-                className="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent bg-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-sky-500"
+                className="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent bg-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-sky-500 dark:bg-slate-700 dark:data-[state=checked]:bg-sky-500"
               >
                 <SwitchPrimitive.Thumb className="pointer-events-none block h-5 w-5 rounded-full bg-white shadow-sm ring-0 transition-transform data-[state=checked]:translate-x-5 data-[state=unchecked]:translate-x-0" />
               </SwitchPrimitive.Root>

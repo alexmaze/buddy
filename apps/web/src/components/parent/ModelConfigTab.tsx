@@ -185,10 +185,10 @@ const SLOT_META: SlotMetaItem[] = [
       '孩子与角色语音/文本日常陪伴对话；单角色可在「角色工坊」中单独覆写。其余未开启独立配置的场景均自动继承此配置。',
     alwaysEnabled: true,
     icon: MessageCircle,
-    accentBg: 'bg-sky-50',
-    accentText: 'text-sky-600',
-    accentBorder: 'border-sky-200',
-    accentRing: 'ring-sky-200',
+    accentBg: 'bg-sky-50 dark:bg-sky-500/15',
+    accentText: 'text-sky-600 dark:text-sky-300',
+    accentBorder: 'border-sky-200 dark:border-sky-500/35',
+    accentRing: 'ring-sky-200 dark:ring-sky-500/25',
   },
   {
     id: 'manager',
@@ -197,10 +197,10 @@ const SLOT_META: SlotMetaItem[] = [
     description:
       '家长控制台的幕后成长管家，负责分析成长摘要与调用悄悄话工具，上下文超预算时自动压缩摘要。',
     icon: ShieldCheck,
-    accentBg: 'bg-violet-50',
-    accentText: 'text-violet-600',
-    accentBorder: 'border-violet-200',
-    accentRing: 'ring-violet-200',
+    accentBg: 'bg-violet-50 dark:bg-violet-500/15',
+    accentText: 'text-violet-600 dark:text-violet-300',
+    accentBorder: 'border-violet-200 dark:border-violet-500/35',
+    accentRing: 'ring-violet-200 dark:ring-violet-500/25',
   },
   {
     id: 'post_session',
@@ -209,10 +209,10 @@ const SLOT_META: SlotMetaItem[] = [
     description:
       '会话结束后异步提取专属记忆、情绪晴雨表与高敏安全告警（同时用于管理者 AI 自动摘要压缩）。',
     icon: ClipboardList,
-    accentBg: 'bg-amber-50',
-    accentText: 'text-amber-600',
-    accentBorder: 'border-amber-200',
-    accentRing: 'ring-amber-200',
+    accentBg: 'bg-amber-50 dark:bg-amber-500/15',
+    accentText: 'text-amber-600 dark:text-amber-300',
+    accentBorder: 'border-amber-200 dark:border-amber-500/35',
+    accentRing: 'ring-amber-200 dark:ring-amber-500/25',
   },
   {
     id: 'visual_canvas',
@@ -221,10 +221,10 @@ const SLOT_META: SlotMetaItem[] = [
     description:
       '异步生成互动科普 HTML + SVG 示意图，推荐配置代码/前端绘图能力较强的模型。',
     icon: Presentation,
-    accentBg: 'bg-emerald-50',
-    accentText: 'text-emerald-600',
-    accentBorder: 'border-emerald-200',
-    accentRing: 'ring-emerald-200',
+    accentBg: 'bg-emerald-50 dark:bg-emerald-500/15',
+    accentText: 'text-emerald-600 dark:text-emerald-300',
+    accentBorder: 'border-emerald-200 dark:border-emerald-500/35',
+    accentRing: 'ring-emerald-200 dark:ring-emerald-500/25',
   },
   {
     id: 'character_generator',
@@ -233,10 +233,10 @@ const SLOT_META: SlotMetaItem[] = [
     description:
       '用于角色工坊按一句话想法生成和微调伙伴人设、音色推荐与外貌说明；未启用时自动继承主对话模型。',
     icon: Sparkles,
-    accentBg: 'bg-pink-50',
-    accentText: 'text-pink-600',
-    accentBorder: 'border-pink-200',
-    accentRing: 'ring-pink-200',
+    accentBg: 'bg-pink-50 dark:bg-pink-500/15',
+    accentText: 'text-pink-600 dark:text-pink-300',
+    accentBorder: 'border-pink-200 dark:border-pink-500/35',
+    accentRing: 'ring-pink-200 dark:ring-pink-500/25',
   },
   {
     id: 'avatar_generator',
@@ -245,10 +245,10 @@ const SLOT_META: SlotMetaItem[] = [
     description:
       '用于角色工坊按外貌说明生成和微调 7 态卡通矢量 SVG 头像，推荐配置擅长 SVG/前端绘图的模型；未启用时自动继承主对话模型。',
     icon: Wand2,
-    accentBg: 'bg-cyan-50',
-    accentText: 'text-cyan-600',
-    accentBorder: 'border-cyan-200',
-    accentRing: 'ring-cyan-200',
+    accentBg: 'bg-cyan-50 dark:bg-cyan-500/15',
+    accentText: 'text-cyan-600 dark:text-cyan-300',
+    accentBorder: 'border-cyan-200 dark:border-cyan-500/35',
+    accentRing: 'ring-cyan-200 dark:ring-cyan-500/25',
   },
 ];
 
@@ -748,16 +748,16 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
   return (
     <div className="space-y-4">
       {/* Top action header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-white/90 bg-white/85 px-5 py-4 shadow-[0_8px_30px_rgb(15,23,42,0.045)] backdrop-blur-md">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-white/90 bg-white/85 px-5 py-4 shadow-[0_8px_30px_rgb(15,23,42,0.045)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80">
         <div>
-          <h3 className="text-base font-bold text-slate-900">大模型与语音配置中心</h3>
-          <p className="text-xs text-slate-500">
+          <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">大模型与语音配置中心</h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
             按业务域分标签管理渠道密钥、6 个场景模型与实时语音；切换标签不丢草稿，点击右侧统一保存热生效。
           </p>
         </div>
         <div className="flex items-center gap-2.5">
           {isDirty && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300">
               <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
               有未保存修改
             </span>
@@ -773,8 +773,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
         <div
           className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm ${
             statusMessage.type === 'ok'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-rose-200 bg-rose-50 text-rose-800'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+              : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300'
           }`}
         >
           {statusMessage.type === 'ok' ? (
@@ -793,8 +793,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           onClick={() => setSectionTab('slots')}
           className={`flex items-center justify-between gap-3 rounded-3xl border px-4 py-3.5 text-left backdrop-blur-md transition-all cursor-pointer ${
             sectionTab === 'slots'
-              ? 'border-amber-300/90 bg-white/95 shadow-md shadow-amber-500/10 ring-2 ring-amber-200/70'
-              : 'border-white/90 bg-white/65 shadow-2xs hover:bg-white/90'
+              ? 'border-amber-300/90 bg-white/95 shadow-md shadow-amber-500/10 ring-2 ring-amber-200/70 dark:border-amber-500/50 dark:bg-slate-900/90 dark:ring-amber-500/25'
+              : 'border-white/90 bg-white/65 shadow-2xs hover:bg-white/90 dark:border-slate-700/70 dark:bg-slate-900/60 dark:hover:bg-slate-800/80'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -802,14 +802,14 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl transition-colors ${
                 sectionTab === 'slots'
                   ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-900 shadow-xs'
-                  : 'bg-white/90 text-slate-500 shadow-2xs'
+                  : 'bg-white/90 text-slate-500 shadow-2xs dark:bg-slate-800 dark:text-slate-400'
               }`}
             >
               <Cpu className="h-4 w-4" />
             </span>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-900">场景模型分配</div>
-              <div className="truncate text-[11px] text-slate-500">
+              <div className="text-sm font-bold text-slate-900 dark:text-slate-100">场景模型分配</div>
+              <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                 6 个场景 · {customSlotCount} 项独立配置
               </div>
             </div>
@@ -824,8 +824,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           onClick={() => setSectionTab('providers')}
           className={`flex items-center justify-between gap-3 rounded-3xl border px-4 py-3.5 text-left backdrop-blur-md transition-all cursor-pointer ${
             sectionTab === 'providers'
-              ? 'border-amber-300/90 bg-white/95 shadow-md shadow-amber-500/10 ring-2 ring-amber-200/70'
-              : 'border-white/90 bg-white/65 shadow-2xs hover:bg-white/90'
+              ? 'border-amber-300/90 bg-white/95 shadow-md shadow-amber-500/10 ring-2 ring-amber-200/70 dark:border-amber-500/50 dark:bg-slate-900/90 dark:ring-amber-500/25'
+              : 'border-white/90 bg-white/65 shadow-2xs hover:bg-white/90 dark:border-slate-700/70 dark:bg-slate-900/60 dark:hover:bg-slate-800/80'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -833,14 +833,14 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl transition-colors ${
                 sectionTab === 'providers'
                   ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-900 shadow-xs'
-                  : 'bg-white/90 text-slate-500 shadow-2xs'
+                  : 'bg-white/90 text-slate-500 shadow-2xs dark:bg-slate-800 dark:text-slate-400'
               }`}
             >
               <Server className="h-4 w-4" />
             </span>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-900">模型渠道 (Providers)</div>
-              <div className="truncate text-[11px] text-slate-500">
+              <div className="text-sm font-bold text-slate-900 dark:text-slate-100">模型渠道 (Providers)</div>
+              <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                 {providers.length} 个渠道 · {configuredProviderCount} 个已就绪
               </div>
             </div>
@@ -855,8 +855,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           onClick={() => setSectionTab('voice')}
           className={`flex items-center justify-between gap-3 rounded-3xl border px-4 py-3.5 text-left backdrop-blur-md transition-all cursor-pointer ${
             sectionTab === 'voice'
-              ? 'border-amber-300/90 bg-white/95 shadow-md shadow-amber-500/10 ring-2 ring-amber-200/70'
-              : 'border-white/90 bg-white/65 shadow-2xs hover:bg-white/90'
+              ? 'border-amber-300/90 bg-white/95 shadow-md shadow-amber-500/10 ring-2 ring-amber-200/70 dark:border-amber-500/50 dark:bg-slate-900/90 dark:ring-amber-500/25'
+              : 'border-white/90 bg-white/65 shadow-2xs hover:bg-white/90 dark:border-slate-700/70 dark:bg-slate-900/60 dark:hover:bg-slate-800/80'
           }`}
         >
           <div className="flex items-center gap-3 min-w-0">
@@ -864,14 +864,14 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl transition-colors ${
                 sectionTab === 'voice'
                   ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-900 shadow-xs'
-                  : 'bg-white/90 text-slate-500 shadow-2xs'
+                  : 'bg-white/90 text-slate-500 shadow-2xs dark:bg-slate-800 dark:text-slate-400'
               }`}
             >
               <Mic className="h-4 w-4" />
             </span>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-900">语音模型 (ASR / TTS)</div>
-              <div className="truncate text-[11px] text-slate-500">
+              <div className="text-sm font-bold text-slate-900 dark:text-slate-100">语音模型 (ASR / TTS)</div>
+              <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                 豆包 Seed-ASR 2.0 / TTS 3.0
               </div>
             </div>
@@ -911,8 +911,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                   onClick={() => setActiveSlotId(meta.id)}
                   className={`group flex min-w-[168px] md:min-w-0 items-center gap-3 rounded-2xl border px-3 py-2.5 text-left backdrop-blur-sm transition-all cursor-pointer ${
                     selected
-                      ? `${meta.accentBorder} bg-white/95 shadow-sm ring-2 ${meta.accentRing}`
-                      : 'border-white/90 bg-white/65 shadow-2xs hover:bg-white/90'
+                      ? `${meta.accentBorder} bg-white/95 shadow-sm ring-2 ${meta.accentRing} dark:bg-slate-900/90`
+                      : 'border-white/90 bg-white/65 shadow-2xs hover:bg-white/90 dark:border-slate-700/70 dark:bg-slate-900/60 dark:hover:bg-slate-800/80'
                   }`}
                 >
                   <span
@@ -922,17 +922,17 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="truncate text-xs font-bold text-slate-900">
+                      <span className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
                         {meta.shortTitle}
                       </span>
                       <span
                         className={`h-2 w-2 shrink-0 rounded-full ${
-                          effectiveMode === 'live' ? 'bg-emerald-500' : 'bg-slate-300'
+                          effectiveMode === 'live' ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'
                         }`}
                         title={effectiveMode === 'live' ? 'Live 实时模式' : 'Mock 模式'}
                       />
                     </div>
-                    <div className="truncate text-[11px] text-slate-500">{subText}</div>
+                    <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">{subText}</div>
                   </div>
                 </button>
               );
@@ -940,9 +940,9 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           </div>
 
           {/* Right detail panel */}
-          <div className="min-w-0 flex-1 rounded-3xl border border-white/90 bg-white/85 p-5 shadow-[0_8px_30px_rgb(15,23,42,0.045)] backdrop-blur-md space-y-5">
+          <div className="min-w-0 flex-1 rounded-3xl border border-white/90 bg-white/85 p-5 shadow-[0_8px_30px_rgb(15,23,42,0.045)] backdrop-blur-md space-y-5 dark:border-slate-700/70 dark:bg-slate-900/80">
             {/* Slot header */}
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
               <div className="flex items-start gap-3">
                 <span
                   className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${activeSlotMeta.accentBg} ${activeSlotMeta.accentText}`}
@@ -951,7 +951,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                 </span>
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="text-base font-bold text-slate-900">{activeSlotMeta.title}</h4>
+                    <h4 className="text-base font-bold text-slate-900 dark:text-slate-100">{activeSlotMeta.title}</h4>
                     <Badge
                       variant={activeSlotEffectiveMode === 'live' ? 'secondary' : 'outline'}
                       className="text-[11px]"
@@ -963,15 +963,15 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                         variant="outline"
                         className={
                           activeSlot.enabled
-                            ? 'border-amber-200 bg-amber-50 text-[11px] text-amber-700'
-                            : 'text-[11px] text-slate-500'
+                            ? 'border-amber-200 bg-amber-50 text-[11px] text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
+                            : 'text-[11px] text-slate-500 dark:text-slate-400'
                         }
                       >
                         {activeSlot.enabled ? '独立配置' : '继承默认'}
                       </Badge>
                     )}
                   </div>
-                  <p className="text-xs leading-relaxed text-slate-500">
+                  <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                     {activeSlotMeta.description}
                   </p>
                 </div>
@@ -995,14 +995,14 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
 
             {/* Mode selector for non-companion slots */}
             {!activeSlotMeta.alwaysEnabled && (
-              <div className="inline-flex rounded-full border border-slate-200/80 bg-white/80 p-0.5 shadow-2xs">
+              <div className="inline-flex rounded-full border border-slate-200/80 bg-white/80 p-0.5 shadow-2xs dark:border-slate-700/80 dark:bg-slate-800/80">
                 <button
                   type="button"
                   onClick={() => updateSlot(activeSlotMeta.id, { enabled: false })}
                   className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                     !activeSlot.enabled
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-slate-900 text-white shadow-xs dark:bg-amber-500 dark:text-slate-950'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
                   }`}
                 >
                   继承陪伴对话默认
@@ -1012,8 +1012,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                   onClick={() => updateSlot(activeSlotMeta.id, { enabled: true })}
                   className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                     activeSlot.enabled
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'text-slate-500 hover:text-slate-800'
+                      ? 'bg-slate-900 text-white shadow-xs dark:bg-amber-500 dark:text-slate-950'
+                      : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
                   }`}
                 >
                   使用独立模型配置
@@ -1023,9 +1023,9 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
 
             {/* Inherited read-only preview OR Editable fields */}
             {!isActiveSlotOwn ? (
-              <div className="rounded-2xl border border-dashed border-amber-200/80 bg-amber-50/35 p-4 space-y-3">
+              <div className="rounded-2xl border border-dashed border-amber-200/80 bg-amber-50/35 p-4 space-y-3 dark:border-amber-500/30 dark:bg-amber-500/10">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-slate-700">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                     当前实际生效配置（继承自「陪伴对话 · 全局默认」）
                   </span>
                   <div className="flex items-center gap-2">
@@ -1033,7 +1033,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-7 text-xs text-slate-600"
+                      className="h-7 text-xs text-slate-600 dark:text-slate-300"
                       onClick={() => setActiveSlotId('companion')}
                     >
                       去编辑全局默认
@@ -1051,27 +1051,27 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2">
+                  <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 dark:border-slate-700/80 dark:bg-slate-800/80">
                     <div className="text-[11px] text-slate-400">模型渠道</div>
-                    <div className="mt-0.5 truncate text-xs font-semibold text-slate-800">
+                    <div className="mt-0.5 truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
                       {getProviderName(slots.companion.providerId)}
                     </div>
                   </div>
-                  <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2">
+                  <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 dark:border-slate-700/80 dark:bg-slate-800/80">
                     <div className="text-[11px] text-slate-400">模型 ID</div>
-                    <div className="mt-0.5 truncate font-mono text-xs font-semibold text-slate-800">
+                    <div className="mt-0.5 truncate font-mono text-xs font-semibold text-slate-800 dark:text-slate-100">
                       {slots.companion.modelId || '未设置'}
                     </div>
                   </div>
-                  <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2">
+                  <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 dark:border-slate-700/80 dark:bg-slate-800/80">
                     <div className="text-[11px] text-slate-400">思考等级</div>
-                    <div className="mt-0.5 truncate text-xs font-semibold text-slate-800">
+                    <div className="mt-0.5 truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
                       {slots.companion.thinkingLevel}
                     </div>
                   </div>
-                  <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2">
+                  <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 dark:border-slate-700/80 dark:bg-slate-800/80">
                     <div className="text-[11px] text-slate-400">窗口 / 输出</div>
-                    <div className="mt-0.5 truncate text-xs font-semibold text-slate-800">
+                    <div className="mt-0.5 truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
                       {formatCompactWindow(slots.companion.contextWindow)} / {slots.companion.maxTokens}
                     </div>
                   </div>
@@ -1080,17 +1080,17 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
             ) : (
               <div className="space-y-4">
                 {/* Primary model config */}
-                <div className="rounded-2xl border border-white/85 bg-amber-50/35 p-4 space-y-3">
-                  <div className="text-xs font-bold text-slate-700">核心模型选择</div>
+                <div className="rounded-2xl border border-white/85 bg-amber-50/35 p-4 space-y-3 dark:border-slate-700/70 dark:bg-amber-500/10">
+                  <div className="text-xs font-bold text-slate-700 dark:text-slate-200">核心模型选择</div>
                   <div className="grid gap-3 sm:grid-cols-3">
-                    <label className="space-y-1 text-xs font-medium text-slate-600">
+                    <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                       <span>模型渠道</span>
                       <select
                         value={activeSlot.providerId}
                         onChange={(e) =>
                           updateSlot(activeSlotMeta.id, { providerId: e.target.value })
                         }
-                        className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
+                        className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100"
                       >
                         {providers.map((p) => (
                           <option key={p.id} value={p.id}>
@@ -1100,7 +1100,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                       </select>
                     </label>
 
-                    <label className="space-y-1 text-xs font-medium text-slate-600">
+                    <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                       <span>模型 ID (Model ID)</span>
                       <Input
                         value={activeSlot.modelId}
@@ -1108,11 +1108,11 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                           updateSlot(activeSlotMeta.id, { modelId: e.target.value })
                         }
                         placeholder="如 doubao-seed-1-6-250615 / deepseek-chat"
-                        className="bg-white font-mono text-xs"
+                        className="bg-white font-mono text-xs dark:bg-slate-800/90"
                       />
                     </label>
 
-                    <label className="space-y-1 text-xs font-medium text-slate-600">
+                    <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                       <span>思考等级 (Thinking Level)</span>
                       <select
                         value={activeSlot.thinkingLevel}
@@ -1121,7 +1121,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                             thinkingLevel: e.target.value as ModelThinkingLevel,
                           })
                         }
-                        className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
+                        className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100"
                       >
                         {THINKING_LEVELS.map((opt) => (
                           <option key={opt.value} value={opt.value}>
@@ -1134,8 +1134,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                 </div>
 
                 {/* Collapsible advanced params */}
-                <details className="rounded-2xl border border-white/90 bg-white/75 px-4 py-3 text-xs shadow-2xs">
-                  <summary className="flex cursor-pointer select-none flex-wrap items-center justify-between gap-2 font-semibold text-slate-700">
+                <details className="rounded-2xl border border-white/90 bg-white/75 px-4 py-3 text-xs shadow-2xs dark:border-slate-700/70 dark:bg-slate-800/70">
+                  <summary className="flex cursor-pointer select-none flex-wrap items-center justify-between gap-2 font-semibold text-slate-700 dark:text-slate-200">
                     <span className="flex items-center gap-1.5">
                       <SlidersHorizontal className="h-3.5 w-3.5 text-slate-400" />
                       高级参数（上下文、输出上限、采样温度与超时）
@@ -1146,8 +1146,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                       · {activeSlot.timeoutMs == null ? '默认超时' : `${Math.round(activeSlot.timeoutMs / 1000)}s`}
                     </span>
                   </summary>
-                  <div className="mt-3 grid gap-3 pt-2 border-t border-slate-100 sm:grid-cols-2 lg:grid-cols-4">
-                    <label className="space-y-1 text-xs font-medium text-slate-600">
+                  <div className="mt-3 grid gap-3 pt-2 border-t border-slate-100 dark:border-slate-700/80 sm:grid-cols-2 lg:grid-cols-4">
+                    <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                       <span>上下文窗口</span>
                       <Input
                         type="number"
@@ -1163,7 +1163,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                       />
                     </label>
 
-                    <label className="space-y-1 text-xs font-medium text-slate-600">
+                    <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                       <span>最大输出 Token</span>
                       <Input
                         type="number"
@@ -1179,7 +1179,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                       />
                     </label>
 
-                    <label className="space-y-1 text-xs font-medium text-slate-600">
+                    <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                       <span>温度 Temperature（可选）</span>
                       <Input
                         type="number"
@@ -1196,7 +1196,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                       />
                     </label>
 
-                    <label className="space-y-1 text-xs font-medium text-slate-600">
+                    <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                       <span>超时时间 ms（可选）</span>
                       <Input
                         type="number"
@@ -1222,8 +1222,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
               <div
                 className={`rounded-xl border px-3.5 py-2.5 text-xs ${
                   activeSlotTestRes.ok
-                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                    : 'border-rose-200 bg-rose-50 text-rose-800'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+                    : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300'
                 }`}
               >
                 {activeSlotTestRes.ok ? (
@@ -1264,8 +1264,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                     onClick={() => setActiveProviderId(provider.id)}
                     className={`flex min-w-[170px] md:min-w-0 items-center justify-between gap-2 rounded-2xl border px-3 py-2.5 text-left backdrop-blur-sm transition-all cursor-pointer ${
                       selected
-                        ? 'border-amber-300/90 bg-white/95 shadow-sm ring-2 ring-amber-200/70'
-                        : 'border-white/90 bg-white/65 shadow-2xs hover:bg-white/90'
+                        ? 'border-amber-300/90 bg-white/95 shadow-sm ring-2 ring-amber-200/70 dark:border-amber-500/50 dark:bg-slate-900/90 dark:ring-amber-500/25'
+                        : 'border-white/90 bg-white/65 shadow-2xs hover:bg-white/90 dark:border-slate-700/70 dark:bg-slate-900/60 dark:hover:bg-slate-800/80'
                     } ${!provider.enabled ? 'opacity-65' : ''}`}
                   >
                     <div className="min-w-0">
@@ -1273,17 +1273,17 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                         <span
                           className={`h-2 w-2 shrink-0 rounded-full ${
                             !provider.enabled
-                              ? 'bg-slate-300'
+                              ? 'bg-slate-300 dark:bg-slate-600'
                               : hasKey
                                 ? 'bg-emerald-500'
                                 : 'bg-amber-400'
                           }`}
                         />
-                        <span className="truncate text-xs font-bold text-slate-900">
+                        <span className="truncate text-xs font-bold text-slate-900 dark:text-slate-100">
                           {provider.name || provider.id}
                         </span>
                       </div>
-                      <div className="mt-0.5 truncate pl-3.5 text-[11px] text-slate-500">
+                      <div className="mt-0.5 truncate pl-3.5 text-[11px] text-slate-500 dark:text-slate-400">
                         {protoShort} · {!provider.enabled ? '已停用' : hasKey ? '密钥已配' : '未配密钥'}
                       </div>
                     </div>
@@ -1293,25 +1293,25 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
             </div>
 
             {/* Compact preset adder */}
-            <div className="rounded-2xl border border-dashed border-amber-300/80 bg-white/65 p-2 backdrop-blur-xs">
+            <div className="rounded-2xl border border-dashed border-amber-300/80 bg-white/65 p-2 backdrop-blur-xs dark:border-amber-500/35 dark:bg-slate-900/60">
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="h-8 w-full justify-center text-xs text-slate-700"
+                className="h-8 w-full justify-center text-xs text-slate-700 dark:text-slate-200"
                 onClick={() => setShowPresetPicker((prev) => !prev)}
               >
                 <Plus className="h-3.5 w-3.5" />
                 {showPresetPicker ? '收起渠道模板' : '添加模型渠道'}
               </Button>
               {showPresetPicker && (
-                <div className="mt-2 grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-200/80">
+                <div className="mt-2 grid grid-cols-2 gap-1.5 pt-2 border-t border-slate-200/80 dark:border-slate-700/80">
                   {PROVIDER_PRESETS.map((preset) => (
                     <button
                       key={preset.key}
                       type="button"
                       onClick={() => addProviderPreset(preset.key)}
-                      className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-left text-[11px] font-medium text-slate-700 transition-colors hover:border-amber-400 hover:text-amber-700 cursor-pointer"
+                      className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-left text-[11px] font-medium text-slate-700 transition-colors hover:border-amber-400 hover:text-amber-700 cursor-pointer dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-amber-500/60 dark:hover:text-amber-300"
                     >
                       + {preset.label}
                     </button>
@@ -1323,47 +1323,47 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
 
           {/* Right detail panel for selected provider */}
           {activeProvider && (
-            <div className="min-w-0 flex-1 rounded-3xl border border-white/90 bg-white/85 p-5 shadow-[0_8px_30px_rgb(15,23,42,0.045)] backdrop-blur-md space-y-5">
+            <div className="min-w-0 flex-1 rounded-3xl border border-white/90 bg-white/85 p-5 shadow-[0_8px_30px_rgb(15,23,42,0.045)] backdrop-blur-md space-y-5 dark:border-slate-700/70 dark:bg-slate-900/80">
               {/* Provider header */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="text-base font-bold text-slate-900">
+                    <h4 className="text-base font-bold text-slate-900 dark:text-slate-100">
                       {activeProvider.name || activeProvider.id}
                     </h4>
-                    <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-500">
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-500 dark:bg-slate-800 dark:text-slate-300">
                       {activeProvider.id}
                     </span>
                     {activeProvider.hasApiKey && !activeProvider.clearApiKey ? (
                       <Badge
                         variant="outline"
-                        className="border-emerald-200 bg-emerald-50 text-[11px] text-emerald-700"
+                        className="border-emerald-200 bg-emerald-50 text-[11px] text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
                       >
                         密钥已配置: {activeProvider.apiKeyMasked}
                       </Badge>
                     ) : (
                       <Badge
                         variant="outline"
-                        className="border-amber-200 bg-amber-50 text-[11px] text-amber-700"
+                        className="border-amber-200 bg-amber-50 text-[11px] text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
                       >
                         未配置密钥（将走 Mock）
                       </Badge>
                     )}
                   </div>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     留空 API Key 将保留后端已保存的密钥；API Key 仅后端存储并脱敏展示。
                   </p>
                 </div>
 
                 <div className="flex items-center gap-3">
-                  <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer">
+                  <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 cursor-pointer dark:text-slate-200">
                     <input
                       type="checkbox"
                       checked={activeProvider.enabled}
                       onChange={(e) =>
                         updateProvider(activeProviderIndex, { enabled: e.target.checked })
                       }
-                      className="rounded border-slate-300"
+                      className="rounded border-slate-300 dark:border-slate-600"
                     />
                     启用该渠道
                   </label>
@@ -1372,7 +1372,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-8 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                      className="h-8 text-xs text-rose-600 hover:bg-rose-50 hover:text-rose-700 dark:text-rose-400 dark:hover:bg-rose-500/15 dark:hover:text-rose-300"
                       onClick={() => removeProvider(activeProviderIndex)}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -1383,13 +1383,13 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
               </div>
 
               {/* Block A: Connection & Credentials */}
-              <div className="rounded-2xl border border-white/85 bg-amber-50/35 p-4 space-y-3">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+              <div className="rounded-2xl border border-white/85 bg-amber-50/35 p-4 space-y-3 dark:border-slate-700/70 dark:bg-amber-500/10">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
                   <KeyRound className="h-3.5 w-3.5 text-amber-500" />
                   基础连接与密钥
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1 text-xs font-medium text-slate-600">
+                  <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                     <span>渠道名称</span>
                     <Input
                       value={activeProvider.name}
@@ -1397,17 +1397,17 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                         updateProvider(activeProviderIndex, { name: e.target.value })
                       }
                       placeholder="例如：火山方舟 / DeepSeek"
-                      className="bg-white"
+                      className="bg-white dark:bg-slate-800/90"
                     />
                   </label>
 
-                  <label className="space-y-1 text-xs font-medium text-slate-600">
+                  <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                     <div className="flex items-center justify-between">
                       <span>API Key（留空保持不变）</span>
                       {activeProvider.hasApiKey && (
                         <button
                           type="button"
-                          className="text-[11px] text-rose-500 hover:underline cursor-pointer"
+                          className="text-[11px] text-rose-500 hover:underline cursor-pointer dark:text-rose-400"
                           onClick={() =>
                             updateProvider(activeProviderIndex, {
                               clearApiKey: !activeProvider.clearApiKey,
@@ -1433,11 +1433,11 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                             ? `已保存 (${activeProvider.apiKeyMasked})，输入新密钥可覆盖`
                             : '输入 API Key'
                       }
-                      className="bg-white"
+                      className="bg-white dark:bg-slate-800/90"
                     />
                   </label>
 
-                  <label className="space-y-1 text-xs font-medium text-slate-600 sm:col-span-2">
+                  <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300 sm:col-span-2">
                     <span>Base URL</span>
                     <Input
                       value={activeProvider.baseUrl}
@@ -1445,17 +1445,17 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                         updateProvider(activeProviderIndex, { baseUrl: e.target.value })
                       }
                       placeholder="https://ark.cn-beijing.volces.com/api/v3"
-                      className="bg-white font-mono text-xs"
+                      className="bg-white font-mono text-xs dark:bg-slate-800/90"
                     />
                   </label>
                 </div>
               </div>
 
               {/* Block B: Protocol & Thinking format */}
-              <div className="rounded-2xl border border-white/90 bg-white/75 p-4 shadow-2xs space-y-3">
-                <div className="text-xs font-bold text-slate-700">协议与思考参数兼容</div>
+              <div className="rounded-2xl border border-white/90 bg-white/75 p-4 shadow-2xs space-y-3 dark:border-slate-700/70 dark:bg-slate-800/70">
+                <div className="text-xs font-bold text-slate-700 dark:text-slate-200">协议与思考参数兼容</div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="space-y-1 text-xs font-medium text-slate-600">
+                  <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                     <span>API 协议</span>
                     <select
                       value={activeProvider.api}
@@ -1464,7 +1464,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                           api: e.target.value as ModelApiProtocol,
                         })
                       }
-                      className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
+                      className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100"
                     >
                       {API_PROTOCOLS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -1474,7 +1474,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                     </select>
                   </label>
 
-                  <label className="space-y-1 text-xs font-medium text-slate-600">
+                  <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                     <span>思考协议格式</span>
                     <select
                       value={activeProvider.thinkingFormat}
@@ -1483,7 +1483,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                           thinkingFormat: e.target.value as ModelThinkingFormat,
                         })
                       }
-                      className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800"
+                      className="flex h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100"
                     >
                       {THINKING_FORMATS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -1496,8 +1496,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
               </div>
 
               {/* Block C: Custom headers */}
-              <details className="rounded-2xl border border-white/90 bg-white/75 px-4 py-3 text-xs text-slate-600 shadow-2xs">
-                <summary className="cursor-pointer select-none font-semibold text-slate-700">
+              <details className="rounded-2xl border border-white/90 bg-white/75 px-4 py-3 text-xs text-slate-600 shadow-2xs dark:border-slate-700/70 dark:bg-slate-800/70 dark:text-slate-300">
+                <summary className="cursor-pointer select-none font-semibold text-slate-700 dark:text-slate-200">
                   高级：自定义请求头（可选，每行 Key: Value）
                 </summary>
                 <textarea
@@ -1507,7 +1507,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                     updateProvider(activeProviderIndex, { headersText: e.target.value })
                   }
                   placeholder={'HTTP-Referer: https://your-domain.example\nX-Title: Buddy'}
-                  className="mt-2.5 w-full rounded-xl border border-slate-200 bg-white p-2.5 font-mono text-xs text-slate-700"
+                  className="mt-2.5 w-full rounded-xl border border-slate-200 bg-white p-2.5 font-mono text-xs text-slate-700 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100 dark:placeholder:text-slate-500"
                 />
               </details>
             </div>
@@ -1519,12 +1519,12 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           TAB 3: 语音模型 (ASR / TTS)
          ============================================================ */}
       {sectionTab === 'voice' && (
-        <div className="rounded-3xl border border-white/90 bg-white/85 p-5 shadow-[0_8px_30px_rgb(15,23,42,0.045)] backdrop-blur-md space-y-5">
+        <div className="rounded-3xl border border-white/90 bg-white/85 p-5 shadow-[0_8px_30px_rgb(15,23,42,0.045)] backdrop-blur-md space-y-5 dark:border-slate-700/70 dark:bg-slate-900/80">
           {/* Header & master switch */}
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h4 className="text-base font-bold text-slate-900">
+                <h4 className="text-base font-bold text-slate-900 dark:text-slate-100">
                   豆包实时语音（Seed-ASR 2.0 / Seed-TTS 3.0）
                 </h4>
                 <Badge
@@ -1533,30 +1533,30 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                   ASR: {settings.effectiveModes.asrMode} / TTS: {settings.effectiveModes.ttsMode}
                 </Badge>
               </div>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 留空 API Key 或关闭总开关时，会自动降级为前端浏览器语音模式。
               </p>
               <div className="flex flex-wrap items-center gap-3 pt-1">
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer dark:text-slate-100">
                   <input
                     type="checkbox"
                     checked={voice.enabled}
                     onChange={(e) => updateVoice({ enabled: e.target.checked })}
-                    className="rounded border-slate-300"
+                    className="rounded border-slate-300 dark:border-slate-600"
                   />
                   启用火山豆包实时语音（ASR + TTS）
                 </label>
                 {voice.hasApiKey && !voice.clearApiKey ? (
                   <Badge
                     variant="outline"
-                    className="border-emerald-200 bg-emerald-50 text-[11px] text-emerald-700"
+                    className="border-emerald-200 bg-emerald-50 text-[11px] text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300"
                   >
                     语音密钥已配置: {voice.apiKeyMasked}
                   </Badge>
                 ) : (
                   <Badge
                     variant="outline"
-                    className="border-amber-200 bg-amber-50 text-[11px] text-amber-700"
+                    className="border-amber-200 bg-amber-50 text-[11px] text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300"
                   >
                     未配置语音密钥（走浏览器语音）
                   </Badge>
@@ -1581,18 +1581,18 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           </div>
 
           {/* Group 1: Credentials */}
-          <div className="rounded-2xl border border-white/85 bg-amber-50/35 p-4 space-y-3">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+          <div className="rounded-2xl border border-white/85 bg-amber-50/35 p-4 space-y-3 dark:border-slate-700/70 dark:bg-amber-500/10">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
               <KeyRound className="h-3.5 w-3.5 text-amber-500" />
               鉴权凭证
             </div>
-            <label className="block max-w-md space-y-1 text-xs font-medium text-slate-600">
+            <label className="block max-w-md space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
               <div className="flex items-center justify-between">
                 <span>语音 API Key（留空保持不变）</span>
                 {voice.hasApiKey && (
                   <button
                     type="button"
-                    className="text-[11px] text-rose-500 hover:underline cursor-pointer"
+                    className="text-[11px] text-rose-500 hover:underline cursor-pointer dark:text-rose-400"
                     onClick={() =>
                       updateVoice({
                         clearApiKey: !voice.clearApiKey,
@@ -1616,19 +1616,19 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                       ? `已保存 (${voice.apiKeyMasked})`
                       : '输入豆包语音 API Key'
                 }
-                className="bg-white"
+                className="bg-white dark:bg-slate-800/90"
               />
             </label>
           </div>
 
           {/* Group 2: Endpoints */}
-          <div className="rounded-2xl border border-white/90 bg-white/75 p-4 shadow-2xs space-y-3">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+          <div className="rounded-2xl border border-white/90 bg-white/75 p-4 shadow-2xs space-y-3 dark:border-slate-700/70 dark:bg-slate-800/70">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
               <Radio className="h-3.5 w-3.5 text-amber-500" />
               ASR / TTS 接入点
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1 text-xs font-medium text-slate-600">
+              <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                 <span>ASR WebSocket 端点</span>
                 <Input
                   value={voice.asrEndpoint}
@@ -1637,7 +1637,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                 />
               </label>
 
-              <label className="space-y-1 text-xs font-medium text-slate-600">
+              <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                 <span>ASR Resource ID</span>
                 <Input
                   value={voice.asrResourceId}
@@ -1646,7 +1646,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                 />
               </label>
 
-              <label className="space-y-1 text-xs font-medium text-slate-600">
+              <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                 <span>TTS Base URL</span>
                 <Input
                   value={voice.ttsBaseUrl}
@@ -1655,7 +1655,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                 />
               </label>
 
-              <label className="space-y-1 text-xs font-medium text-slate-600">
+              <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                 <span>TTS Model ID</span>
                 <Input
                   value={voice.ttsModelId}
@@ -1667,13 +1667,13 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           </div>
 
           {/* Group 3: Playback parameters */}
-          <div className="rounded-2xl border border-white/90 bg-white/75 p-4 shadow-2xs space-y-3">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+          <div className="rounded-2xl border border-white/90 bg-white/75 p-4 shadow-2xs space-y-3 dark:border-slate-700/70 dark:bg-slate-800/70">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
               <Volume2 className="h-3.5 w-3.5 text-amber-500" />
               默认播报参数
             </div>
             <div className="grid max-w-md grid-cols-2 gap-3">
-              <label className="space-y-1 text-xs font-medium text-slate-600">
+              <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                 <span>默认语速 (0.5 ~ 2.0)</span>
                 <Input
                   type="number"
@@ -1688,7 +1688,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                   }
                 />
               </label>
-              <label className="space-y-1 text-xs font-medium text-slate-600">
+              <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                 <span>默认音量 (0.1 ~ 2.0)</span>
                 <Input
                   type="number"
@@ -1707,17 +1707,17 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           </div>
 
           {/* Group 4: Custom Voices */}
-          <div className="rounded-2xl border border-white/90 bg-white/75 p-4 shadow-2xs space-y-3">
+          <div className="rounded-2xl border border-white/90 bg-white/75 p-4 shadow-2xs space-y-3 dark:border-slate-700/70 dark:bg-slate-800/70">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
                   <Sparkles className="h-3.5 w-3.5 text-amber-500" />
                   自定义音色库（豆包特色 / 复刻音色）
                   <Badge variant="outline" className="text-[10px] font-normal">
                     {voice.customVoices.length} 个
                   </Badge>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   录入在豆包语音后台生成的特色音色名称与 voice_id 并保存后，即可在「角色工坊」编辑角色时直接选用。
                 </p>
               </div>
@@ -1728,7 +1728,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
             </div>
 
             {voice.customVoices.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-4 text-center text-xs text-slate-500">
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-4 text-center text-xs text-slate-500 dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-400">
                 暂未录入自定义音色，点击右上角「添加自定义音色」即可录入豆包后台生成的 voice_id。
               </div>
             ) : (
@@ -1742,34 +1742,34 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                   return (
                     <div
                       key={idx}
-                      className="rounded-2xl border border-white/85 bg-amber-50/35 p-3 space-y-2"
+                      className="rounded-2xl border border-white/85 bg-amber-50/35 p-3 space-y-2 dark:border-slate-700/70 dark:bg-amber-500/10"
                     >
                       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-end">
-                        <label className="space-y-1 text-[11px] font-medium text-slate-600">
+                        <label className="space-y-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                           <span>音色名称</span>
                           <Input
                             value={item.label}
                             onChange={(e) => updateCustomVoice(idx, { label: e.target.value })}
                             placeholder="例如：温柔故事姐姐"
-                            className="h-9 bg-white text-xs"
+                            className="h-9 bg-white text-xs dark:bg-slate-800/90"
                           />
                         </label>
-                        <label className="space-y-1 text-[11px] font-medium text-slate-600">
+                        <label className="space-y-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                           <span>豆包 voice_id</span>
                           <Input
                             value={item.id}
                             onChange={(e) => updateCustomVoice(idx, { id: e.target.value })}
                             placeholder="例如：S_xxxxxx 或 ICL_xxxxxx"
-                            className="h-9 bg-white font-mono text-xs"
+                            className="h-9 bg-white font-mono text-xs dark:bg-slate-800/90"
                           />
                         </label>
-                        <label className="space-y-1 text-[11px] font-medium text-slate-600">
+                        <label className="space-y-1 text-[11px] font-medium text-slate-600 dark:text-slate-300">
                           <span>风格备注（可选）</span>
                           <Input
                             value={item.hint}
                             onChange={(e) => updateCustomVoice(idx, { hint: e.target.value })}
                             placeholder="例如：温暖舒缓、适合讲故事"
-                            className="h-9 bg-white text-xs"
+                            className="h-9 bg-white text-xs dark:bg-slate-800/90"
                           />
                         </label>
                         <div className="flex items-center gap-1.5">
@@ -1793,7 +1793,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                             ) : isThisPreviewing && voicePreviewState === 'playing' ? (
                               <Square className="h-3 w-3 fill-amber-500 text-amber-500" />
                             ) : (
-                              <Volume2 className="h-3.5 w-3.5 text-slate-600" />
+                              <Volume2 className="h-3.5 w-3.5 text-slate-600 dark:text-slate-300" />
                             )}
                             试听
                           </Button>
@@ -1804,7 +1804,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                             onClick={() => removeCustomVoice(idx)}
                             aria-label="删除自定义音色"
                             title="删除"
-                            className="h-9 w-9 p-0 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                            className="h-9 w-9 p-0 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:text-slate-500 dark:hover:bg-rose-500/15 dark:hover:text-rose-400"
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -1813,7 +1813,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                       {feedback && (
                         <p
                           className={`text-[11px] ${
-                            feedback.type === 'err' ? 'text-rose-600' : 'text-slate-500'
+                            feedback.type === 'err' ? 'text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400'
                           }`}
                         >
                           {feedback.text}
@@ -1830,8 +1830,8 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
             <div
               className={`space-y-1 rounded-xl border px-3.5 py-2.5 text-xs ${
                 voiceTestResult.ok
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-rose-200 bg-rose-50 text-rose-800'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+                  : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-300'
               }`}
             >
               <div>

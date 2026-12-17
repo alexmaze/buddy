@@ -47,6 +47,7 @@ import {
   YAxis,
 } from 'recharts';
 import { ChildAvatarBadge } from '@/components/ChildAvatarBadge';
+import { ThemeCycleButton, ThemeSegmentedControl } from '@/components/ThemeToggle';
 import { CharacterWorkshopTab } from '@/components/parent/CharacterWorkshopTab';
 import { ChildProfileTab } from '@/components/parent/ChildProfileTab';
 import { ConfigTransferDialog } from '@/components/parent/ConfigTransferDialog';
@@ -66,6 +67,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { useTheme } from '@/contexts/ThemeContext';
 import { api } from '@/lib/api';
 
 interface ParentConsolePageProps {
@@ -150,9 +152,6 @@ const EMOTION_LABELS: Record<EmotionLabel, string> = {
   angry: '生气受挫',
 };
 
-const WARM_CONSOLE_BACKGROUND =
-  'radial-gradient(circle at 12% 4%, #FEF3C755 0%, transparent 42%), radial-gradient(circle at 90% 8%, #E0F2FE66 0%, transparent 44%), radial-gradient(circle at 50% 98%, #FFE4E626 0%, transparent 48%), #FDFBF7';
-
 const PARENT_SELECTED_CHILD_KEY = 'buddy_parent_selected_child_id';
 
 function readParentSelectedChildId(): string | undefined {
@@ -184,6 +183,7 @@ export function ParentConsolePage({
 }: ParentConsolePageProps) {
   const { tab } = useParams<{ tab?: string }>();
   const navigate = useNavigate();
+  const { isDark } = useTheme();
   const activeTab: ParentTab = isValidParentTab(tab) ? tab : 'overview';
 
   useEffect(() => {
@@ -591,10 +591,7 @@ export function ParentConsolePage({
 
   if (loading && !dashboard) {
     return (
-      <div
-        className="flex min-h-dvh items-center justify-center text-sm font-medium text-slate-500"
-        style={{ background: WARM_CONSOLE_BACKGROUND }}
-      >
+      <div className="bg-buddy-console flex min-h-dvh items-center justify-center text-sm font-medium text-slate-500 dark:text-slate-400">
         正在加载家长控制台...
       </div>
     );
@@ -602,12 +599,9 @@ export function ParentConsolePage({
 
   if (!dashboard) {
     return (
-      <div
-        className="flex min-h-dvh flex-col items-center justify-center gap-3 px-4 text-center text-slate-600"
-        style={{ background: WARM_CONSOLE_BACKGROUND }}
-      >
+      <div className="bg-buddy-console flex min-h-dvh flex-col items-center justify-center gap-3 px-4 text-center text-slate-600 dark:text-slate-300">
         <p className="text-sm">{loadError || '家长控制台数据暂未加载'}</p>
-        <Button type="button" variant="outline" size="sm" className="rounded-full bg-white/90" onClick={() => void loadAll()}>
+        <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={() => void loadAll()}>
           重新加载
         </Button>
       </div>
@@ -660,19 +654,19 @@ export function ParentConsolePage({
   ];
 
   const renderSidebarContent = () => (
-    <div className="flex h-full flex-col bg-white/80 backdrop-blur-lg">
+    <div className="flex h-full flex-col bg-white/80 backdrop-blur-lg dark:bg-slate-900/85">
       {/* Sidebar Brand Header */}
-      <div className="flex h-15 shrink-0 items-center justify-between border-b border-slate-200/60 px-4">
+      <div className="flex h-15 shrink-0 items-center justify-between border-b border-slate-200/60 px-4 dark:border-slate-800">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-900 shadow-sm shadow-amber-400/30 ring-2 ring-white">
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-900 shadow-sm shadow-amber-400/30 ring-2 ring-white dark:ring-slate-800">
             <Sparkles className="h-4 w-4" />
           </div>
-          <span className="text-sm font-extrabold tracking-tight text-slate-900">家长控制台</span>
+          <span className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-slate-100">家长控制台</span>
         </div>
         <button
           type="button"
           onClick={() => setMobileNavOpen(false)}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100/80 hover:text-slate-600 md:hidden cursor-pointer"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100/80 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 md:hidden cursor-pointer"
           aria-label="关闭导航菜单"
         >
           <X className="h-4 w-4" />
@@ -683,7 +677,7 @@ export function ParentConsolePage({
       <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
         {/* Group 1: Child Management */}
         <div className="space-y-2">
-          <div className="px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
             孩子管理
           </div>
 
@@ -692,7 +686,7 @@ export function ParentConsolePage({
             <button
               type="button"
               onClick={() => setChildMenuOpen((prev) => !prev)}
-              className="flex w-full items-center gap-2.5 rounded-2xl border border-white/90 bg-white/90 p-2.5 text-left shadow-xs transition-all hover:bg-white hover:shadow-sm cursor-pointer"
+              className="flex w-full items-center gap-2.5 rounded-2xl border border-white/90 bg-white/90 p-2.5 text-left shadow-xs transition-all hover:bg-white hover:shadow-sm dark:border-slate-700/80 dark:bg-slate-800/80 dark:hover:bg-slate-800 cursor-pointer"
               style={{
                 borderColor: `${dashboard.child.themeColor}40`,
               }}
@@ -705,21 +699,21 @@ export function ParentConsolePage({
                 />
                 {otherChildrenUnresolvedAlerts > 0 && (
                   <span
-                    className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-rose-500"
+                    className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-rose-500 dark:border-slate-800"
                     title={`其他孩子有 ${otherChildrenUnresolvedAlerts} 条未处理告警`}
                   />
                 )}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1">
-                  <span className="truncate text-sm font-bold text-slate-900">
+                  <span className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
                     {dashboard.child.name}
                   </span>
                   {dashboard.child.hasPin && (
                     <Lock className="h-3 w-3 shrink-0 text-slate-400" aria-label="已设 PIN" />
                   )}
                 </div>
-                <p className="truncate text-[11px] text-slate-500">
+                <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
                   {dashboard.children.length > 1
                     ? `共 ${dashboard.children.length} 个孩子 · 点击切换`
                     : '点击管理或新增孩子'}
@@ -733,7 +727,7 @@ export function ParentConsolePage({
             </button>
 
             {childMenuOpen && (
-              <div className="absolute left-0 right-0 top-full z-30 mt-1.5 rounded-2xl border border-white/90 bg-white/95 p-1.5 shadow-xl shadow-slate-900/10 backdrop-blur-lg">
+              <div className="absolute left-0 right-0 top-full z-30 mt-1.5 rounded-2xl border border-white/90 bg-white/95 p-1.5 shadow-xl shadow-slate-900/10 backdrop-blur-lg dark:border-slate-700/80 dark:bg-slate-900/95 dark:shadow-black/50">
                 <div className="max-h-56 space-y-0.5 overflow-y-auto">
                   {dashboard.children.map((c) => {
                     const isSelected = c.id === dashboard.child.id;
@@ -745,8 +739,8 @@ export function ParentConsolePage({
                         onClick={() => handleSwitchChild(c.id)}
                         className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold transition cursor-pointer ${
                           isSelected
-                            ? 'bg-amber-50 text-slate-900'
-                            : 'text-slate-700 hover:bg-slate-50'
+                            ? 'bg-amber-50 text-slate-900 dark:bg-amber-500/15 dark:text-amber-200'
+                            : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800'
                         }`}
                       >
                         <ChildAvatarBadge avatar={c.avatar} themeColor={c.themeColor} size="xs" />
@@ -757,12 +751,12 @@ export function ParentConsolePage({
                             {cAlerts}
                           </span>
                         )}
-                        {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-amber-600" />}
+                        {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />}
                       </button>
                     );
                   })}
                 </div>
-                <div className="my-1.5 h-px bg-slate-100" />
+                <div className="my-1.5 h-px bg-slate-100 dark:bg-slate-800" />
                 <button
                   type="button"
                   onClick={() => {
@@ -771,7 +765,7 @@ export function ParentConsolePage({
                     setCreateChildError(null);
                     setCreateChildOpen(true);
                   }}
-                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-amber-700 hover:bg-amber-50 cursor-pointer"
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-500/15 cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>新增孩子档案</span>
@@ -792,12 +786,14 @@ export function ParentConsolePage({
                   onClick={() => handleNavigateTab(item.id)}
                   className={`flex w-full items-center gap-2.5 rounded-2xl px-3 py-2.5 text-sm font-medium transition-all cursor-pointer ${
                     active
-                      ? 'bg-slate-900 font-semibold text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-white/90 hover:text-slate-900'
+                      ? 'bg-slate-900 font-semibold text-white shadow-sm dark:bg-amber-400 dark:text-slate-950'
+                      : 'text-slate-600 hover:bg-white/90 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-slate-100'
                   }`}
                 >
                   <Icon
-                    className={`h-4 w-4 shrink-0 ${active ? 'text-amber-300' : 'text-slate-400'}`}
+                    className={`h-4 w-4 shrink-0 ${
+                      active ? 'text-amber-300 dark:text-slate-950' : 'text-slate-400'
+                    }`}
                   />
                   <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
                   {item.badge !== undefined && (
@@ -808,7 +804,9 @@ export function ParentConsolePage({
                   {item.extraBadge && (
                     <span
                       className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        active ? 'bg-rose-500/25 text-rose-200' : 'bg-rose-100 text-rose-700'
+                        active
+                          ? 'bg-rose-500/25 text-rose-200 dark:bg-slate-950/15 dark:text-slate-900'
+                          : 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
                       }`}
                     >
                       {item.extraBadge}
@@ -821,11 +819,11 @@ export function ParentConsolePage({
         </div>
 
         {/* Divider */}
-        <div className="mx-2 h-px bg-slate-200/60" />
+        <div className="mx-2 h-px bg-slate-200/60 dark:bg-slate-800" />
 
         {/* Group 2: Family & System (Global) */}
         <div className="space-y-1.5">
-          <div className="px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
             家庭与系统
           </div>
           <nav className="space-y-1" aria-label="家庭与系统导航">
@@ -839,12 +837,14 @@ export function ParentConsolePage({
                   onClick={() => handleNavigateTab(item.id)}
                   className={`flex w-full items-center gap-2.5 rounded-2xl px-3 py-2.5 text-sm font-medium transition-all cursor-pointer ${
                     active
-                      ? 'bg-slate-900 font-semibold text-white shadow-sm'
-                      : 'text-slate-600 hover:bg-white/90 hover:text-slate-900'
+                      ? 'bg-slate-900 font-semibold text-white shadow-sm dark:bg-amber-400 dark:text-slate-950'
+                      : 'text-slate-600 hover:bg-white/90 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-slate-100'
                   }`}
                 >
                   <Icon
-                    className={`h-4 w-4 shrink-0 ${active ? 'text-amber-300' : 'text-slate-400'}`}
+                    className={`h-4 w-4 shrink-0 ${
+                      active ? 'text-amber-300 dark:text-slate-950' : 'text-slate-400'
+                    }`}
                   />
                   <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
                 </button>
@@ -855,11 +855,12 @@ export function ParentConsolePage({
       </div>
 
       {/* Sidebar Footer */}
-      <div className="shrink-0 border-t border-slate-200/60 p-3">
+      <div className="shrink-0 space-y-2.5 border-t border-slate-200/60 p-3 dark:border-slate-800">
+        <ThemeSegmentedControl compact />
         <button
           type="button"
           onClick={onExit}
-          className="flex h-9 w-full items-center justify-center gap-2 rounded-full border border-white/90 bg-white/90 px-3 text-xs font-semibold text-slate-700 shadow-xs transition-all hover:bg-white active:scale-[0.98] cursor-pointer"
+          className="flex h-9 w-full items-center justify-center gap-2 rounded-full border border-white/90 bg-white/90 px-3 text-xs font-semibold text-slate-700 shadow-xs transition-all hover:bg-white active:scale-[0.98] dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           返回孩子界面
@@ -869,12 +870,9 @@ export function ParentConsolePage({
   );
 
   return (
-    <div
-      className="flex h-dvh w-full max-w-full overflow-hidden"
-      style={{ background: WARM_CONSOLE_BACKGROUND }}
-    >
+    <div className="bg-buddy-console flex h-dvh w-full max-w-full overflow-hidden">
       {/* Desktop / iPad Left Sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-white/80 shadow-[4px_0_24px_rgba(15,23,42,0.03)] md:block">
+      <aside className="hidden w-64 shrink-0 border-r border-white/80 shadow-[4px_0_24px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:shadow-[4px_0_24px_rgba(0,0,0,0.35)] md:block">
         {renderSidebarContent()}
       </aside>
 
@@ -882,7 +880,7 @@ export function ParentConsolePage({
       {mobileNavOpen && (
         <div className="fixed inset-0 z-40 flex md:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/35 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-900/35 dark:bg-slate-950/70 backdrop-blur-xs"
             onClick={() => setMobileNavOpen(false)}
           />
           <aside className="relative z-50 h-full w-72 max-w-[85vw] shadow-2xl">
@@ -894,12 +892,12 @@ export function ParentConsolePage({
       {/* Right Main Column */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Mobile Top Bar */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-white/80 bg-white/75 px-3 backdrop-blur-md md:hidden">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-white/80 bg-white/75 px-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/80 md:hidden">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/90 bg-white/90 text-slate-700 shadow-xs transition-all hover:bg-white active:scale-95 cursor-pointer"
+              className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/90 bg-white/90 text-slate-700 shadow-xs transition-all hover:bg-white active:scale-95 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
               aria-label="打开导航菜单"
             >
               <Menu className="h-4 w-4" />
@@ -907,24 +905,27 @@ export function ParentConsolePage({
                 <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500" />
               )}
             </button>
-            <h1 className="truncate text-base font-extrabold tracking-tight text-slate-900">
+            <h1 className="truncate text-base font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
               {TAB_META[activeTab].title}
             </h1>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(true)}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-white/90 py-1 pl-1.5 pr-2.5 text-xs font-bold text-slate-700 shadow-xs backdrop-blur-md transition-all active:scale-95 cursor-pointer"
-            style={{ borderColor: `${dashboard.child.themeColor}55` }}
-          >
-            <ChildAvatarBadge
-              avatar={dashboard.child.avatar}
-              themeColor={dashboard.child.themeColor}
-              size="xs"
-            />
-            <span className="max-w-[72px] truncate">{dashboard.child.name}</span>
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <ThemeCycleButton className="h-8 w-8" />
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-white/90 py-1 pl-1.5 pr-2.5 text-xs font-bold text-slate-700 shadow-xs backdrop-blur-md transition-all active:scale-95 dark:bg-slate-800/90 dark:text-slate-200 cursor-pointer"
+              style={{ borderColor: `${dashboard.child.themeColor}55` }}
+            >
+              <ChildAvatarBadge
+                avatar={dashboard.child.avatar}
+                themeColor={dashboard.child.themeColor}
+                size="xs"
+              />
+              <span className="max-w-[72px] truncate">{dashboard.child.name}</span>
+            </button>
+          </div>
         </header>
 
         {/* Main Content Viewport */}
@@ -946,12 +947,12 @@ export function ParentConsolePage({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-xl font-bold tracking-tight text-slate-900">
+                    <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
                       {TAB_META[activeTab].title}
                     </h2>
                     {isChildScopedTab ? (
                       <span
-                        className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold text-slate-700"
+                        className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold text-slate-700 dark:text-slate-200"
                         style={{
                           borderColor: `${dashboard.child.themeColor}55`,
                           backgroundColor: `${dashboard.child.themeColor}14`,
@@ -966,12 +967,12 @@ export function ParentConsolePage({
                         {dashboard.child.name}
                       </span>
                     ) : (
-                      <Badge variant="outline" className="text-[11px] font-medium text-slate-500">
+                      <Badge variant="outline" className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                         家庭全局
                       </Badge>
                     )}
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-500">{TAB_META[activeTab].subtitle}</p>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{TAB_META[activeTab].subtitle}</p>
                 </div>
               </div>
 
@@ -983,8 +984,8 @@ export function ParentConsolePage({
                     <Card>
                       <CardContent className="flex items-center justify-between gap-2 p-4">
                         <div className="space-y-1">
-                          <p className="text-xs font-medium text-slate-500">今日陪伴时长</p>
-                          <p className="text-lg font-extrabold text-slate-900">
+                          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">今日陪伴时长</p>
+                          <p className="text-lg font-extrabold text-slate-900 dark:text-slate-100">
                             {usedMin}{' '}
                             <span className="text-xs font-normal text-slate-400">
                               / {dashboard.child.dailyLimitMin} 分钟
@@ -996,7 +997,7 @@ export function ParentConsolePage({
                           variant="outline"
                           disabled={extendingTime}
                           onClick={() => void handleQuickExtend()}
-                          className="shrink-0 rounded-full bg-white/90 text-xs"
+                          className="shrink-0 rounded-full text-xs"
                         >
                           <Clock className="h-3.5 w-3.5" />
                           +15分
@@ -1006,8 +1007,8 @@ export function ParentConsolePage({
 
                     <Card>
                       <CardContent className="p-4">
-                        <p className="text-xs font-medium text-slate-500">近 7 日互动</p>
-                        <p className="mt-1 text-lg font-extrabold text-slate-900">
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">近 7 日互动</p>
+                        <p className="mt-1 text-lg font-extrabold text-slate-900 dark:text-slate-100">
                           {totalSessions7d}{' '}
                           <span className="text-xs font-normal text-slate-400">
                             次对话 · 共 {totalMinutes7d} 分钟
@@ -1019,19 +1020,19 @@ export function ParentConsolePage({
                     <Card
                       className={
                         dashboard.unresolvedAlertCount > 0
-                          ? 'cursor-pointer border-rose-200 bg-rose-50/40 transition hover:bg-rose-50/70'
-                          : 'cursor-pointer transition hover:border-slate-300'
+                          ? 'cursor-pointer border-rose-200 bg-rose-50/40 transition hover:bg-rose-50/70 dark:border-rose-500/35 dark:bg-rose-950/35 dark:hover:bg-rose-950/55'
+                          : 'cursor-pointer transition hover:border-slate-300 dark:hover:border-slate-600'
                       }
                       onClick={() => handleNavigateTab('alerts')}
                     >
                       <CardContent className="flex items-center justify-between p-4">
                         <div className="space-y-1">
-                          <p className="text-xs font-medium text-slate-500">待关注安全告警</p>
+                          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">待关注安全告警</p>
                           <p
                             className={`text-lg font-extrabold ${
                               dashboard.unresolvedAlertCount > 0
-                                ? 'text-rose-600'
-                                : 'text-emerald-600'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-emerald-600 dark:text-emerald-400'
                             }`}
                           >
                             {dashboard.unresolvedAlertCount} 条
@@ -1058,10 +1059,33 @@ export function ParentConsolePage({
                       <div className="h-56 w-full">
                         <ResponsiveContainer width="100%" height="100%">
                           <BarChart data={dashboard.emotionBarometer}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                            <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                            <YAxis tick={{ fontSize: 12 }} unit="分" />
+                            <CartesianGrid
+                              strokeDasharray="3 3"
+                              stroke={isDark ? '#334155' : '#e2e8f0'}
+                            />
+                            <XAxis
+                              dataKey="date"
+                              tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#64748b' }}
+                              stroke={isDark ? '#475569' : '#cbd5e1'}
+                            />
+                            <YAxis
+                              tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#64748b' }}
+                              stroke={isDark ? '#475569' : '#cbd5e1'}
+                              unit="分"
+                            />
                             <Tooltip
+                              contentStyle={
+                                isDark
+                                  ? {
+                                      backgroundColor: '#1e293b',
+                                      borderColor: '#334155',
+                                      borderRadius: '12px',
+                                      color: '#f1f5f9',
+                                    }
+                                  : { borderRadius: '12px' }
+                              }
+                              itemStyle={isDark ? { color: '#fbbf24' } : undefined}
+                              labelStyle={isDark ? { color: '#e2e8f0' } : undefined}
                               formatter={(value: number) => [`${value} 分钟`, '陪伴时长']}
                               labelFormatter={(label) => `日期：${label}`}
                             />
@@ -1073,13 +1097,13 @@ export function ParentConsolePage({
                         {dashboard.emotionBarometer.map((day) => (
                           <div
                             key={day.date}
-                            className="rounded-full border border-white/90 bg-white/85 px-3 py-1 text-xs shadow-2xs"
+                            className="rounded-full border border-white/90 bg-white/85 px-3 py-1 text-xs shadow-2xs dark:border-slate-700/80 dark:bg-slate-800/80"
                           >
-                            <span className="font-semibold text-slate-700">
+                            <span className="font-semibold text-slate-700 dark:text-slate-200">
                               {day.date.slice(5)}
                             </span>
-                            <span className="mx-1.5 text-slate-300">|</span>
-                            <span className="text-slate-600">
+                            <span className="mx-1.5 text-slate-300 dark:text-slate-600">|</span>
+                            <span className="text-slate-600 dark:text-slate-300">
                               {day.sessionCount > 0 ? EMOTION_LABELS[day.dominantEmotion] : '无互动'}
                             </span>
                           </div>
@@ -1106,7 +1130,7 @@ export function ParentConsolePage({
                           {summaries.map((s) => (
                             <div
                               key={s.id}
-                              className="flex flex-col gap-1.5 rounded-2xl border border-white/90 bg-white/75 p-4 shadow-2xs"
+                              className="flex flex-col gap-1.5 rounded-2xl border border-white/90 bg-white/75 p-4 shadow-2xs dark:border-slate-700/70 dark:bg-slate-800/70"
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-2">
@@ -1123,14 +1147,14 @@ export function ParentConsolePage({
                                 <Button
                                   size="sm"
                                   variant="ghost"
-                                  className="h-7 px-2.5 text-xs text-slate-500 hover:text-slate-800"
+                                  className="h-7 px-2.5 text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100"
                                   onClick={() => setAuditConfirmSessionId(s.id)}
                                 >
                                   <Eye className="h-3.5 w-3.5" />
                                   质检原话
                                 </Button>
                               </div>
-                              <p className="text-sm leading-relaxed text-slate-700">
+                              <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-200">
                                 {s.summaryText}
                               </p>
                             </div>
@@ -1176,9 +1200,9 @@ export function ParentConsolePage({
               {activeTab === 'alerts' && (
                 <div className="space-y-4">
                   {otherChildrenWithAlerts.length > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-500/35 dark:bg-rose-950/50 dark:text-rose-200">
                       <div className="flex items-center gap-2">
-                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
                         <span>其他孩子有未处理的安全告警，可一键切换查看：</span>
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -1187,7 +1211,7 @@ export function ParentConsolePage({
                             key={c.id}
                             size="sm"
                             variant="outline"
-                            className="h-7 rounded-full border-rose-300 bg-white text-xs text-rose-700 hover:bg-rose-100"
+                            className="h-7 rounded-full border-rose-300 bg-white text-xs text-rose-700 hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-950/80 dark:text-rose-200 dark:hover:bg-rose-900/80"
                             onClick={() => handleSwitchChild(c.id)}
                           >
                             {c.name} ({dashboard.unresolvedAlertsByChild?.[c.id] ?? 0})
@@ -1208,7 +1232,7 @@ export function ParentConsolePage({
                             仅当识别到校园霸凌、持续严重焦虑、自我否定或极端情绪信号时触发，并附带上下文原话片段。
                           </CardDescription>
                         </div>
-                        <div className="inline-flex items-center gap-0.5 rounded-full border border-slate-200/80 bg-white/80 p-0.5 shadow-2xs">
+                        <div className="inline-flex items-center gap-0.5 rounded-full border border-slate-200/80 bg-white/80 p-0.5 shadow-2xs dark:border-slate-700/80 dark:bg-slate-800/80">
                           {(
                             [
                               { id: 'all', label: '全部' },
@@ -1222,8 +1246,8 @@ export function ParentConsolePage({
                               onClick={() => setAlertStatusFilter(opt.id)}
                               className={`rounded-full px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
                                 alertStatusFilter === opt.id
-                                  ? 'bg-slate-900 text-white shadow-xs'
-                                  : 'text-slate-500 hover:text-slate-800'
+                                  ? 'bg-slate-900 text-white shadow-xs dark:bg-amber-400 dark:text-slate-950'
+                                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
                               }`}
                             >
                               {opt.label}
@@ -1234,7 +1258,7 @@ export function ParentConsolePage({
                     </CardHeader>
                     <CardContent className="space-y-4">
                       {alertsError && (
-                        <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-500/35 dark:bg-rose-950/50 dark:text-rose-300">
                           <span>{alertsError}</span>
                           <Button
                             type="button"
@@ -1268,17 +1292,17 @@ export function ParentConsolePage({
                           {alerts.map((al) => (
                             <div
                               key={al.id}
-                              className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/60 p-4"
+                              className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/60 p-4 dark:border-rose-500/30 dark:bg-rose-950/35"
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex items-center gap-2">
                                   <Badge variant={al.isResolved ? 'secondary' : 'danger'}>
                                     {al.isResolved ? '已处理' : '高敏关注'}
                                   </Badge>
-                                  <span className="text-sm font-bold text-slate-900">
+                                  <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
                                     与 {al.characterName} 的对话
                                   </span>
-                                  <span className="text-xs text-slate-500">
+                                  <span className="text-xs text-slate-500 dark:text-slate-400">
                                     {new Date(al.createdAt).toLocaleString('zh-CN')}
                                   </span>
                                 </div>
@@ -1292,9 +1316,9 @@ export function ParentConsolePage({
                                   </Button>
                                 )}
                               </div>
-                              <p className="text-sm font-medium text-rose-900">{al.summary}</p>
+                              <p className="text-sm font-medium text-rose-900 dark:text-rose-200">{al.summary}</p>
                               {al.excerpts.length > 0 && (
-                                <div className="space-y-1.5 rounded-xl bg-white/90 p-3 text-xs text-slate-600">
+                                <div className="space-y-1.5 rounded-xl bg-white/90 p-3 text-xs text-slate-600 dark:bg-slate-900/80 dark:text-slate-300">
                                   <p className="font-semibold text-slate-400">触发上下文原话片段：</p>
                                   {al.excerpts.map((ex, i) => (
                                     <p key={i}>
@@ -1384,7 +1408,7 @@ export function ParentConsolePage({
                     }}
                   />
                 ) : modelSettingsError ? (
-                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/35 dark:bg-rose-950/50 dark:text-rose-300">
                     <span>{modelSettingsError}</span>
                     <Button
                       type="button"
@@ -1411,7 +1435,7 @@ export function ParentConsolePage({
                     onUpdated={(next) => setMcpSettings(next)}
                   />
                 ) : mcpSettingsError ? (
-                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/35 dark:bg-rose-950/50 dark:text-rose-300">
                     <span>{mcpSettingsError}</span>
                     <Button
                       type="button"
@@ -1499,8 +1523,8 @@ export function ParentConsolePage({
                 key={m.id}
                 className={
                   m.role === 'user'
-                    ? 'rounded-2xl bg-amber-50 p-3 text-slate-800'
-                    : 'rounded-2xl bg-slate-100 p-3 text-slate-700'
+                    ? 'rounded-2xl bg-amber-50 p-3 text-slate-800 dark:bg-amber-500/15 dark:text-slate-100'
+                    : 'rounded-2xl bg-slate-100 p-3 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
                 }
               >
                 <p className="mb-0.5 text-xs font-bold text-slate-400">
@@ -1560,8 +1584,8 @@ export function ParentConsolePage({
                     onClick={() => setNewChildAvatar(preset.id)}
                     className={`flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs transition cursor-pointer ${
                       newChildAvatar === preset.id
-                        ? 'border-amber-400 bg-amber-50 font-semibold text-slate-900'
-                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                        ? 'border-amber-400 bg-amber-50 font-semibold text-slate-900 dark:bg-amber-500/20 dark:text-amber-200'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-slate-600'
                     }`}
                   >
                     <span className="text-base leading-none">{preset.emoji}</span>
@@ -1582,8 +1606,8 @@ export function ParentConsolePage({
                     title={preset.label}
                     className={`h-7 w-7 rounded-full border-2 transition cursor-pointer ${
                       newChildThemeColor === preset.color
-                        ? 'scale-110 border-slate-900'
-                        : 'border-white shadow-xs'
+                        ? 'scale-110 border-slate-900 dark:border-white'
+                        : 'border-white shadow-xs dark:border-slate-700'
                     }`}
                     style={{ backgroundColor: preset.color }}
                   />
@@ -1609,7 +1633,7 @@ export function ParentConsolePage({
                 <select
                   value={newChildSubtitleMode}
                   onChange={(e) => setNewChildSubtitleMode(e.target.value as SubtitleMode)}
-                  className="flex h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm"
+                  className="flex h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm text-slate-900 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100"
                 >
                   <option value="pinyin">带拼音（识字辅助）</option>
                   <option value="hanzi">纯汉字</option>
