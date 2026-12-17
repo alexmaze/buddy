@@ -137,6 +137,22 @@ async function requestJson<T>(
   throw new Error(errBody.message || errBody.error || `HTTP_${res.status}`);
 }
 
+const enc = encodeURIComponent;
+
+function requestParentJson<T>(
+  pinToken: string,
+  url: string,
+  init: RequestInit = {},
+): Promise<T> {
+  return requestJson<T>(url, {
+    ...init,
+    headers: {
+      ...(init.headers as Record<string, string> | undefined),
+      'x-parent-pin-token': pinToken,
+    },
+  });
+}
+
 export const api = {
   getAuthStatus: () =>
     requestJson<{ authenticated: boolean; debugPanelEnabled?: boolean }>('/api/auth/me'),
@@ -162,14 +178,14 @@ export const api = {
   getChildren: () => requestJson<{ children: ChildProfileDTO[] }>('/api/children'),
 
   verifyChildPin: (childId: string, pin: string) =>
-    requestJson<{ ok: boolean }>(`/api/children/${encodeURIComponent(childId)}/verify-pin`, {
+    requestJson<{ ok: boolean }>(`/api/children/${enc(childId)}/verify-pin`, {
       method: 'POST',
       body: JSON.stringify({ pin }),
     }),
 
   updateSubtitleMode: (childId: string, subtitleMode: SubtitleMode) =>
     requestJson<{ ok: boolean; subtitleMode: SubtitleMode }>(
-      `/api/children/${childId}/subtitle-mode`,
+      `/api/children/${enc(childId)}/subtitle-mode`,
       {
         method: 'PATCH',
         body: JSON.stringify({ subtitleMode }),
@@ -184,31 +200,30 @@ export const api = {
         dailyLimitReached: boolean;
         remainingSeconds: number;
       };
-    }>(`/api/children/${childId}/characters`),
+    }>(`/api/children/${enc(childId)}/characters`),
 
   getParentDashboard: (pinToken: string, childId?: string) =>
-    requestJson<ParentDashboardDTO>(
-      `/api/parent/dashboard${childId ? `?childId=${encodeURIComponent(childId)}` : ''}`,
-      { headers: { 'x-parent-pin-token': pinToken } },
+    requestParentJson<ParentDashboardDTO>(
+      pinToken,
+      `/api/parent/dashboard${childId ? `?childId=${enc(childId)}` : ''}`,
     ),
 
   getParentAlerts: (pinToken: string, childId?: string) =>
-    requestJson<{ alerts: SafetyAlertDTO[] }>(
-      `/api/parent/alerts${childId ? `?childId=${encodeURIComponent(childId)}` : ''}`,
-      { headers: { 'x-parent-pin-token': pinToken } },
+    requestParentJson<{ alerts: SafetyAlertDTO[] }>(
+      pinToken,
+      `/api/parent/alerts${childId ? `?childId=${enc(childId)}` : ''}`,
     ),
 
   resolveAlert: (pinToken: string, alertId: string) =>
-    requestJson<{ ok: boolean }>(`/api/parent/alerts/${alertId}/resolve`, {
+    requestParentJson<{ ok: boolean }>(pinToken, `/api/parent/alerts/${enc(alertId)}/resolve`, {
       method: 'POST',
-      headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify({}),
     }),
 
   getAuditSessionMessages: (pinToken: string, sessionId: string) =>
-    requestJson<{ messages: AuditMessageDTO[] }>(
-      `/api/parent/audit/sessions/${sessionId}/messages`,
-      { headers: { 'x-parent-pin-token': pinToken } },
+    requestParentJson<{ messages: AuditMessageDTO[] }>(
+      pinToken,
+      `/api/parent/audit/sessions/${enc(sessionId)}/messages`,
     ),
 
   createChild: (
@@ -226,9 +241,8 @@ export const api = {
       hiddenCharacterIds?: string[];
     },
   ) =>
-    requestJson<{ child: ChildProfileDTO }>('/api/parent/children', {
+    requestParentJson<{ child: ChildProfileDTO }>(pinToken, '/api/parent/children', {
       method: 'POST',
-      headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify(data),
     }),
 
@@ -250,20 +264,21 @@ export const api = {
       familyTimezone?: string;
     },
   ) =>
-    requestJson<{ ok: boolean; child?: ChildProfileDTO; familyTimezone?: string }>(
-      `/api/parent/children/${childId}`,
+    requestParentJson<{ ok: boolean; child?: ChildProfileDTO; familyTimezone?: string }>(
+      pinToken,
+      `/api/parent/children/${enc(childId)}`,
       {
         method: 'PUT',
-        headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify(data),
       },
     ),
 
   deleteChild: (pinToken: string, childId: string) =>
-    requestJson<{ ok: boolean; deletedId: string }>(`/api/parent/children/${childId}`, {
-      method: 'DELETE',
-      headers: { 'x-parent-pin-token': pinToken },
-    }),
+    requestParentJson<{ ok: boolean; deletedId: string }>(
+      pinToken,
+      `/api/parent/children/${enc(childId)}`,
+      { method: 'DELETE' },
+    ),
 
   setChildCharacterVisibility: (
     pinToken: string,
@@ -271,73 +286,65 @@ export const api = {
     characterId: string,
     visible: boolean,
   ) =>
-    requestJson<{ ok: boolean; visible: boolean; hiddenCharacterIds: string[] }>(
-      `/api/parent/children/${childId}/characters/${characterId}/visibility`,
+    requestParentJson<{ ok: boolean; visible: boolean; hiddenCharacterIds: string[] }>(
+      pinToken,
+      `/api/parent/children/${enc(childId)}/characters/${enc(characterId)}/visibility`,
       {
         method: 'PUT',
-        headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify({ visible }),
       },
     ),
 
   extendChildTime: (pinToken: string, childId: string, minutes = 15) =>
-    requestJson<{ ok: boolean; tempExtensionUntil: string }>(
-      `/api/parent/children/${childId}/extend`,
+    requestParentJson<{ ok: boolean; tempExtensionUntil: string }>(
+      pinToken,
+      `/api/parent/children/${enc(childId)}/extend`,
       {
         method: 'POST',
-        headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify({ minutes }),
       },
     ),
 
-  // ==========================================
-  // Phase 1b: Child Exploration Archive
-  // ==========================================
+  // Child Exploration Archive
   getCharacterArchive: (childId: string, characterId: string) =>
     requestJson<{ archive: CharacterArchiveDTO }>(
-      `/api/children/${childId}/characters/${characterId}/archive`,
+      `/api/children/${enc(childId)}/characters/${enc(characterId)}/archive`,
     ),
 
   deleteExplorationCard: (childId: string, cardId: string) =>
-    requestJson<{ ok: boolean }>(`/api/children/${childId}/cards/${cardId}`, {
+    requestJson<{ ok: boolean }>(`/api/children/${enc(childId)}/cards/${enc(cardId)}`, {
       method: 'DELETE',
     }),
 
-  // ==========================================
-  // Phase 1b: Parent Manager AI
-  // ==========================================
-  getManagerMessages: (pinToken: string, childId = 'child_dabao') =>
-    requestJson<{ messages: ManagerMessageDTO[] }>(
-      `/api/parent/manager/messages?childId=${encodeURIComponent(childId)}`,
-      { headers: { 'x-parent-pin-token': pinToken } },
+  // Parent Manager AI
+  getManagerMessages: (pinToken: string, childId: string) =>
+    requestParentJson<{ messages: ManagerMessageDTO[] }>(
+      pinToken,
+      `/api/parent/manager/messages?childId=${enc(childId)}`,
     ),
 
   sendManagerMessage: (pinToken: string, childId: string, message: string) =>
-    requestJson<{ userMessage: ManagerMessageDTO; replyMessage: ManagerMessageDTO }>(
+    requestParentJson<{ userMessage: ManagerMessageDTO; replyMessage: ManagerMessageDTO }>(
+      pinToken,
       '/api/parent/manager/chat',
       {
         method: 'POST',
-        headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify({ childId, message }),
       },
     ),
 
-  clearManagerMessages: (pinToken: string, childId = 'child_dabao') =>
-    requestJson<{ ok: boolean }>(
-      `/api/parent/manager/messages?childId=${encodeURIComponent(childId)}`,
-      {
-        method: 'DELETE',
-        headers: { 'x-parent-pin-token': pinToken },
-      },
+  clearManagerMessages: (pinToken: string, childId: string) =>
+    requestParentJson<{ ok: boolean }>(
+      pinToken,
+      `/api/parent/manager/messages?childId=${enc(childId)}`,
+      { method: 'DELETE' },
     ),
 
-  // ==========================================
-  // Phase 1b: Parent Whispers Board
-  // ==========================================
-  getWhispers: (pinToken: string, childId = 'child_dabao') =>
-    requestJson<{ whispers: WhisperTaskDTO[] }>(
-      `/api/parent/whispers?childId=${encodeURIComponent(childId)}`,
-      { headers: { 'x-parent-pin-token': pinToken } },
+  // Parent Whispers Board
+  getWhispers: (pinToken: string, childId: string) =>
+    requestParentJson<{ whispers: WhisperTaskDTO[] }>(
+      pinToken,
+      `/api/parent/whispers?childId=${enc(childId)}`,
     ),
 
   createWhisper: (
@@ -350,9 +357,8 @@ export const api = {
       expiresAt?: string | null;
     },
   ) =>
-    requestJson<{ whisper: WhisperTaskDTO }>('/api/parent/whispers', {
+    requestParentJson<{ whisper: WhisperTaskDTO }>(pinToken, '/api/parent/whispers', {
       method: 'POST',
-      headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify(payload),
     }),
 
@@ -361,27 +367,25 @@ export const api = {
     whisperId: string,
     patch: { goal?: string; status?: WhisperStatus; expiresAt?: string | null },
   ) =>
-    requestJson<{ whisper: WhisperTaskDTO }>(`/api/parent/whispers/${whisperId}`, {
-      method: 'PATCH',
-      headers: { 'x-parent-pin-token': pinToken },
-      body: JSON.stringify(patch),
-    }),
+    requestParentJson<{ whisper: WhisperTaskDTO }>(
+      pinToken,
+      `/api/parent/whispers/${enc(whisperId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+    ),
 
   deleteWhisper: (pinToken: string, whisperId: string) =>
-    requestJson<{ ok: boolean }>(`/api/parent/whispers/${whisperId}`, {
+    requestParentJson<{ ok: boolean }>(pinToken, `/api/parent/whispers/${enc(whisperId)}`, {
       method: 'DELETE',
-      headers: { 'x-parent-pin-token': pinToken },
     }),
 
-  // ==========================================
-  // Phase 1b: Parent Character Workshop
-  // ==========================================
+  // Parent Character Workshop
   getParentCharacters: (pinToken: string, childId?: string) =>
-    requestJson<{ characters: ParentCharacterDTO[] }>(
-      `/api/parent/characters${childId ? `?childId=${encodeURIComponent(childId)}` : ''}`,
-      {
-        headers: { 'x-parent-pin-token': pinToken },
-      },
+    requestParentJson<{ characters: ParentCharacterDTO[] }>(
+      pinToken,
+      `/api/parent/characters${childId ? `?childId=${enc(childId)}` : ''}`,
     ),
 
   generateCharacterDraft: (
@@ -392,11 +396,14 @@ export const api = {
       currentDraft?: Partial<Omit<CharacterDraftDTO, 'lore'>> & { lore?: Partial<CharacterLore> };
     },
   ) =>
-    requestJson<{ result: CharacterGenerationResultDTO }>('/api/parent/characters/generate-draft', {
-      method: 'POST',
-      headers: { 'x-parent-pin-token': pinToken },
-      body: JSON.stringify(payload),
-    }),
+    requestParentJson<{ result: CharacterGenerationResultDTO }>(
+      pinToken,
+      '/api/parent/characters/generate-draft',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+    ),
 
   createCharacter: (
     pinToken: string,
@@ -408,9 +415,8 @@ export const api = {
       modelOverride?: CharacterModelOverrideConfig | null;
     },
   ) =>
-    requestJson<{ character: ParentCharacterDTO }>('/api/parent/characters', {
+    requestParentJson<{ character: ParentCharacterDTO }>(pinToken, '/api/parent/characters', {
       method: 'POST',
-      headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify(payload),
     }),
 
@@ -425,34 +431,38 @@ export const api = {
       isActive?: boolean;
     },
   ) =>
-    requestJson<{ character: ParentCharacterDTO }>(`/api/parent/characters/${characterId}`, {
-      method: 'PATCH',
-      headers: { 'x-parent-pin-token': pinToken },
-      body: JSON.stringify(patch),
-    }),
+    requestParentJson<{ character: ParentCharacterDTO }>(
+      pinToken,
+      `/api/parent/characters/${enc(characterId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      },
+    ),
 
   deleteCharacter: (pinToken: string, characterId: string) =>
-    requestJson<{ ok: boolean; deletedId: string }>(`/api/parent/characters/${characterId}`, {
-      method: 'DELETE',
-      headers: { 'x-parent-pin-token': pinToken },
-    }),
+    requestParentJson<{ ok: boolean; deletedId: string }>(
+      pinToken,
+      `/api/parent/characters/${enc(characterId)}`,
+      { method: 'DELETE' },
+    ),
 
   resetCharacterMemory: (pinToken: string, characterId: string, childId?: string) =>
-    requestJson<ResetCharacterMemoryResultDTO>(
-      `/api/parent/characters/${characterId}/reset-memory`,
+    requestParentJson<ResetCharacterMemoryResultDTO>(
+      pinToken,
+      `/api/parent/characters/${enc(characterId)}/reset-memory`,
       {
         method: 'POST',
-        headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify(childId ? { childId } : {}),
       },
     ),
 
   generateCharacterAvatars: (pinToken: string, characterId: string) =>
-    requestJson<{ character: ParentCharacterDTO }>(
-      `/api/parent/characters/${characterId}/generate-avatars`,
+    requestParentJson<{ character: ParentCharacterDTO }>(
+      pinToken,
+      `/api/parent/characters/${enc(characterId)}/generate-avatars`,
       {
         method: 'POST',
-        headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify({}),
       },
     ),
@@ -469,11 +479,11 @@ export const api = {
       useFallbackTemplate?: boolean;
     },
   ) =>
-    requestJson<{ preview: AvatarGenerationPreviewDTO }>(
-      `/api/parent/characters/${characterId}/avatars/preview`,
+    requestParentJson<{ preview: AvatarGenerationPreviewDTO }>(
+      pinToken,
+      `/api/parent/characters/${enc(characterId)}/avatars/preview`,
       {
         method: 'POST',
-        headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify(payload),
       },
     ),
@@ -486,21 +496,21 @@ export const api = {
       appearancePrompt?: string;
     },
   ) =>
-    requestJson<{ character: ParentCharacterDTO }>(
-      `/api/parent/characters/${characterId}/avatars/apply`,
+    requestParentJson<{ character: ParentCharacterDTO }>(
+      pinToken,
+      `/api/parent/characters/${enc(characterId)}/avatars/apply`,
       {
         method: 'POST',
-        headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify(payload),
       },
     ),
 
   resetBuiltinCharacterAvatars: (pinToken: string, characterId: string) =>
-    requestJson<{ character: ParentCharacterDTO }>(
-      `/api/parent/characters/${characterId}/avatars/reset-builtin`,
+    requestParentJson<{ character: ParentCharacterDTO }>(
+      pinToken,
+      `/api/parent/characters/${enc(characterId)}/avatars/reset-builtin`,
       {
         method: 'POST',
-        headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify({}),
       },
     ),
@@ -511,27 +521,22 @@ export const api = {
     expression: CharacterExpression,
     dataUrl: string,
   ) =>
-    requestJson<{ character: ParentCharacterDTO }>(
-      `/api/parent/characters/${characterId}/avatar`,
+    requestParentJson<{ character: ParentCharacterDTO }>(
+      pinToken,
+      `/api/parent/characters/${enc(characterId)}/avatar`,
       {
         method: 'POST',
-        headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify({ expression, dataUrl }),
       },
     ),
 
-  // ==========================================
   // Model & Voice Configuration Center
-  // ==========================================
   getModelSettings: (pinToken: string) =>
-    requestJson<ModelSettingsPublicDTO>('/api/parent/model-settings', {
-      headers: { 'x-parent-pin-token': pinToken },
-    }),
+    requestParentJson<ModelSettingsPublicDTO>(pinToken, '/api/parent/model-settings'),
 
   updateModelSettings: (pinToken: string, payload: ModelSettingsUpdateInput) =>
-    requestJson<ModelSettingsPublicDTO>('/api/parent/model-settings', {
+    requestParentJson<ModelSettingsPublicDTO>(pinToken, '/api/parent/model-settings', {
       method: 'PUT',
-      headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify(payload),
     }),
 
@@ -544,31 +549,28 @@ export const api = {
       thinkingLevel?: ModelThinkingLevel;
     },
   ) =>
-    requestJson<ModelConnectionTestResultDTO>('/api/parent/model-settings/test', {
+    requestParentJson<ModelConnectionTestResultDTO>(pinToken, '/api/parent/model-settings/test', {
       method: 'POST',
-      headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify(payload),
     }),
 
   testVoiceConnection: (pinToken: string) =>
-    requestJson<VoiceConnectionTestResultDTO>('/api/parent/model-settings/test-voice', {
-      method: 'POST',
-      headers: { 'x-parent-pin-token': pinToken },
-      body: JSON.stringify({}),
-    }),
+    requestParentJson<VoiceConnectionTestResultDTO>(
+      pinToken,
+      '/api/parent/model-settings/test-voice',
+      {
+        method: 'POST',
+        body: JSON.stringify({}),
+      },
+    ),
 
-  // ==========================================
   // Remote MCP Tools Configuration
-  // ==========================================
   getMcpSettings: (pinToken: string) =>
-    requestJson<McpSettingsPublicDTO>('/api/parent/mcp-settings', {
-      headers: { 'x-parent-pin-token': pinToken },
-    }),
+    requestParentJson<McpSettingsPublicDTO>(pinToken, '/api/parent/mcp-settings'),
 
   saveMcpSettings: (pinToken: string, payload: McpSettingsUpdateInput) =>
-    requestJson<McpSettingsPublicDTO>('/api/parent/mcp-settings', {
+    requestParentJson<McpSettingsPublicDTO>(pinToken, '/api/parent/mcp-settings', {
       method: 'PUT',
-      headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify(payload),
     }),
 
@@ -576,37 +578,30 @@ export const api = {
     pinToken: string,
     payload: { serverId?: string; server?: McpServerInput },
   ) =>
-    requestJson<{ result: McpConnectionTestResultDTO; settings: McpSettingsPublicDTO }>(
+    requestParentJson<{ result: McpConnectionTestResultDTO; settings: McpSettingsPublicDTO }>(
+      pinToken,
       '/api/parent/mcp-settings/test',
       {
         method: 'POST',
-        headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify(payload),
       },
     ),
 
-  // ==========================================
   // Full System Config Export / Import
-  // ==========================================
   exportFullConfig: (pinToken: string) =>
-    requestJson<BuddyConfigBundle>('/api/parent/config/export', {
-      headers: { 'x-parent-pin-token': pinToken },
-    }),
+    requestParentJson<BuddyConfigBundle>(pinToken, '/api/parent/config/export'),
 
   importFullConfig: (
     pinToken: string,
     bundle: BuddyConfigBundle,
     options: ConfigImportOptions,
   ) =>
-    requestJson<ConfigImportResultDTO>('/api/parent/config/import', {
+    requestParentJson<ConfigImportResultDTO>(pinToken, '/api/parent/config/import', {
       method: 'POST',
-      headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify({ bundle, options }),
     }),
 
-  // ==========================================
   // Security Credentials (Family Password & Parent PIN)
-  // ==========================================
   updateSecurityCredentials: (
     pinToken: string,
     payload: {
@@ -615,19 +610,18 @@ export const api = {
       newFamilyPassword?: string;
     },
   ) =>
-    requestJson<{ ok: boolean; updatedPin: boolean; updatedFamilyPassword: boolean }>(
+    requestParentJson<{ ok: boolean; updatedPin: boolean; updatedFamilyPassword: boolean }>(
+      pinToken,
       '/api/parent/security/credentials',
       {
         method: 'PUT',
-        headers: { 'x-parent-pin-token': pinToken },
         body: JSON.stringify(payload),
       },
     ),
 
   updateDebugPanelEnabled: (pinToken: string, enabled: boolean) =>
-    requestJson<{ ok: boolean; enabled: boolean }>('/api/parent/debug-panel', {
+    requestParentJson<{ ok: boolean; enabled: boolean }>(pinToken, '/api/parent/debug-panel', {
       method: 'PUT',
-      headers: { 'x-parent-pin-token': pinToken },
       body: JSON.stringify({ enabled }),
     }),
 };

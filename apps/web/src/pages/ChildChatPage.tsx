@@ -309,10 +309,46 @@ export function ChildChatPage() {
         )}
 
         {session.canvas ? (
-          <>
-            {/* Mobile Canvas Layout: Compact top companion+subtitle strip + 70%+ interactive canvas */}
-            <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5 lg:hidden">
-              <div className="flex shrink-0 items-start gap-2.5 rounded-2xl border border-white/85 bg-white/85 px-3 py-2 shadow-xs backdrop-blur-xs">
+          <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5 lg:grid lg:grid-cols-[260px_1fr] lg:items-stretch lg:gap-4">
+            {/* Mobile compact companion + subtitle strip */}
+            <div className="flex shrink-0 items-start gap-2.5 rounded-2xl border border-white/85 bg-white/85 px-3 py-2 shadow-xs backdrop-blur-xs lg:hidden">
+              <CharacterAvatar
+                slug={activeChar.slug}
+                name={activeChar.name}
+                expression={session.expression}
+                phase={session.phase}
+                themeColor={activeChar.lore.themeColor}
+                imageUrl={activeChar.expressions[session.expression]}
+                size="xs"
+                onTap={avatarTapHandler}
+              />
+              <div
+                ref={mobileCanvasSubtitleRef}
+                onScroll={(e) => handleSubtitleScroll(e.currentTarget)}
+                className="max-h-[4.5rem] min-w-0 flex-1 overflow-y-auto pr-1"
+              >
+                {showUserTranscript && (
+                  <p
+                    className={cn(
+                      'mb-0.5 text-[11px] font-medium',
+                      isRecognizingUser ? 'text-emerald-600' : 'text-slate-400',
+                    )}
+                  >
+                    你说：「{displayUserText}」
+                  </p>
+                )}
+                <PinyinSubtitle
+                  text={session.subtitleText || '点一点下面的互动科普图试试看！'}
+                  mode={subtitleMode}
+                  compact
+                  align="left"
+                />
+              </div>
+            </div>
+
+            {/* Desktop left companion + scrolling subtitles column */}
+            <div className="hidden min-h-0 flex-col items-center gap-3 rounded-3xl border border-white/80 bg-white/80 p-4 shadow-sm backdrop-blur-xs lg:flex">
+              <div className="flex shrink-0 flex-col items-center gap-1.5">
                 <CharacterAvatar
                   slug={activeChar.slug}
                   name={activeChar.name}
@@ -320,109 +356,59 @@ export function ChildChatPage() {
                   phase={session.phase}
                   themeColor={activeChar.lore.themeColor}
                   imageUrl={activeChar.expressions[session.expression]}
-                  size="xs"
+                  size="sm"
                   onTap={avatarTapHandler}
                 />
-                <div
-                  ref={mobileCanvasSubtitleRef}
-                  onScroll={(e) => handleSubtitleScroll(e.currentTarget)}
-                  className="max-h-[4.5rem] min-w-0 flex-1 overflow-y-auto pr-1"
-                >
-                  {showUserTranscript && (
-                    <p
-                      className={cn(
-                        'mb-0.5 text-[11px] font-medium',
-                        isRecognizingUser ? 'text-emerald-600' : 'text-slate-400',
-                      )}
-                    >
-                      你说：「{displayUserText}」
-                    </p>
-                  )}
-                  <PinyinSubtitle
-                    text={session.subtitleText || '点一点下面的互动科普图试试看！'}
-                    mode={subtitleMode}
-                    compact
-                    align="left"
-                  />
-                </div>
+                <span className="text-sm font-bold text-slate-700">{activeChar.name}</span>
+                <Badge variant="secondary" className="text-[11px]">
+                  {session.phase === 'listening' && '正在听你说...'}
+                  {session.phase === 'thinking' && '正在思考...'}
+                  {session.phase === 'speaking' && '正在讲解（轻触打断）'}
+                  {session.phase === 'idle' && '随时可以追问哦'}
+                </Badge>
               </div>
 
-              <div className="min-h-0 w-full flex-1">
-                <ScienceCanvas
-                  canvas={session.canvas}
-                  onSaveCard={session.saveCurrentCard}
-                  onDismiss={handleDismissCanvas}
-                  onRetryDraw={() => session.requestDraw(session.canvas?.title)}
-                  fullscreen={isCanvasFullscreen}
-                  onToggleFullscreen={handleToggleCanvasFullscreen}
+              <div
+                ref={desktopCanvasSubtitleRef}
+                onScroll={(e) => handleSubtitleScroll(e.currentTarget)}
+                className="min-h-0 w-full flex-1 overflow-y-auto rounded-2xl bg-amber-50/70 p-3 text-slate-700"
+              >
+                {showUserTranscript && (
+                  <p
+                    className={cn(
+                      'mb-2 flex items-center justify-center gap-1 text-center text-xs font-medium transition-colors',
+                      isRecognizingUser ? 'text-emerald-600' : 'text-slate-400',
+                    )}
+                  >
+                    {isRecognizingUser && (
+                      <span
+                        className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>你说：「{displayUserText}」</span>
+                  </p>
+                )}
+                <PinyinSubtitle
+                  text={session.subtitleText || '看右边的画布，点一点试试看！'}
+                  mode={subtitleMode}
+                  compact
                 />
               </div>
             </div>
 
-            {/* Desktop Canvas Layout: Left Companion+Scrolling Subtitles (260px) + Right Full Canvas */}
-            <div className="hidden min-h-0 w-full flex-1 grid-cols-[260px_1fr] items-stretch gap-4 lg:grid">
-              <div className="flex min-h-0 flex-col items-center gap-3 rounded-3xl border border-white/80 bg-white/80 p-4 shadow-sm backdrop-blur-xs">
-                <div className="flex shrink-0 flex-col items-center gap-1.5">
-                  <CharacterAvatar
-                    slug={activeChar.slug}
-                    name={activeChar.name}
-                    expression={session.expression}
-                    phase={session.phase}
-                    themeColor={activeChar.lore.themeColor}
-                    imageUrl={activeChar.expressions[session.expression]}
-                    size="sm"
-                    onTap={avatarTapHandler}
-                  />
-                  <span className="text-sm font-bold text-slate-700">{activeChar.name}</span>
-                  <Badge variant="secondary" className="text-[11px]">
-                    {session.phase === 'listening' && '正在听你说...'}
-                    {session.phase === 'thinking' && '正在思考...'}
-                    {session.phase === 'speaking' && '正在讲解（轻触打断）'}
-                    {session.phase === 'idle' && '随时可以追问哦'}
-                  </Badge>
-                </div>
-
-                <div
-                  ref={desktopCanvasSubtitleRef}
-                  onScroll={(e) => handleSubtitleScroll(e.currentTarget)}
-                  className="min-h-0 w-full flex-1 overflow-y-auto rounded-2xl bg-amber-50/70 p-3 text-slate-700"
-                >
-                  {showUserTranscript && (
-                    <p
-                      className={cn(
-                        'mb-2 flex items-center justify-center gap-1 text-center text-xs font-medium transition-colors',
-                        isRecognizingUser ? 'text-emerald-600' : 'text-slate-400',
-                      )}
-                    >
-                      {isRecognizingUser && (
-                        <span
-                          className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span>你说：「{displayUserText}」</span>
-                    </p>
-                  )}
-                  <PinyinSubtitle
-                    text={session.subtitleText || '看右边的画布，点一点试试看！'}
-                    mode={subtitleMode}
-                    compact
-                  />
-                </div>
-              </div>
-
-              <div className="min-h-0 min-w-0 flex-1">
-                <ScienceCanvas
-                  canvas={session.canvas}
-                  onSaveCard={session.saveCurrentCard}
-                  onDismiss={handleDismissCanvas}
-                  onRetryDraw={() => session.requestDraw(session.canvas?.title)}
-                  fullscreen={isCanvasFullscreen}
-                  onToggleFullscreen={handleToggleCanvasFullscreen}
-                />
-              </div>
+            {/* Single ScienceCanvas instance shared across mobile & desktop breakpoints */}
+            <div className="min-h-0 min-w-0 w-full flex-1">
+              <ScienceCanvas
+                canvas={session.canvas}
+                onSaveCard={session.saveCurrentCard}
+                onDismiss={handleDismissCanvas}
+                onRetryDraw={() => session.requestDraw(session.canvas?.title)}
+                fullscreen={isCanvasFullscreen}
+                onToggleFullscreen={handleToggleCanvasFullscreen}
+              />
             </div>
-          </>
+          </div>
         ) : (
           /* Normal Chat Stage: Adaptive Avatar + Elastic Auto-Scrolling Subtitle Area */
           <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-3 sm:gap-4">
