@@ -97,6 +97,13 @@ export type ModelSlotConfig = z.infer<typeof ModelSlotConfigSchema>;
 export const CharacterModelOverrideSchema = ModelSlotConfigSchema;
 export type CharacterModelOverrideConfig = z.infer<typeof CharacterModelOverrideSchema>;
 
+export const CustomVoicePresetSchema = z.object({
+  id: z.string().trim().min(1, '音色 ID 不能为空').max(120),
+  label: z.string().trim().min(1, '音色名称不能为空').max(60),
+  hint: z.string().trim().max(120).default(''),
+});
+export type CustomVoicePreset = z.infer<typeof CustomVoicePresetSchema>;
+
 export const VoiceModelConfigInputSchema = z.object({
   enabled: z.boolean().default(true),
   provider: z.literal('volcengine').default('volcengine'),
@@ -109,6 +116,14 @@ export const VoiceModelConfigInputSchema = z.object({
   ttsModelId: z.string().max(200).default('doubao-seed-tts-3.0'),
   defaultSpeedRatio: z.number().min(0.5).max(2.0).default(1.0),
   defaultVolumeRatio: z.number().min(0.1).max(2.0).default(1.0),
+  customVoices: z
+    .array(CustomVoicePresetSchema)
+    .max(50)
+    .default([])
+    .refine(
+      (list) => new Set(list.map((v) => v.id.trim())).size === list.length,
+      { message: '自定义音色 ID 不能重复' },
+    ),
 });
 export type VoiceModelConfigInput = z.infer<typeof VoiceModelConfigInputSchema>;
 
@@ -122,6 +137,7 @@ export interface VoiceModelStoredConfig {
   ttsModelId: string;
   defaultSpeedRatio: number;
   defaultVolumeRatio: number;
+  customVoices: CustomVoicePreset[];
 }
 
 export interface VoiceModelPublicDTO {
@@ -135,6 +151,7 @@ export interface VoiceModelPublicDTO {
   ttsModelId: string;
   defaultSpeedRatio: number;
   defaultVolumeRatio: number;
+  customVoices: CustomVoicePreset[];
 }
 
 export const ModelSettingsUpdateSchema = z.object({

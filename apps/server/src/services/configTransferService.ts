@@ -152,6 +152,7 @@ export function exportFullConfigBundle(db: BuddyDB, config: AppConfig): BuddyCon
         ttsModelId: storedModels.voice.ttsModelId,
         defaultSpeedRatio: storedModels.voice.defaultSpeedRatio,
         defaultVolumeRatio: storedModels.voice.defaultVolumeRatio,
+        customVoices: storedModels.voice.customVoices,
       },
     },
     mcpSettings: {

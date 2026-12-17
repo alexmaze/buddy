@@ -256,14 +256,15 @@ export function seedDatabase(db: BuddyDB, config: AppConfig): void {
       .run();
   }
 
-  // Auto-upgrade legacy v2 starter speaker IDs to Seed-TTS 3.0 speaker IDs for any starter character still present
+  // Auto-upgrade legacy v2 starter speaker IDs (zh_female_* / zh_male_*) to Seed-TTS 3.0 speaker IDs
+  // while preserving any custom voice IDs configured by parents.
   for (const char of STARTER_CHARACTERS) {
     const exists = db
       .select()
       .from(charactersTable)
       .where(eq(charactersTable.slug, char.slug))
       .get();
-    if (exists && !exists.voiceId.includes('_v3_')) {
+    if (exists && /^zh_(?:female|male)_/i.test(exists.voiceId) && !exists.voiceId.includes('_v3_')) {
       db.update(charactersTable)
         .set({ voiceId: char.voiceId })
         .where(eq(charactersTable.id, exists.id))

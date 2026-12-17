@@ -1,7 +1,9 @@
 import {
   CharacterModelOverrideSchema,
+  CustomVoicePresetSchema,
   ModelSlotConfigSchema,
   type CharacterModelOverrideConfig,
+  type CustomVoicePreset,
   type ModelProviderPublicDTO,
   type ModelProviderStoredConfig,
   type ModelSettingsPublicDTO,
@@ -131,6 +133,7 @@ export function buildDefaultStoredModelSettings(config: AppConfig): StoredModelS
       ttsModelId: config.volcTtsModelId,
       defaultSpeedRatio: 1.0,
       defaultVolumeRatio: 1.0,
+      customVoices: [],
     },
   };
 }
@@ -185,6 +188,18 @@ export function getStoredModelSettings(db: BuddyDB, config: AppConfig): StoredMo
     };
 
     const rawVoice = parsed.voice;
+    const sanitizeCustomVoices = (rawList: unknown): CustomVoicePreset[] => {
+      if (!Array.isArray(rawList)) return [];
+      const seen = new Set<string>();
+      const out: CustomVoicePreset[] = [];
+      for (const item of rawList) {
+        const res = CustomVoicePresetSchema.safeParse(item);
+        if (!res.success || seen.has(res.data.id)) continue;
+        seen.add(res.data.id);
+        out.push(res.data);
+      }
+      return out;
+    };
     const voice: VoiceModelStoredConfig = rawVoice
       ? {
           enabled: rawVoice.enabled !== false,
@@ -202,6 +217,7 @@ export function getStoredModelSettings(db: BuddyDB, config: AppConfig): StoredMo
             typeof rawVoice.defaultVolumeRatio === 'number'
               ? rawVoice.defaultVolumeRatio
               : defaults.voice.defaultVolumeRatio,
+          customVoices: sanitizeCustomVoices(rawVoice.customVoices),
         }
       : defaults.voice;
 
@@ -277,6 +293,11 @@ export function saveModelSettings(
       ttsModelId: input.voice.ttsModelId.trim(),
       defaultSpeedRatio: input.voice.defaultSpeedRatio,
       defaultVolumeRatio: input.voice.defaultVolumeRatio,
+      customVoices: (input.voice.customVoices ?? []).map((v) => ({
+        id: v.id.trim(),
+        label: v.label.trim(),
+        hint: (v.hint ?? '').trim(),
+      })),
     },
   };
 
@@ -386,6 +407,7 @@ export function toPublicModelSettingsDTO(
     ttsModelId: stored.voice.ttsModelId,
     defaultSpeedRatio: stored.voice.defaultSpeedRatio,
     defaultVolumeRatio: stored.voice.defaultVolumeRatio,
+    customVoices: stored.voice.customVoices,
   };
 
   const slotIds: ModelSlotId[] = [

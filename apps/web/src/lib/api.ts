@@ -10,6 +10,7 @@ import type {
   CharacterLore,
   CharacterModelOverrideConfig,
   CharacterPublicDTO,
+  CharacterVoicePreviewDTO,
   ChildProfileDTO,
   ConfigImportOptions,
   ConfigImportResultDTO,
@@ -474,6 +475,24 @@ export const api = {
       {
         method: 'POST',
         body: JSON.stringify(payload),
+      },
+    ),
+
+  previewCharacterVoice: (
+    pinToken: string,
+    payload: {
+      voiceId: string;
+      text?: string;
+    },
+    signal?: AbortSignal,
+  ) =>
+    requestParentJson<CharacterVoicePreviewDTO>(
+      pinToken,
+      '/api/parent/characters/voice-preview',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        signal,
       },
     ),
 

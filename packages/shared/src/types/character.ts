@@ -111,3 +111,11 @@ export interface ResetCharacterMemoryResultDTO {
   deletedCards: number;
   clearedWhisperProgress: number;
 }
+
+export interface CharacterVoicePreviewDTO {
+  mode: 'volcengine' | 'browser_fallback';
+  voiceId: string;
+  text: string;
+  audioBase64: string | null;
+  mimeType: string | null;
+}

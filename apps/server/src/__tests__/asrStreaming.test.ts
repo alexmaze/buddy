@@ -79,6 +79,7 @@ describe('Real-time streaming ASR partial transcripts', () => {
         ttsModelId: 'doubao-seed-tts-3.0',
         defaultSpeedRatio: 1,
         defaultVolumeRatio: 1,
+        customVoices: [],
       },
     });
 

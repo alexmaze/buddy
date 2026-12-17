@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  CustomVoicePreset,
   ModelApiProtocol,
   ModelConnectionTestResultDTO,
   ModelProviderInput,
@@ -28,6 +29,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Square,
   Trash2,
   Volume2,
   Wand2,
@@ -38,6 +40,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
+import { PcmStreamPlayer } from '@/lib/audio/pcmStreamPlayer';
 
 interface ModelConfigTabProps {
   pinToken: string;
@@ -74,6 +77,7 @@ interface EditableVoice {
   ttsModelId: string;
   defaultSpeedRatio: number;
   defaultVolumeRatio: number;
+  customVoices: CustomVoicePreset[];
 }
 
 const API_PROTOCOLS: Array<{ value: ModelApiProtocol; label: string; short: string }> = [
@@ -299,6 +303,11 @@ function toEditableVoice(settings: ModelSettingsPublicDTO): EditableVoice {
     ttsModelId: settings.voice.ttsModelId,
     defaultSpeedRatio: settings.voice.defaultSpeedRatio,
     defaultVolumeRatio: settings.voice.defaultVolumeRatio,
+    customVoices: (settings.voice.customVoices ?? []).map((v) => ({
+      id: v.id,
+      label: v.label,
+      hint: v.hint ?? '',
+    })),
   };
 }
 
@@ -330,6 +339,45 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
   >({});
   const [testingVoice, setTestingVoice] = useState(false);
   const [voiceTestResult, setVoiceTestResult] = useState<VoiceConnectionTestResultDTO | null>(null);
+  const [previewingVoiceIdx, setPreviewingVoiceIdx] = useState<number | null>(null);
+  const [voicePreviewState, setVoicePreviewState] = useState<'idle' | 'loading' | 'playing'>('idle');
+  const [voicePreviewFeedback, setVoicePreviewFeedback] = useState<{
+    idx: number;
+    type: 'info' | 'err';
+    text: string;
+  } | null>(null);
+  const voicePreviewSeqRef = useRef(0);
+  const voicePreviewAbortRef = useRef<AbortController | null>(null);
+  const voicePcmPlayerRef = useRef<PcmStreamPlayer | null>(null);
+  if (!voicePcmPlayerRef.current) {
+    voicePcmPlayerRef.current = new PcmStreamPlayer(() => {
+      setVoicePreviewState((cur) => (cur === 'playing' ? 'idle' : cur));
+      setPreviewingVoiceIdx(null);
+    });
+  }
+
+  const stopCustomVoicePreview = useCallback(() => {
+    voicePreviewSeqRef.current += 1;
+    voicePreviewAbortRef.current?.abort();
+    voicePreviewAbortRef.current = null;
+    voicePcmPlayerRef.current?.stop();
+    setVoicePreviewState('idle');
+    setPreviewingVoiceIdx(null);
+  }, []);
+
+  useEffect(() => {
+    if (sectionTab !== 'voice') {
+      stopCustomVoicePreview();
+      setVoicePreviewFeedback(null);
+    }
+  }, [sectionTab, stopCustomVoicePreview]);
+
+  useEffect(() => {
+    return () => {
+      voicePreviewAbortRef.current?.abort();
+      voicePcmPlayerRef.current?.dispose();
+    };
+  }, []);
 
   useEffect(() => {
     setProviders(toEditableProviders(settings));
@@ -426,6 +474,123 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
     setIsDirty(true);
   };
 
+  const addCustomVoice = () => {
+    setVoice((prev) => ({
+      ...prev,
+      customVoices: [...prev.customVoices, { id: '', label: '', hint: '' }],
+    }));
+    setIsDirty(true);
+  };
+
+  const updateCustomVoice = (index: number, patch: Partial<CustomVoicePreset>) => {
+    setVoice((prev) => ({
+      ...prev,
+      customVoices: prev.customVoices.map((item, i) => (i === index ? { ...item, ...patch } : item)),
+    }));
+    setIsDirty(true);
+  };
+
+  const removeCustomVoice = (index: number) => {
+    if (previewingVoiceIdx === index) {
+      stopCustomVoicePreview();
+    }
+    setVoice((prev) => ({
+      ...prev,
+      customVoices: prev.customVoices.filter((_, i) => i !== index),
+    }));
+    setVoicePreviewFeedback(null);
+    setIsDirty(true);
+  };
+
+  const handlePreviewCustomVoice = async (index: number) => {
+    const item = voice.customVoices[index];
+    const targetVoiceId = item?.id.trim() ?? '';
+    if (!targetVoiceId) {
+      setVoicePreviewFeedback({ idx: index, type: 'err', text: '请先填写 voice_id 再试听' });
+      return;
+    }
+
+    if (previewingVoiceIdx === index && voicePreviewState !== 'idle') {
+      stopCustomVoicePreview();
+      return;
+    }
+
+    voicePcmPlayerRef.current?.unlock();
+    const seq = ++voicePreviewSeqRef.current;
+    voicePreviewAbortRef.current?.abort();
+    voicePreviewAbortRef.current = null;
+    voicePcmPlayerRef.current?.stop();
+
+    setPreviewingVoiceIdx(index);
+    setVoicePreviewState('loading');
+    setVoicePreviewFeedback(null);
+
+    const controller = new AbortController();
+    voicePreviewAbortRef.current = controller;
+
+    try {
+      const label = item?.label.trim();
+      const text = label
+        ? `你好呀，我是${label}，很高兴认识你！`
+        : '你好呀，我是你的自定义特色音色，很高兴认识你！';
+      const preview = await api.previewCharacterVoice(
+        pinToken,
+        { voiceId: targetVoiceId, text },
+        controller.signal,
+      );
+      if (seq !== voicePreviewSeqRef.current) return;
+      voicePreviewAbortRef.current = null;
+
+      if (preview.mode === 'volcengine' && preview.audioBase64) {
+        setVoicePreviewState('playing');
+        voicePcmPlayerRef.current?.enqueueBase64Pcm(
+          preview.audioBase64,
+          preview.mimeType ?? 'audio/pcm;rate=24000',
+        );
+        return;
+      }
+
+      setVoicePreviewFeedback({
+        idx: index,
+        type: 'info',
+        text: '未配置火山语音，当前使用浏览器语音试听',
+      });
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(preview.text);
+        utter.lang = 'zh-CN';
+        utter.rate = 1.02;
+        utter.onend = () => {
+          if (seq === voicePreviewSeqRef.current) {
+            setVoicePreviewState('idle');
+            setPreviewingVoiceIdx(null);
+          }
+        };
+        utter.onerror = () => {
+          if (seq === voicePreviewSeqRef.current) {
+            setVoicePreviewState('idle');
+            setPreviewingVoiceIdx(null);
+          }
+        };
+        setVoicePreviewState('playing');
+        window.speechSynthesis.speak(utter);
+      } else {
+        setVoicePreviewState('idle');
+        setPreviewingVoiceIdx(null);
+      }
+    } catch (err) {
+      if (seq !== voicePreviewSeqRef.current) return;
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setVoicePreviewState('idle');
+      setPreviewingVoiceIdx(null);
+      setVoicePreviewFeedback({
+        idx: index,
+        type: 'err',
+        text: err instanceof Error ? err.message : '试听失败，请检查 voice_id 是否正确',
+      });
+    }
+  };
+
   const handleSaveAll = async () => {
     setSaving(true);
     setStatusMessage(null);
@@ -462,6 +627,26 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           : {}),
       });
 
+      const nonEmptyCustomVoices = voice.customVoices.filter(
+        (v) => v.id.trim() || v.label.trim() || v.hint.trim(),
+      );
+      const seenCustomVoiceIds = new Set<string>();
+      const customVoicesPayload: CustomVoicePreset[] = [];
+      for (let i = 0; i < nonEmptyCustomVoices.length; i += 1) {
+        const item = nonEmptyCustomVoices[i]!;
+        const id = item.id.trim();
+        const label = item.label.trim();
+        const hint = item.hint.trim();
+        if (!id || !label) {
+          throw new Error(`第 ${i + 1} 条自定义音色的名称和 voice_id 均不能为空`);
+        }
+        if (seenCustomVoiceIds.has(id)) {
+          throw new Error(`自定义音色 ID「${id}」重复，请检查后重试`);
+        }
+        seenCustomVoiceIds.add(id);
+        customVoicesPayload.push({ id, label, hint });
+      }
+
       const updated = await api.updateModelSettings(pinToken, {
         providers: providerPayload,
         slots: {
@@ -487,6 +672,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           defaultVolumeRatio: Number.isFinite(voice.defaultVolumeRatio)
             ? voice.defaultVolumeRatio
             : 1.0,
+          customVoices: customVoicesPayload,
         },
       });
       onUpdated(updated);
@@ -1518,6 +1704,126 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                 />
               </label>
             </div>
+          </div>
+
+          {/* Group 4: Custom Voices */}
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                  自定义音色库（豆包特色 / 复刻音色）
+                  <Badge variant="outline" className="text-[10px] font-normal">
+                    {voice.customVoices.length} 个
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  录入在豆包语音后台生成的特色音色名称与 voice_id 并保存后，即可在「角色工坊」编辑角色时直接选用。
+                </p>
+              </div>
+              <Button type="button" size="sm" variant="outline" onClick={addCustomVoice}>
+                <Plus className="h-3.5 w-3.5" />
+                添加自定义音色
+              </Button>
+            </div>
+
+            {voice.customVoices.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 py-4 text-center text-xs text-slate-500">
+                暂未录入自定义音色，点击右上角「添加自定义音色」即可录入豆包后台生成的 voice_id。
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {voice.customVoices.map((item, idx) => {
+                  const isThisPreviewing = previewingVoiceIdx === idx;
+                  const feedback =
+                    voicePreviewFeedback && voicePreviewFeedback.idx === idx
+                      ? voicePreviewFeedback
+                      : null;
+                  return (
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-slate-200/90 bg-slate-50/50 p-3 space-y-2"
+                    >
+                      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)_auto] sm:items-end">
+                        <label className="space-y-1 text-[11px] font-medium text-slate-600">
+                          <span>音色名称</span>
+                          <Input
+                            value={item.label}
+                            onChange={(e) => updateCustomVoice(idx, { label: e.target.value })}
+                            placeholder="例如：温柔故事姐姐"
+                            className="h-9 bg-white text-xs"
+                          />
+                        </label>
+                        <label className="space-y-1 text-[11px] font-medium text-slate-600">
+                          <span>豆包 voice_id</span>
+                          <Input
+                            value={item.id}
+                            onChange={(e) => updateCustomVoice(idx, { id: e.target.value })}
+                            placeholder="例如：S_xxxxxx 或 ICL_xxxxxx"
+                            className="h-9 bg-white font-mono text-xs"
+                          />
+                        </label>
+                        <label className="space-y-1 text-[11px] font-medium text-slate-600">
+                          <span>风格备注（可选）</span>
+                          <Input
+                            value={item.hint}
+                            onChange={(e) => updateCustomVoice(idx, { hint: e.target.value })}
+                            placeholder="例如：温暖舒缓、适合讲故事"
+                            className="h-9 bg-white text-xs"
+                          />
+                        </label>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={!item.id.trim()}
+                            onClick={() => void handlePreviewCustomVoice(idx)}
+                            title={
+                              isThisPreviewing && voicePreviewState === 'loading'
+                                ? '取消试听'
+                                : isThisPreviewing && voicePreviewState === 'playing'
+                                  ? '停止试听'
+                                  : '试听该音色'
+                            }
+                            className="h-9 px-2.5 text-xs"
+                          >
+                            {isThisPreviewing && voicePreviewState === 'loading' ? (
+                              <RefreshCw className="h-3.5 w-3.5 animate-spin text-amber-500" />
+                            ) : isThisPreviewing && voicePreviewState === 'playing' ? (
+                              <Square className="h-3 w-3 fill-amber-500 text-amber-500" />
+                            ) : (
+                              <Volume2 className="h-3.5 w-3.5 text-slate-600" />
+                            )}
+                            试听
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => removeCustomVoice(idx)}
+                            aria-label="删除自定义音色"
+                            title="删除"
+                            className="h-9 w-9 p-0 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                      {feedback && (
+                        <p
+                          className={`text-[11px] ${
+                            feedback.type === 'err' ? 'text-rose-600' : 'text-slate-500'
+                          }`}
+                        >
+                          {feedback.text}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {voiceTestResult && (

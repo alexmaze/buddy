@@ -4,6 +4,7 @@ import path from 'node:path';
 import type {
   CharacterExpression,
   CharacterLore,
+  CharacterVoicePreviewDTO,
   PeerRelation,
   ResetCharacterMemoryResultDTO,
   WhisperProgressEntry,
@@ -130,6 +131,119 @@ export function registerParentCharacterRoutes(ctx: ParentRouteContext): void {
       }
       const message = err instanceof Error ? err.message : 'AI 生成角色失败';
       return reply.status(502).send({ error: 'CHARACTER_GENERATION_FAILED', message });
+    }
+  });
+
+  app.post('/api/parent/characters/voice-preview', pinGuard, async (request, reply) => {
+    const body = z
+      .object({
+        voiceId: z.string().trim().min(1).max(120),
+        text: z.string().trim().max(120).optional(),
+      })
+      .safeParse(request.body ?? {});
+
+    if (!body.success) {
+      return reply.status(400).send({
+        error: 'INVALID_PAYLOAD',
+        message: '请选择有效的音色',
+        details: body.error.flatten(),
+      });
+    }
+
+    const voiceId = body.data.voiceId;
+    const sampleText =
+      body.data.text && body.data.text.length > 0
+        ? body.data.text
+        : '你好呀，我是你的成长伙伴，很高兴认识你，今天想一起聊点什么呢？';
+
+    const voiceRuntime = modelResolver.resolveVoice();
+    if (voiceRuntime.tts.mode !== 'volcengine') {
+      const fallback: CharacterVoicePreviewDTO = {
+        mode: 'browser_fallback',
+        voiceId,
+        text: sampleText,
+        audioBase64: null,
+        mimeType: null,
+      };
+      return fallback;
+    }
+
+    const abortController = new AbortController();
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      abortController.abort();
+    }, 15_000);
+
+    const onClientClose = () => {
+      if (!reply.raw.writableEnded) {
+        abortController.abort();
+      }
+    };
+    reply.raw.on('close', onClientClose);
+
+    try {
+      const chunks: Buffer[] = [];
+      let mimeType = 'audio/pcm;rate=24000';
+      const session = voiceRuntime.tts.openStream(
+        {
+          voiceId,
+          speedRatio: voiceRuntime.config.defaultSpeedRatio,
+          volumeRatio: voiceRuntime.config.defaultVolumeRatio,
+          signal: abortController.signal,
+        },
+        (chunk) => {
+          if (chunk.data.length > 0) {
+            chunks.push(chunk.data);
+          }
+          if (chunk.mimeType) {
+            mimeType = chunk.mimeType;
+          }
+        },
+      );
+
+      session.pushText(sampleText, true);
+      await session.finish();
+
+      if (timedOut) {
+        return reply.status(504).send({
+          error: 'VOICE_PREVIEW_TIMEOUT',
+          message: '语音试听生成超时，请稍后重试',
+        });
+      }
+      if (abortController.signal.aborted) {
+        return reply.status(499).send({ error: 'VOICE_PREVIEW_ABORTED' });
+      }
+      if (chunks.length === 0) {
+        return reply.status(502).send({
+          error: 'VOICE_PREVIEW_EMPTY',
+          message: '未能获取到语音音频，请检查音色配置或稍后重试',
+        });
+      }
+
+      const result: CharacterVoicePreviewDTO = {
+        mode: 'volcengine',
+        voiceId,
+        text: sampleText,
+        audioBase64: Buffer.concat(chunks).toString('base64'),
+        mimeType,
+      };
+      return result;
+    } catch (err) {
+      if (timedOut) {
+        return reply.status(504).send({
+          error: 'VOICE_PREVIEW_TIMEOUT',
+          message: '语音试听生成超时，请稍后重试',
+        });
+      }
+      if (abortController.signal.aborted) {
+        return reply.status(499).send({ error: 'VOICE_PREVIEW_ABORTED' });
+      }
+      const message = err instanceof Error ? err.message : '生成语音试听失败';
+      return reply.status(502).send({ error: 'VOICE_PREVIEW_FAILED', message });
+    } finally {
+      clearTimeout(timeoutId);
+      reply.raw.off('close', onClientClose);
     }
   });
 

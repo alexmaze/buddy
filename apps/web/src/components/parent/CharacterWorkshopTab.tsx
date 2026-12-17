@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CHARACTER_VOICE_PRESETS,
   type CharacterDraftDTO,
   type CharacterExpression,
   type CharacterModelOverrideConfig,
+  type CharacterVoicePreviewDTO,
   type ModelSettingsPublicDTO,
   type ModelThinkingLevel,
   type ParentCharacterDTO,
@@ -16,8 +17,10 @@ import {
   RefreshCw,
   RotateCcw,
   Sparkles,
+  Square,
   Trash2,
   Upload,
+  Volume2,
   Wand2,
 } from 'lucide-react';
 import { AvatarWorkbenchDialog } from '@/components/parent/AvatarWorkbenchDialog';
@@ -34,6 +37,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
+import { PcmStreamPlayer } from '@/lib/audio/pcmStreamPlayer';
 
 interface CharacterWorkshopTabProps {
   pinToken: string;
@@ -111,6 +115,133 @@ export function CharacterWorkshopTab({
   const [voiceId, setVoiceId] = useState(CHARACTER_VOICE_PRESETS[0]!.id);
   const [themeColor, setThemeColor] = useState('#3B9EFF');
   const [accentColor, setAccentColor] = useState('#FFD166');
+
+  // Voice preview states
+  const [voicePreviewState, setVoicePreviewState] = useState<'idle' | 'loading' | 'playing'>('idle');
+  const [voicePreviewHint, setVoicePreviewHint] = useState<string | null>(null);
+  const [voicePreviewError, setVoicePreviewError] = useState<string | null>(null);
+  const previewSeqRef = useRef(0);
+  const previewAbortRef = useRef<AbortController | null>(null);
+  const previewCacheRef = useRef<Map<string, CharacterVoicePreviewDTO>>(new Map());
+  const pcmPlayerRef = useRef<PcmStreamPlayer | null>(null);
+  if (!pcmPlayerRef.current) {
+    pcmPlayerRef.current = new PcmStreamPlayer(() => {
+      setVoicePreviewState((cur) => (cur === 'playing' ? 'idle' : cur));
+    });
+  }
+
+  const stopVoicePreview = useCallback(() => {
+    previewSeqRef.current += 1;
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
+    pcmPlayerRef.current?.stop();
+    setVoicePreviewState('idle');
+    setVoicePreviewError(null);
+  }, []);
+
+  useEffect(() => {
+    if (!editorOpen) {
+      stopVoicePreview();
+      setVoicePreviewHint(null);
+    }
+  }, [editorOpen, stopVoicePreview]);
+
+  useEffect(() => {
+    return () => {
+      previewAbortRef.current?.abort();
+      pcmPlayerRef.current?.dispose();
+    };
+  }, []);
+
+  const playVoicePreview = useCallback(
+    async (targetVoiceId: string) => {
+      // Unlock AudioContext synchronously within the user gesture handler
+      pcmPlayerRef.current?.unlock();
+
+      const seq = ++previewSeqRef.current;
+      previewAbortRef.current?.abort();
+      previewAbortRef.current = null;
+      pcmPlayerRef.current?.stop();
+      setVoicePreviewError(null);
+      setVoicePreviewHint(null);
+
+      const trimmedName = name.trim();
+      const sampleText = trimmedName
+        ? `你好呀，我是${trimmedName}，很高兴认识你，今天想一起聊点什么呢？`
+        : '你好呀，我是你的成长伙伴，很高兴认识你，今天想一起聊点什么呢？';
+      const cacheKey = `${targetVoiceId}::${sampleText}`;
+
+      try {
+        let preview = previewCacheRef.current.get(cacheKey);
+        if (!preview) {
+          setVoicePreviewState('loading');
+          const controller = new AbortController();
+          previewAbortRef.current = controller;
+          preview = await api.previewCharacterVoice(
+            pinToken,
+            { voiceId: targetVoiceId, text: sampleText },
+            controller.signal,
+          );
+          if (seq !== previewSeqRef.current) return;
+          previewAbortRef.current = null;
+
+          if (preview.mode === 'volcengine' && preview.audioBase64) {
+            if (previewCacheRef.current.size >= 20) {
+              const oldestKey = previewCacheRef.current.keys().next().value;
+              if (oldestKey) previewCacheRef.current.delete(oldestKey);
+            }
+            previewCacheRef.current.set(cacheKey, preview);
+          }
+        }
+
+        if (seq !== previewSeqRef.current) return;
+
+        if (preview.mode === 'volcengine' && preview.audioBase64) {
+          setVoicePreviewState('playing');
+          pcmPlayerRef.current?.enqueueBase64Pcm(
+            preview.audioBase64,
+            preview.mimeType ?? 'audio/pcm;rate=24000',
+          );
+          return;
+        }
+
+        // Browser Web Speech fallback when Volcengine TTS is not configured
+        setVoicePreviewHint('未配置火山语音，当前使用浏览器语音试听');
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(preview.text);
+          utter.lang = 'zh-CN';
+          utter.rate = 1.02;
+          utter.onstart = () => {
+            if (seq === previewSeqRef.current) {
+              setVoicePreviewState('playing');
+            }
+          };
+          utter.onend = () => {
+            if (seq === previewSeqRef.current) {
+              setVoicePreviewState('idle');
+            }
+          };
+          utter.onerror = () => {
+            if (seq === previewSeqRef.current) {
+              setVoicePreviewState('idle');
+            }
+          };
+          setVoicePreviewState('playing');
+          window.speechSynthesis.speak(utter);
+        } else {
+          setVoicePreviewState('idle');
+          setVoicePreviewError('当前浏览器不支持语音试听');
+        }
+      } catch (err) {
+        if (seq !== previewSeqRef.current) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setVoicePreviewState('idle');
+        setVoicePreviewError(err instanceof Error ? err.message : '语音试听失败，请稍后重试');
+      }
+    },
+    [name, pinToken],
+  );
 
   // Optional per-character model override states
   const [overrideEnabled, setOverrideEnabled] = useState(false);
@@ -399,6 +530,14 @@ export function CharacterWorkshopTab({
   };
 
   const isEditorBusy = aiBusy || savingMode !== null;
+  const customVoices = modelSettings?.voice.customVoices ?? [];
+  const getVoiceLabel = (id: string) =>
+    customVoices.find((v) => v.id === id)?.label ??
+    CHARACTER_VOICE_PRESETS.find((v) => v.id === id)?.label ??
+    id;
+  const isVoiceInOptions =
+    customVoices.some((v) => v.id === voiceId) ||
+    CHARACTER_VOICE_PRESETS.some((v) => v.id === voiceId);
 
   return (
     <div className="space-y-4">
@@ -444,8 +583,7 @@ export function CharacterWorkshopTab({
                       )}
                     </CardTitle>
                     <CardDescription className="mt-0.5 truncate text-xs">
-                      音色：
-                      {CHARACTER_VOICE_PRESETS.find((v) => v.id === ch.voiceId)?.label ?? ch.voiceId}
+                      音色：{getVoiceLabel(ch.voiceId)}
                     </CardDescription>
                   </div>
                 </div>
@@ -740,18 +878,84 @@ export function CharacterWorkshopTab({
                 <label className="mb-1 block text-xs font-semibold text-slate-600">
                   豆包 3.0 专属音色
                 </label>
-                <select
-                  value={voiceId}
-                  disabled={isEditorBusy}
-                  onChange={(e) => setVoiceId(e.target.value)}
-                  className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
-                >
-                  {CHARACTER_VOICE_PRESETS.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={voiceId}
+                    disabled={isEditorBusy}
+                    onChange={(e) => {
+                      const nextVoiceId = e.target.value;
+                      setVoiceId(nextVoiceId);
+                      void playVoicePreview(nextVoiceId);
+                    }}
+                    className="h-10 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                  >
+                    {!isVoiceInOptions && voiceId && (
+                      <option value={voiceId}>当前自定义音色（{voiceId}）</option>
+                    )}
+                    {customVoices.length > 0 && (
+                      <optgroup label="自定义音色">
+                        {customVoices.map((v) => (
+                          <option key={`custom:${v.id}`} value={v.id}>
+                            {v.label}
+                            {v.hint ? `（${v.hint}）` : ''}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    <optgroup label="预置音色">
+                      {CHARACTER_VOICE_PRESETS.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isEditorBusy}
+                    onClick={() => {
+                      if (voicePreviewState !== 'idle') {
+                        stopVoicePreview();
+                      } else {
+                        void playVoicePreview(voiceId);
+                      }
+                    }}
+                    title={
+                      voicePreviewState === 'loading'
+                        ? '取消试听'
+                        : voicePreviewState === 'playing'
+                          ? '停止试听'
+                          : '试听当前音色'
+                    }
+                    aria-label={
+                      voicePreviewState === 'loading'
+                        ? '取消试听'
+                        : voicePreviewState === 'playing'
+                          ? '停止试听'
+                          : '试听当前音色'
+                    }
+                    className="h-10 shrink-0 px-2.5"
+                  >
+                    {voicePreviewState === 'loading' ? (
+                      <RefreshCw className="h-4 w-4 animate-spin text-amber-500" />
+                    ) : voicePreviewState === 'playing' ? (
+                      <Square className="h-3.5 w-3.5 fill-amber-500 text-amber-500" />
+                    ) : (
+                      <Volume2 className="h-4 w-4 text-slate-600" />
+                    )}
+                  </Button>
+                </div>
+                {voicePreviewError ? (
+                  <p className="mt-1 text-[11px] text-rose-600">{voicePreviewError}</p>
+                ) : voicePreviewHint ? (
+                  <p className="mt-1 text-[11px] text-slate-500">{voicePreviewHint}</p>
+                ) : voicePreviewState === 'loading' ? (
+                  <p className="mt-1 text-[11px] text-amber-600">正在生成试听语音...</p>
+                ) : voicePreviewState === 'playing' ? (
+                  <p className="mt-1 text-[11px] text-emerald-600">正在试听音色...</p>
+                ) : null}
               </div>
             </div>
 
