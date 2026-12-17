@@ -13,6 +13,7 @@ import type {
   ChildProfileDTO,
   ConfigImportOptions,
   ConfigImportResultDTO,
+  ExplorationCardDTO,
   ManagerMessageDTO,
   McpConnectionTestResultDTO,
   McpServerInput,
@@ -27,6 +28,7 @@ import type {
   ParentDashboardDTO,
   ResetCharacterMemoryResultDTO,
   SafetyAlertDTO,
+  SessionSummaryDTO,
   SubtitleMode,
   VoiceConnectionTestResultDTO,
   WhisperScope,
@@ -208,11 +210,38 @@ export const api = {
       `/api/parent/dashboard${childId ? `?childId=${enc(childId)}` : ''}`,
     ),
 
-  getParentAlerts: (pinToken: string, childId?: string) =>
-    requestParentJson<{ alerts: SafetyAlertDTO[] }>(
-      pinToken,
-      `/api/parent/alerts${childId ? `?childId=${enc(childId)}` : ''}`,
-    ),
+  getParentSessions: (
+    pinToken: string,
+    childId: string,
+    opts?: { limit?: number; cursor?: string },
+  ) => {
+    const params = new URLSearchParams({ childId });
+    if (opts?.limit) params.set('limit', String(opts.limit));
+    if (opts?.cursor) params.set('cursor', opts.cursor);
+    return requestParentJson<{
+      sessions: SessionSummaryDTO[];
+      hasMore: boolean;
+      nextCursor: string | null;
+    }>(pinToken, `/api/parent/sessions?${params.toString()}`);
+  },
+
+  getParentAlerts: (
+    pinToken: string,
+    childId?: string,
+    opts?: { status?: 'all' | 'unresolved' | 'resolved'; limit?: number; cursor?: string },
+  ) => {
+    const params = new URLSearchParams();
+    if (childId) params.set('childId', childId);
+    if (opts?.status && opts.status !== 'all') params.set('status', opts.status);
+    if (opts?.limit) params.set('limit', String(opts.limit));
+    if (opts?.cursor) params.set('cursor', opts.cursor);
+    const qs = params.toString();
+    return requestParentJson<{
+      alerts: SafetyAlertDTO[];
+      hasMore: boolean;
+      nextCursor: string | null;
+    }>(pinToken, `/api/parent/alerts${qs ? `?${qs}` : ''}`);
+  },
 
   resolveAlert: (pinToken: string, alertId: string) =>
     requestParentJson<{ ok: boolean }>(pinToken, `/api/parent/alerts/${enc(alertId)}/resolve`, {
@@ -220,11 +249,21 @@ export const api = {
       body: JSON.stringify({}),
     }),
 
-  getAuditSessionMessages: (pinToken: string, sessionId: string) =>
-    requestParentJson<{ messages: AuditMessageDTO[] }>(
-      pinToken,
-      `/api/parent/audit/sessions/${enc(sessionId)}/messages`,
-    ),
+  getAuditSessionMessages: (
+    pinToken: string,
+    sessionId: string,
+    opts?: { limit?: number; cursor?: string },
+  ) => {
+    const params = new URLSearchParams();
+    if (opts?.limit) params.set('limit', String(opts.limit));
+    if (opts?.cursor) params.set('cursor', opts.cursor);
+    const qs = params.toString();
+    return requestParentJson<{
+      messages: AuditMessageDTO[];
+      hasMore: boolean;
+      nextCursor: string | null;
+    }>(pinToken, `/api/parent/audit/sessions/${enc(sessionId)}/messages${qs ? `?${qs}` : ''}`);
+  },
 
   createChild: (
     pinToken: string,
@@ -306,9 +345,23 @@ export const api = {
     ),
 
   // Child Exploration Archive
-  getCharacterArchive: (childId: string, characterId: string) =>
-    requestJson<{ archive: CharacterArchiveDTO }>(
-      `/api/children/${enc(childId)}/characters/${enc(characterId)}/archive`,
+  getCharacterArchive: (
+    childId: string,
+    characterId: string,
+    opts?: { limit?: number; cursor?: string },
+  ) => {
+    const params = new URLSearchParams();
+    if (opts?.limit) params.set('limit', String(opts.limit));
+    if (opts?.cursor) params.set('cursor', opts.cursor);
+    const qs = params.toString();
+    return requestJson<{ archive: CharacterArchiveDTO }>(
+      `/api/children/${enc(childId)}/characters/${enc(characterId)}/archive${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  getExplorationCard: (childId: string, cardId: string) =>
+    requestJson<{ card: ExplorationCardDTO }>(
+      `/api/children/${enc(childId)}/cards/${enc(cardId)}`,
     ),
 
   deleteExplorationCard: (childId: string, cardId: string) =>
@@ -317,11 +370,20 @@ export const api = {
     }),
 
   // Parent Manager AI
-  getManagerMessages: (pinToken: string, childId: string) =>
-    requestParentJson<{ messages: ManagerMessageDTO[] }>(
-      pinToken,
-      `/api/parent/manager/messages?childId=${enc(childId)}`,
-    ),
+  getManagerMessages: (
+    pinToken: string,
+    childId: string,
+    opts?: { limit?: number; before?: string },
+  ) => {
+    const params = new URLSearchParams({ childId });
+    if (opts?.limit) params.set('limit', String(opts.limit));
+    if (opts?.before) params.set('before', opts.before);
+    return requestParentJson<{
+      messages: ManagerMessageDTO[];
+      hasMore: boolean;
+      nextCursor: string | null;
+    }>(pinToken, `/api/parent/manager/messages?${params.toString()}`);
+  },
 
   sendManagerMessage: (pinToken: string, childId: string, message: string) =>
     requestParentJson<{ userMessage: ManagerMessageDTO; replyMessage: ManagerMessageDTO }>(
@@ -341,11 +403,21 @@ export const api = {
     ),
 
   // Parent Whispers Board
-  getWhispers: (pinToken: string, childId: string) =>
-    requestParentJson<{ whispers: WhisperTaskDTO[] }>(
-      pinToken,
-      `/api/parent/whispers?childId=${enc(childId)}`,
-    ),
+  getWhispers: (
+    pinToken: string,
+    childId: string,
+    opts?: { status?: 'all' | 'active' | 'archived'; limit?: number; cursor?: string },
+  ) => {
+    const params = new URLSearchParams({ childId });
+    if (opts?.status && opts.status !== 'all') params.set('status', opts.status);
+    if (opts?.limit) params.set('limit', String(opts.limit));
+    if (opts?.cursor) params.set('cursor', opts.cursor);
+    return requestParentJson<{
+      whispers: WhisperTaskDTO[];
+      hasMore: boolean;
+      nextCursor: string | null;
+    }>(pinToken, `/api/parent/whispers?${params.toString()}`);
+  },
 
   createWhisper: (
     pinToken: string,

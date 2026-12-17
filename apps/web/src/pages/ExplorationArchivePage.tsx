@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { CharacterArchiveDTO, ExplorationCardDTO } from '@buddy/shared';
-import { ArrowLeft, BookOpen, Printer, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, Loader2, Printer, Sparkles, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useChildRoster } from '@/contexts/ChildRosterContext';
@@ -65,8 +65,13 @@ export function ExplorationArchivePage() {
 
   const [archive, setArchive] = useState<CharacterArchiveDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedCard, setSelectedCard] = useState<ExplorationCardDTO | null>(null);
+  const [cardLoading, setCardLoading] = useState(false);
+  const [cardError, setCardError] = useState<string | null>(null);
   const loadSeqRef = useRef(0);
+  const cardCacheRef = useRef<Map<string, ExplorationCardDTO>>(new Map());
 
   const activeChar =
     characters.find((c) => c.slug === slug) ??
@@ -85,7 +90,7 @@ export function ExplorationArchivePage() {
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await api.getCharacterArchive(child.id, activeChar.id);
+      const res = await api.getCharacterArchive(child.id, activeChar.id, { limit: 12 });
       if (seq !== loadSeqRef.current) return;
       setArchive(res.archive);
     } catch (err) {
@@ -100,19 +105,101 @@ export function ExplorationArchivePage() {
   }, [child, activeChar]);
 
   useEffect(() => {
+    cardCacheRef.current.clear();
     void loadArchive();
   }, [loadArchive]);
 
-  const selectedCard =
-    cardId && archive ? archive.cards.find((c) => c.id === cardId) ?? null : null;
+  useEffect(() => {
+    if (!child || !cardId) {
+      setSelectedCard(null);
+      setCardLoading(false);
+      setCardError(null);
+      return;
+    }
+
+    const cached = cardCacheRef.current.get(cardId);
+    if (cached) {
+      setSelectedCard(cached);
+      setCardLoading(false);
+      setCardError(null);
+      return;
+    }
+
+    let cancelled = false;
+    setCardLoading(true);
+    setCardError(null);
+    setSelectedCard(null);
+    void api
+      .getExplorationCard(child.id, cardId)
+      .then((res) => {
+        if (cancelled) return;
+        cardCacheRef.current.set(cardId, res.card);
+        setSelectedCard(res.card);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setCardError(err instanceof Error ? err.message : '加载卡片详情失败');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCardLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [child, cardId]);
+
+  const handleLoadMore = async () => {
+    if (!child || !activeChar || !archive?.hasMoreCards || !archive.nextCardsCursor || loadingMore) {
+      return;
+    }
+    const seq = loadSeqRef.current;
+    setLoadingMore(true);
+    setLoadError(null);
+    try {
+      const res = await api.getCharacterArchive(child.id, activeChar.id, {
+        limit: 12,
+        cursor: archive.nextCardsCursor,
+      });
+      if (seq !== loadSeqRef.current) return;
+      setArchive((prev) => {
+        if (!prev) return res.archive;
+        const existingIds = new Set(prev.cards.map((c) => c.id));
+        const nextCards = res.archive.cards.filter((c) => !existingIds.has(c.id));
+        return {
+          ...res.archive,
+          cards: [...prev.cards, ...nextCards],
+        };
+      });
+    } catch (err) {
+      if (seq === loadSeqRef.current) {
+        setLoadError(err instanceof Error ? err.message : '加载更多卡片失败');
+      }
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setLoadingMore(false);
+      }
+    }
+  };
 
   const handleDelete = async (id: string) => {
     if (!child || !activeChar) return;
     await api.deleteExplorationCard(child.id, id);
+    cardCacheRef.current.delete(id);
     if (cardId === id) {
+      setSelectedCard(null);
       navigate(`/chat/${encodeURIComponent(activeChar.slug)}/archive`, { replace: true });
     }
-    await loadArchive();
+    setArchive((prev) =>
+      prev
+        ? {
+            ...prev,
+            cards: prev.cards.filter((c) => c.id !== id),
+            cardsTotal: Math.max(0, prev.cardsTotal - 1),
+          }
+        : prev,
+    );
   };
 
   if (rosterLoading || !activeChar) {
@@ -141,10 +228,10 @@ export function ExplorationArchivePage() {
               variant="outline"
               size="sm"
               className="h-9 shrink-0 rounded-full bg-white/90"
-              onClick={() => navigate(selectedCard ? archivePath : chatPath)}
+              onClick={() => navigate(cardId ? archivePath : chatPath)}
             >
               <ArrowLeft className="h-4 w-4" />
-              <span>{selectedCard ? '返回列表' : `返回 ${activeChar.name}`}</span>
+              <span>{cardId ? '返回列表' : `返回 ${activeChar.name}`}</span>
             </Button>
 
             <div className="min-w-0">
@@ -180,7 +267,28 @@ export function ExplorationArchivePage() {
         )}
 
         {/* Card Detail View (/chat/:slug/archive/:cardId) */}
-        {!loading && archive && selectedCard && (
+        {cardId && cardLoading && (
+          <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-400">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            正在打开探索卡片...
+          </div>
+        )}
+
+        {cardId && !cardLoading && cardError && (
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+            <span>{cardError}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => navigate(archivePath, { replace: true })}
+            >
+              返回列表
+            </Button>
+          </div>
+        )}
+
+        {cardId && !cardLoading && selectedCard && (
           <div className="space-y-3 rounded-3xl border border-white/80 bg-white/90 p-4 shadow-sm sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
@@ -218,44 +326,63 @@ export function ExplorationArchivePage() {
         )}
 
         {/* Archive Overview (/chat/:slug/archive) */}
-        {!loading && archive && !selectedCard && (
+        {!cardId && !loading && archive && (
           <div className="space-y-6">
             {/* Saved Exploration Cards */}
             <section className="rounded-3xl border border-white/80 bg-white/85 p-4 shadow-sm sm:p-6">
               <h2 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-700">
                 <Sparkles className="h-4 w-4 text-amber-500" />
-                探索卡片收藏（{archive.cards.length}）
+                探索卡片收藏（{archive.cardsTotal}）
               </h2>
               {archive.cards.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-amber-200 bg-amber-50/40 p-6 text-center text-sm text-slate-500">
                   还没有收藏探索卡片哦～聊天时点击「画给我看」并收藏，就会出现在这里！
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {archive.cards.map((card) => (
-                    <button
-                      key={card.id}
-                      type="button"
-                      onClick={() => navigate(`${archivePath}/${encodeURIComponent(card.id)}`)}
-                      className="flex w-full flex-col items-start rounded-2xl border border-amber-200 bg-amber-50/50 p-4 text-left transition-all hover:border-amber-400 hover:shadow-sm active:scale-[0.99] cursor-pointer"
-                    >
-                      <div className="flex w-full items-center justify-between gap-2">
-                        <span className="truncate font-bold text-slate-800">{card.title}</span>
-                        <span className="shrink-0 text-xs text-slate-400">
-                          {card.createdAt.slice(0, 10)}
-                        </span>
-                      </div>
-                      <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
-                        {card.summary}
-                      </p>
-                      {card.quizQuestion && (
-                        <p className="mt-2 text-xs font-medium text-amber-700">
-                          思考题：{card.quizQuestion}
+                <>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {archive.cards.map((card) => (
+                      <button
+                        key={card.id}
+                        type="button"
+                        onClick={() => navigate(`${archivePath}/${encodeURIComponent(card.id)}`)}
+                        className="flex w-full flex-col items-start rounded-2xl border border-amber-200 bg-amber-50/50 p-4 text-left transition-all hover:border-amber-400 hover:shadow-sm active:scale-[0.99] cursor-pointer"
+                      >
+                        <div className="flex w-full items-center justify-between gap-2">
+                          <span className="truncate font-bold text-slate-800">{card.title}</span>
+                          <span className="shrink-0 text-xs text-slate-400">
+                            {card.createdAt.slice(0, 10)}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600">
+                          {card.summary}
                         </p>
-                      )}
-                    </button>
-                  ))}
-                </div>
+                        {card.quizQuestion && (
+                          <p className="mt-2 text-xs font-medium text-amber-700">
+                            思考题：{card.quizQuestion}
+                          </p>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                  {archive.hasMoreCards && (
+                    <div className="mt-4 flex justify-center">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="rounded-full"
+                        disabled={loadingMore}
+                        onClick={() => void handleLoadMore()}
+                      >
+                        {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                        {loadingMore
+                          ? '正在加载...'
+                          : `加载更多卡片（已展示 ${archive.cards.length} / ${archive.cardsTotal}）`}
+                      </Button>
+                    </div>
+                  )}
+                </>
               )}
             </section>
 

@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import type { WhisperProgressEntry, WhisperScope, WhisperStatus, WhisperTaskDTO } from '@buddy/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, lt, ne, or } from 'drizzle-orm';
 import type { BuddyDB } from '../db/client.js';
 import { charactersTable, whispersTable } from '../db/schema.js';
+import { decodeCursor, encodeCursor, parseLimit } from '../routes/pagination.js';
 
 function parseProgressLog(jsonStr: string): WhisperProgressEntry[] {
   try {
@@ -34,6 +35,25 @@ export function expireStaleWhispers(db: BuddyDB, childId: string): void {
   }
 }
 
+function mapWhisperRow(
+  r: typeof whispersTable.$inferSelect,
+  charMap: Map<string, string>,
+): WhisperTaskDTO {
+  return {
+    id: r.id,
+    childId: r.childId,
+    scope: r.scope as WhisperScope,
+    characterId: r.characterId,
+    characterName: r.characterId ? (charMap.get(r.characterId) ?? null) : null,
+    goal: r.goal,
+    status: r.status as WhisperStatus,
+    expiresAt: r.expiresAt,
+    progressLog: parseProgressLog(r.progressLogJson),
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+  };
+}
+
 export function listWhispersForChild(db: BuddyDB, childId: string): WhisperTaskDTO[] {
   expireStaleWhispers(db, childId);
 
@@ -49,22 +69,63 @@ export function listWhispersForChild(db: BuddyDB, childId: string): WhisperTaskD
     .select()
     .from(whispersTable)
     .where(eq(whispersTable.childId, childId))
-    .orderBy(desc(whispersTable.createdAt))
+    .orderBy(desc(whispersTable.createdAt), desc(whispersTable.id))
     .all();
 
-  return rows.map((r) => ({
-    id: r.id,
-    childId: r.childId,
-    scope: r.scope as WhisperScope,
-    characterId: r.characterId,
-    characterName: r.characterId ? (charMap.get(r.characterId) ?? null) : null,
-    goal: r.goal,
-    status: r.status as WhisperStatus,
-    expiresAt: r.expiresAt,
-    progressLog: parseProgressLog(r.progressLogJson),
-    createdAt: r.createdAt,
-    updatedAt: r.updatedAt,
-  }));
+  return rows.map((r) => mapWhisperRow(r, charMap));
+}
+
+export function listWhispersPageForChild(
+  db: BuddyDB,
+  childId: string,
+  options?: { status?: string; limit?: unknown; cursor?: unknown },
+): { whispers: WhisperTaskDTO[]; hasMore: boolean; nextCursor: string | null } {
+  expireStaleWhispers(db, childId);
+
+  const limit = parseLimit(options?.limit, 20, 100);
+  const cursor = decodeCursor(options?.cursor);
+
+  const charMap = new Map(
+    db
+      .select({ id: charactersTable.id, name: charactersTable.name })
+      .from(charactersTable)
+      .all()
+      .map((c) => [c.id, c.name]),
+  );
+
+  const conds = [eq(whispersTable.childId, childId)];
+  if (options?.status === 'active') {
+    conds.push(eq(whispersTable.status, 'active'));
+  } else if (options?.status === 'archived') {
+    conds.push(ne(whispersTable.status, 'active'));
+  }
+  if (cursor) {
+    conds.push(
+      or(
+        lt(whispersTable.createdAt, cursor.ts),
+        and(eq(whispersTable.createdAt, cursor.ts), lt(whispersTable.id, cursor.id)),
+      )!,
+    );
+  }
+
+  const rows = db
+    .select()
+    .from(whispersTable)
+    .where(and(...conds))
+    .orderBy(desc(whispersTable.createdAt), desc(whispersTable.id))
+    .limit(limit + 1)
+    .all();
+
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const lastRow = pageRows[pageRows.length - 1];
+  const nextCursor = hasMore && lastRow ? encodeCursor(lastRow.createdAt, lastRow.id) : null;
+
+  return {
+    whispers: pageRows.map((r) => mapWhisperRow(r, charMap)),
+    hasMore,
+    nextCursor,
+  };
 }
 
 /**

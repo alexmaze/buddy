@@ -10,9 +10,10 @@ import type {
   SafetyLevel,
   SessionSummaryDTO,
 } from '@buddy/shared';
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, lt, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { safeJsonParse } from '../../agent/oneShotLlm.js';
+import type { BuddyDB } from '../../db/client.js';
 import {
   charactersTable,
   childrenTable,
@@ -22,7 +23,8 @@ import {
 } from '../../db/schema.js';
 import { getFamilyTimeZone } from '../../services/environmentContext.js';
 import { formatLocalDate } from '../../services/guardrailService.js';
-import { type ParentRouteContext, toChildProfileDTO } from './shared.js';
+import { decodeCursor, encodeCursor, parseLimit } from '../pagination.js';
+import { type ParentRouteContext, resolveChildIdOrDefault, toChildProfileDTO } from './shared.js';
 
 const EMPTY_EMOTION_COUNTS = (): Record<EmotionLabel, number> => ({
   happy: 0,
@@ -32,6 +34,56 @@ const EMPTY_EMOTION_COUNTS = (): Record<EmotionLabel, number> => ({
   anxious: 0,
   angry: 0,
 });
+
+function querySessionSummariesPage(
+  db: BuddyDB,
+  childId: string,
+  charNameMap: Map<string, string>,
+  limit: number,
+  cursorRaw?: unknown,
+): { sessions: SessionSummaryDTO[]; hasMore: boolean; nextCursor: string | null } {
+  const cursor = decodeCursor(cursorRaw);
+  const summarizedCond = or(ne(sessionsTable.summaryText, ''), eq(sessionsTable.status, 'summarized'));
+  const baseCond = and(eq(sessionsTable.childId, childId), summarizedCond);
+  const whereCond = cursor
+    ? and(
+        baseCond,
+        or(
+          lt(sessionsTable.startedAt, cursor.ts),
+          and(eq(sessionsTable.startedAt, cursor.ts), lt(sessionsTable.id, cursor.id)),
+        ),
+      )
+    : baseCond;
+
+  const rows = db
+    .select()
+    .from(sessionsTable)
+    .where(whereCond)
+    .orderBy(desc(sessionsTable.startedAt), desc(sessionsTable.id))
+    .limit(limit + 1)
+    .all();
+
+  const hasMore = rows.length > limit;
+  const pageRows = hasMore ? rows.slice(0, limit) : rows;
+  const lastRow = pageRows[pageRows.length - 1];
+  const nextCursor = hasMore && lastRow ? encodeCursor(lastRow.startedAt, lastRow.id) : null;
+
+  // Notice: strictly NO raw transcripts returned here!
+  const sessions: SessionSummaryDTO[] = pageRows.map((s) => ({
+    id: s.id,
+    childId: s.childId,
+    characterId: s.characterId,
+    characterName: charNameMap.get(s.characterId) ?? s.characterId,
+    startedAt: s.startedAt,
+    endedAt: s.endedAt,
+    durationSeconds: s.durationSeconds,
+    emotionLabel: (s.emotionLabel as EmotionLabel) || 'calm',
+    summaryText: s.summaryText || '完成了一次语音互动。',
+    safetyLevel: (s.safetyLevel as SafetyLevel) || 'normal',
+  }));
+
+  return { sessions, hasMore, nextCursor };
+}
 
 export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
   const { app, db, modelResolver, debugController, pinGuard } = ctx;
@@ -58,12 +110,21 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
     const charRows = db.select().from(charactersTable).all();
     const charNameMap = new Map(charRows.map((c) => [c.id, c.name]));
 
-    const sessions = db
-      .select()
+    // Query all sessions within the past 8 UTC days so 7 local calendar days are never truncated
+    const barometerCutoffIso = new Date(Date.now() - 8 * 86_400_000).toISOString();
+    const recentWeekSessions = db
+      .select({
+        startedAt: sessionsTable.startedAt,
+        durationSeconds: sessionsTable.durationSeconds,
+        emotionLabel: sessionsTable.emotionLabel,
+      })
       .from(sessionsTable)
-      .where(eq(sessionsTable.childId, childRow.id))
-      .orderBy(desc(sessionsTable.startedAt))
-      .limit(40)
+      .where(
+        and(
+          eq(sessionsTable.childId, childRow.id),
+          gte(sessionsTable.startedAt, barometerCutoffIso),
+        ),
+      )
       .all();
 
     const familyTimezone = getFamilyTimeZone(db);
@@ -83,7 +144,7 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
       dayMap.set(dateStr, point);
     }
 
-    for (const s of sessions) {
+    for (const s of recentWeekSessions) {
       const dateStr = formatLocalDate(new Date(s.startedAt), familyTimezone);
       const point = dayMap.get(dateStr);
       if (point) {
@@ -108,22 +169,7 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
       point.dominantEmotion = best;
     }
 
-    // Notice: strictly NO raw transcripts returned here!
-    const recentSummaries: SessionSummaryDTO[] = sessions
-      .filter((s) => s.summaryText.length > 0 || s.status === 'summarized')
-      .slice(0, 15)
-      .map((s) => ({
-        id: s.id,
-        childId: s.childId,
-        characterId: s.characterId,
-        characterName: charNameMap.get(s.characterId) ?? s.characterId,
-        startedAt: s.startedAt,
-        endedAt: s.endedAt,
-        durationSeconds: s.durationSeconds,
-        emotionLabel: (s.emotionLabel as EmotionLabel) || 'calm',
-        summaryText: s.summaryText || '完成了一次语音互动。',
-        safetyLevel: (s.safetyLevel as SafetyLevel) || 'normal',
-      }));
+    const firstSummaryPage = querySessionSummariesPage(db, childRow.id, charNameMap, 15);
 
     const allUnresolvedAlerts = db
       .select({ childId: safetyAlertsTable.childId })
@@ -147,7 +193,9 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
       children: childrenDtos,
       familyTimezone,
       emotionBarometer: days,
-      recentSummaries,
+      recentSummaries: firstSummaryPage.sessions,
+      recentSummariesHasMore: firstSummaryPage.hasMore,
+      recentSummariesNextCursor: firstSummaryPage.nextCursor,
       unresolvedAlertCount: unresolvedAlertsByChild[childRow.id] ?? 0,
       unresolvedAlertsByChild,
       debugPanelEnabled: Boolean(debugController?.isEnabled()),
@@ -161,6 +209,16 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
     return payload;
   });
 
+  app.get('/api/parent/sessions', pinGuard, async (request) => {
+    const query = (request.query as { childId?: string; limit?: string; cursor?: string }) ?? {};
+    const childId = resolveChildIdOrDefault(db, query.childId);
+    const limit = parseLimit(query.limit, 15, 50);
+    const charRows = db.select().from(charactersTable).all();
+    const charNameMap = new Map(charRows.map((c) => [c.id, c.name]));
+
+    return querySessionSummariesPage(db, childId, charNameMap, limit, query.cursor);
+  });
+
   app.put('/api/parent/debug-panel', pinGuard, async (request, reply) => {
     const body = z.object({ enabled: z.boolean() }).safeParse(request.body);
     if (!body.success) {
@@ -171,26 +229,49 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
   });
 
   app.get('/api/parent/alerts', pinGuard, async (request) => {
-    const { childId } = (request.query as { childId?: string }) ?? {};
+    const query =
+      (request.query as {
+        childId?: string;
+        status?: string;
+        limit?: string;
+        cursor?: string;
+      }) ?? {};
+    const limit = parseLimit(query.limit, 20, 50);
+    const cursor = decodeCursor(query.cursor);
     const charRows = db.select().from(charactersTable).all();
     const charNameMap = new Map(charRows.map((c) => [c.id, c.name]));
 
-    const rows = childId
-      ? db
-          .select()
-          .from(safetyAlertsTable)
-          .where(eq(safetyAlertsTable.childId, childId))
-          .orderBy(desc(safetyAlertsTable.createdAt))
-          .limit(30)
-          .all()
-      : db
-          .select()
-          .from(safetyAlertsTable)
-          .orderBy(desc(safetyAlertsTable.createdAt))
-          .limit(30)
-          .all();
+    const conds = [];
+    if (query.childId) {
+      conds.push(eq(safetyAlertsTable.childId, query.childId));
+    }
+    if (query.status === 'unresolved') {
+      conds.push(eq(safetyAlertsTable.isResolved, false));
+    } else if (query.status === 'resolved') {
+      conds.push(eq(safetyAlertsTable.isResolved, true));
+    }
+    if (cursor) {
+      conds.push(
+        or(
+          lt(safetyAlertsTable.createdAt, cursor.ts),
+          and(eq(safetyAlertsTable.createdAt, cursor.ts), lt(safetyAlertsTable.id, cursor.id)),
+        ),
+      );
+    }
 
-    const alerts: SafetyAlertDTO[] = rows.map((r) => ({
+    const baseQuery = db.select().from(safetyAlertsTable);
+    const filteredQuery = conds.length > 0 ? baseQuery.where(and(...conds)) : baseQuery;
+    const rows = filteredQuery
+      .orderBy(desc(safetyAlertsTable.createdAt), desc(safetyAlertsTable.id))
+      .limit(limit + 1)
+      .all();
+
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor = hasMore && lastRow ? encodeCursor(lastRow.createdAt, lastRow.id) : null;
+
+    const alerts: SafetyAlertDTO[] = pageRows.map((r) => ({
       id: r.id,
       childId: r.childId,
       characterId: r.characterId,
@@ -204,7 +285,7 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
       createdAt: r.createdAt,
     }));
 
-    return { alerts };
+    return { alerts, hasMore, nextCursor };
   });
 
   app.post('/api/parent/alerts/:alertId/resolve', pinGuard, async (request) => {
@@ -222,14 +303,35 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
    */
   app.get('/api/parent/audit/sessions/:sessionId/messages', pinGuard, async (request) => {
     const { sessionId } = request.params as { sessionId: string };
+    const query = (request.query as { limit?: string; cursor?: string }) ?? {};
+    const limit = parseLimit(query.limit, 50, 200);
+    const cursor = decodeCursor(query.cursor);
+
+    const baseCond = eq(messagesTable.sessionId, sessionId);
+    const whereCond = cursor
+      ? and(
+          baseCond,
+          or(
+            gt(messagesTable.createdAt, cursor.ts),
+            and(eq(messagesTable.createdAt, cursor.ts), gt(messagesTable.id, cursor.id)),
+          ),
+        )
+      : baseCond;
+
     const rows = db
       .select()
       .from(messagesTable)
-      .where(eq(messagesTable.sessionId, sessionId))
-      .orderBy(asc(messagesTable.createdAt))
+      .where(whereCond)
+      .orderBy(asc(messagesTable.createdAt), asc(messagesTable.id))
+      .limit(limit + 1)
       .all();
 
-    const messages: AuditMessageDTO[] = rows.map((m) => ({
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const lastRow = pageRows[pageRows.length - 1];
+    const nextCursor = hasMore && lastRow ? encodeCursor(lastRow.createdAt, lastRow.id) : null;
+
+    const messages: AuditMessageDTO[] = pageRows.map((m) => ({
       id: m.id,
       role: m.role as 'user' | 'assistant',
       content: m.content,
@@ -237,6 +339,6 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
       createdAt: m.createdAt,
     }));
 
-    return { messages };
+    return { messages, hasMore, nextCursor };
   });
 }

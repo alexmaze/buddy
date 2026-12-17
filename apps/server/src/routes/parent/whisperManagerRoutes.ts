@@ -2,13 +2,13 @@ import { WhisperScopeSchema, WhisperStatusSchema } from '@buddy/shared';
 import { z } from 'zod';
 import {
   clearManagerMessages,
-  listManagerMessages,
+  listManagerMessagesPage,
   runManagerChatTurn,
 } from '../../agent/managerAgent.js';
 import {
   createWhisper,
   deleteWhisper,
-  listWhispersForChild,
+  listWhispersPageForChild,
   updateWhisper,
 } from '../../services/whisperService.js';
 import { type ParentRouteContext, resolveChildIdOrDefault } from './shared.js';
@@ -18,9 +18,12 @@ export function registerParentWhisperAndManagerRoutes(ctx: ParentRouteContext): 
 
   // Character Manager AI (strictly isolated from character memory)
   app.get('/api/parent/manager/messages', pinGuard, async (request) => {
-    const query = request.query as { childId?: string };
+    const query = (request.query as { childId?: string; limit?: string; before?: string }) ?? {};
     const childId = resolveChildIdOrDefault(db, query.childId);
-    return { messages: listManagerMessages(db, childId) };
+    return listManagerMessagesPage(db, childId, {
+      limit: query.limit,
+      before: query.before,
+    });
   });
 
   app.post('/api/parent/manager/chat', pinGuard, async (request, reply) => {
@@ -54,9 +57,19 @@ export function registerParentWhisperAndManagerRoutes(ctx: ParentRouteContext): 
 
   // Whispers Board
   app.get('/api/parent/whispers', pinGuard, async (request) => {
-    const query = request.query as { childId?: string };
+    const query =
+      (request.query as {
+        childId?: string;
+        status?: string;
+        limit?: string;
+        cursor?: string;
+      }) ?? {};
     const childId = resolveChildIdOrDefault(db, query.childId);
-    return { whispers: listWhispersForChild(db, childId) };
+    return listWhispersPageForChild(db, childId, {
+      status: query.status,
+      limit: query.limit,
+      cursor: query.cursor,
+    });
   });
 
   app.post('/api/parent/whispers', pinGuard, async (request, reply) => {

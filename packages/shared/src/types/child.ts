@@ -83,6 +83,8 @@ export interface ParentDashboardDTO {
   familyTimezone: string;
   emotionBarometer: DailyEmotionPoint[];
   recentSummaries: SessionSummaryDTO[];
+  recentSummariesHasMore: boolean;
+  recentSummariesNextCursor: string | null;
   unresolvedAlertCount: number;
   unresolvedAlertsByChild: Record<string, number>;
   debugPanelEnabled: boolean;
@@ -121,7 +123,7 @@ export interface CanvasStateDTO {
   errorMessage?: string;
 }
 
-export interface ExplorationCardDTO {
+export interface ExplorationCardSummaryDTO {
   id: string;
   childId: string;
   characterId: string;
@@ -129,8 +131,11 @@ export interface ExplorationCardDTO {
   title: string;
   summary: string;
   quizQuestion: string;
-  htmlContent: string;
   createdAt: string;
+}
+
+export interface ExplorationCardDTO extends ExplorationCardSummaryDTO {
+  htmlContent: string;
 }
 
 export interface CharacterArchiveDTO {
@@ -143,7 +148,10 @@ export interface CharacterArchiveDTO {
   highlights: string[];
   promises: string[];
   exploredTopics: string[];
-  cards: ExplorationCardDTO[];
+  cards: ExplorationCardSummaryDTO[];
+  cardsTotal: number;
+  hasMoreCards: boolean;
+  nextCardsCursor: string | null;
 }
 
 export const WhisperScopeSchema = z.enum(['global', 'character']);

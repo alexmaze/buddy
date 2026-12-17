@@ -8,7 +8,7 @@ import type {
   ManagerToolActionDTO,
   PeerRelation,
 } from '@buddy/shared';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, lt, or } from 'drizzle-orm';
 import {
   clearManagerCompactionCheckpoint,
   createTokenBudgetTransformContext,
@@ -38,6 +38,7 @@ import {
   listWhispersForChild,
   updateWhisper,
 } from '../services/whisperService.js';
+import { decodeCursor, encodeCursor, parseLimit } from '../routes/pagination.js';
 
 const MANAGER_SYSTEM_PROMPT = `你是「角色管理者 AI」——面向家长的幕后成长管家（你沟通的对象是家长，不是孩子）。
 
@@ -51,31 +52,81 @@ const MANAGER_SYSTEM_PROMPT = `你是「角色管理者 AI」——面向家长�
 4. 【高敏告警专业克制沟通】：解读 attention 或 high_risk 告警时，保持客观、温和与支持性，不制造恐慌也不轻描淡写；结合告警背景给出具体可落地的家庭沟通建议，并清晰提醒 AI 仅作日常陪伴观察辅助，不能替代专业心理咨询或医疗诊断。
 5. 【表达风格】：专业、温暖、简明有条理，善用 Markdown（标题、列表、加粗、表格）呈现结构化信息，用中文与家长沟通。`;
 
+function mapManagerMessageRow(r: typeof managerMessagesTable.$inferSelect): ManagerMessageDTO {
+  let toolActions: ManagerToolActionDTO[] = [];
+  try {
+    const parsed = JSON.parse(r.toolSummaryJson);
+    if (Array.isArray(parsed)) toolActions = parsed;
+  } catch {
+    // ignore
+  }
+  return {
+    id: r.id,
+    childId: r.childId,
+    role: r.role as 'parent' | 'manager',
+    content: r.content,
+    toolActions,
+    createdAt: r.createdAt,
+  };
+}
+
 export function listManagerMessages(db: BuddyDB, childId: string): ManagerMessageDTO[] {
   const rows = db
     .select()
     .from(managerMessagesTable)
     .where(eq(managerMessagesTable.childId, childId))
-    .orderBy(asc(managerMessagesTable.createdAt))
+    .orderBy(asc(managerMessagesTable.createdAt), asc(managerMessagesTable.id))
     .all();
 
-  return rows.map((r) => {
-    let toolActions: ManagerToolActionDTO[] = [];
-    try {
-      const parsed = JSON.parse(r.toolSummaryJson);
-      if (Array.isArray(parsed)) toolActions = parsed;
-    } catch {
-      // ignore
-    }
-    return {
-      id: r.id,
-      childId: r.childId,
-      role: r.role as 'parent' | 'manager',
-      content: r.content,
-      toolActions,
-      createdAt: r.createdAt,
-    };
-  });
+  return rows.map(mapManagerMessageRow);
+}
+
+/**
+ * Reverse cursor-paginated listing of manager messages.
+ * Returns up to `limit` messages in chronological order (oldest -> newest),
+ * with `nextCursor` pointing to the oldest returned message for loading earlier history.
+ */
+export function listManagerMessagesPage(
+  db: BuddyDB,
+  childId: string,
+  options?: { limit?: unknown; before?: unknown },
+): { messages: ManagerMessageDTO[]; hasMore: boolean; nextCursor: string | null } {
+  const limit = parseLimit(options?.limit, 30, 100);
+  const cursor = decodeCursor(options?.before);
+
+  const baseCond = eq(managerMessagesTable.childId, childId);
+  const whereCond = cursor
+    ? and(
+        baseCond,
+        or(
+          lt(managerMessagesTable.createdAt, cursor.ts),
+          and(
+            eq(managerMessagesTable.createdAt, cursor.ts),
+            lt(managerMessagesTable.id, cursor.id),
+          ),
+        ),
+      )
+    : baseCond;
+
+  const descRows = db
+    .select()
+    .from(managerMessagesTable)
+    .where(whereCond)
+    .orderBy(desc(managerMessagesTable.createdAt), desc(managerMessagesTable.id))
+    .limit(limit + 1)
+    .all();
+
+  const hasMore = descRows.length > limit;
+  const pageDesc = hasMore ? descRows.slice(0, limit) : descRows;
+  const chronological = pageDesc.reverse();
+  const oldest = chronological[0];
+  const nextCursor = hasMore && oldest ? encodeCursor(oldest.createdAt, oldest.id) : null;
+
+  return {
+    messages: chronological.map(mapManagerMessageRow),
+    hasMore,
+    nextCursor,
+  };
 }
 
 export function clearManagerMessages(db: BuddyDB, childId: string): void {

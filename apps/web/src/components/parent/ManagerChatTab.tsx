@@ -109,6 +109,47 @@ function ManagerMarkdown({ content }: { content: string }) {
   );
 }
 
+function LoadEarlierButton({
+  loadingMore,
+  onLoadEarlier,
+}: {
+  loadingMore: boolean;
+  onLoadEarlier: () => Promise<boolean>;
+}) {
+  const { scrollRef } = useStickToBottomContext();
+
+  const handleClick = async () => {
+    const el = scrollRef.current;
+    const prevScrollHeight = el?.scrollHeight ?? 0;
+    const prevScrollTop = el?.scrollTop ?? 0;
+    const prepended = await onLoadEarlier();
+    if (prepended && el) {
+      requestAnimationFrame(() => {
+        const delta = el.scrollHeight - prevScrollHeight;
+        if (delta > 0) {
+          el.scrollTop = prevScrollTop + delta;
+        }
+      });
+    }
+  };
+
+  return (
+    <div className="flex justify-center">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="rounded-full bg-white text-xs text-slate-600"
+        disabled={loadingMore}
+        onClick={() => void handleClick()}
+      >
+        {loadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+        {loadingMore ? '正在加载...' : '加载更早的对话记录'}
+      </Button>
+    </div>
+  );
+}
+
 function ScrollToBottomButton() {
   const { isAtBottom, scrollToBottom } = useStickToBottomContext();
   if (isAtBottom) return null;
@@ -170,6 +211,9 @@ export function ManagerChatTab({
   const location = useLocation();
   const navigate = useNavigate();
   const [messages, setMessages] = useState<ManagerMessageDTO[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [draft, setDraft] = useState('');
   const [sendingByChild, setSendingByChild] = useState<Record<string, boolean>>({});
   const sending = Boolean(sendingByChild[childId]);
@@ -202,10 +246,16 @@ export function ManagerChatTab({
   useEffect(() => {
     let cancelled = false;
     setSendError(null);
+    setHasMore(false);
+    setNextCursor(null);
     void api
-      .getManagerMessages(pinToken, childId)
+      .getManagerMessages(pinToken, childId, { limit: 30 })
       .then((res) => {
-        if (!cancelled) setMessages(res.messages);
+        if (!cancelled) {
+          setMessages(res.messages);
+          setHasMore(res.hasMore);
+          setNextCursor(res.nextCursor);
+        }
       })
       .catch((err) => {
         if (!cancelled) {
@@ -216,6 +266,40 @@ export function ManagerChatTab({
       cancelled = true;
     };
   }, [pinToken, childId]);
+
+  const handleLoadEarlier = async (): Promise<boolean> => {
+    if (!hasMore || !nextCursor || loadingMore) return false;
+    const targetChildId = childId;
+    setLoadingMore(true);
+    setSendError(null);
+    let prepended = false;
+    try {
+      const res = await api.getManagerMessages(pinToken, targetChildId, {
+        limit: 30,
+        before: nextCursor,
+      });
+      if (activeChildIdRef.current !== targetChildId) return false;
+      setMessages((prev) => {
+        const existingIds = new Set(prev.map((m) => m.id));
+        const older = res.messages.filter((m) => !existingIds.has(m.id));
+        if (older.length > 0) {
+          prepended = true;
+          return [...older, ...prev];
+        }
+        return prev;
+      });
+      setHasMore(res.hasMore);
+      setNextCursor(res.nextCursor);
+      return prepended;
+    } catch (err) {
+      if (activeChildIdRef.current === targetChildId) {
+        setSendError(err instanceof Error ? err.message : '加载更早对话失败');
+      }
+      return false;
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   // Auto-resize composer textarea up to 140px
   useEffect(() => {
@@ -270,6 +354,8 @@ export function ManagerChatTab({
       await api.clearManagerMessages(pinToken, targetChildId);
       if (activeChildIdRef.current === targetChildId) {
         setMessages([]);
+        setHasMore(false);
+        setNextCursor(null);
       }
     } catch (err) {
       if (activeChildIdRef.current === targetChildId) {
@@ -358,6 +444,9 @@ export function ManagerChatTab({
             isFullscreen ? 'max-w-4xl' : 'max-w-full',
           )}
         >
+          {hasMore && (
+            <LoadEarlierButton loadingMore={loadingMore} onLoadEarlier={handleLoadEarlier} />
+          )}
           {messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-5 py-10 text-center sm:py-16">
               <div className="flex h-14 w-14 items-center justify-center rounded-3xl bg-sky-100/80 text-sky-600">

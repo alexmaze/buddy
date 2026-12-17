@@ -10,6 +10,7 @@ import {
   type ParentCharacterDTO,
   type ParentDashboardDTO,
   type SafetyAlertDTO,
+  type SessionSummaryDTO,
   type SubtitleMode,
 } from '@buddy/shared';
 import {
@@ -23,6 +24,7 @@ import {
   Cpu,
   Eye,
   HeartPulse,
+  Loader2,
   Lock,
   Menu,
   MessageCircleHeart,
@@ -195,10 +197,27 @@ export function ParentConsolePage({
     readParentSelectedChildId(),
   );
   const [dashboard, setDashboard] = useState<ParentDashboardDTO | null>(null);
+  const [summaries, setSummaries] = useState<SessionSummaryDTO[]>([]);
+  const [summariesHasMore, setSummariesHasMore] = useState(false);
+  const [summariesNextCursor, setSummariesNextCursor] = useState<string | null>(null);
+  const [loadingMoreSummaries, setLoadingMoreSummaries] = useState(false);
+  const [summariesError, setSummariesError] = useState<string | null>(null);
+
   const [alerts, setAlerts] = useState<SafetyAlertDTO[]>([]);
+  const [alertStatusFilter, setAlertStatusFilter] = useState<'all' | 'unresolved' | 'resolved'>(
+    'all',
+  );
+  const [alertsLoading, setAlertsLoading] = useState(false);
+  const [alertsHasMore, setAlertsHasMore] = useState(false);
+  const [alertsNextCursor, setAlertsNextCursor] = useState<string | null>(null);
+  const [loadingMoreAlerts, setLoadingMoreAlerts] = useState(false);
+  const [alertsError, setAlertsError] = useState<string | null>(null);
+
   const [characters, setCharacters] = useState<ParentCharacterDTO[]>([]);
   const [modelSettings, setModelSettings] = useState<ModelSettingsPublicDTO | null>(null);
+  const [modelSettingsError, setModelSettingsError] = useState<string | null>(null);
   const [mcpSettings, setMcpSettings] = useState<McpSettingsPublicDTO | null>(null);
+  const [mcpSettingsError, setMcpSettingsError] = useState<string | null>(null);
   const [whispersRefreshTick, setWhispersRefreshTick] = useState(0);
   const [loading, setLoading] = useState(true);
 
@@ -219,7 +238,12 @@ export function ParentConsolePage({
 
   // 2-step Audit Mode state
   const [auditConfirmSessionId, setAuditConfirmSessionId] = useState<string | null>(null);
+  const [auditSessionId, setAuditSessionId] = useState<string | null>(null);
   const [auditMessages, setAuditMessages] = useState<AuditMessageDTO[] | null>(null);
+  const [auditHasMore, setAuditHasMore] = useState(false);
+  const [auditNextCursor, setAuditNextCursor] = useState<string | null>(null);
+  const [loadingMoreAudit, setLoadingMoreAudit] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
   const [configTransferOpen, setConfigTransferOpen] = useState(false);
   const [debugEnabled, setDebugEnabled] = useState(externalDebugEnabled);
   const [extendingTime, setExtendingTime] = useState(false);
@@ -248,6 +272,7 @@ export function ParentConsolePage({
   }, [childMenuOpen]);
 
   const loadSeqRef = useRef(0);
+  const alertsLoadSeqRef = useRef(0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadAll = useCallback(
@@ -273,19 +298,15 @@ export function ParentConsolePage({
         const resolvedChildId = dash.child.id;
         writeParentSelectedChildId(resolvedChildId);
 
-        const [alertRes, charRes, modelRes, mcpRes] = await Promise.all([
-          api.getParentAlerts(pinToken, resolvedChildId),
-          api.getParentCharacters(pinToken, resolvedChildId),
-          api.getModelSettings(pinToken),
-          api.getMcpSettings(pinToken),
-        ]);
+        const charRes = await api.getParentCharacters(pinToken, resolvedChildId);
         if (seq !== loadSeqRef.current) return;
 
         setDashboard(dash);
-        setAlerts(alertRes.alerts);
+        setSummaries(dash.recentSummaries);
+        setSummariesHasMore(dash.recentSummariesHasMore);
+        setSummariesNextCursor(dash.recentSummariesNextCursor);
+        setSummariesError(null);
         setCharacters(charRes.characters);
-        setModelSettings(modelRes);
-        setMcpSettings(mcpRes);
         setDebugEnabled(Boolean(dash.debugPanelEnabled));
         onDebugPanelEnabledChange?.(Boolean(dash.debugPanelEnabled));
         if (resolvedChildId !== selectedChildId) {
@@ -316,6 +337,130 @@ export function ParentConsolePage({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const activeChildId = dashboard?.child.id;
+
+  // On-demand load: Safety Alerts (paginated + status filtered)
+  const loadAlerts = useCallback(
+    async (childId: string, status: 'all' | 'unresolved' | 'resolved') => {
+      const seq = ++alertsLoadSeqRef.current;
+      setAlerts([]);
+      setAlertsHasMore(false);
+      setAlertsNextCursor(null);
+      setAlertsError(null);
+      setAlertsLoading(true);
+      try {
+        const res = await api.getParentAlerts(pinToken, childId, { status, limit: 20 });
+        if (seq !== alertsLoadSeqRef.current) return;
+        setAlerts(res.alerts);
+        setAlertsHasMore(res.hasMore);
+        setAlertsNextCursor(res.nextCursor);
+      } catch (err) {
+        if (seq === alertsLoadSeqRef.current) {
+          setAlertsError(err instanceof Error ? err.message : '加载安全告警失败');
+        }
+      } finally {
+        if (seq === alertsLoadSeqRef.current) {
+          setAlertsLoading(false);
+        }
+      }
+    },
+    [pinToken],
+  );
+
+  useEffect(() => {
+    if (activeTab !== 'alerts' || !activeChildId) return;
+    void loadAlerts(activeChildId, alertStatusFilter);
+  }, [activeTab, activeChildId, alertStatusFilter, loadAlerts]);
+
+  // On-demand load: Model Settings (needed by Models & Workshop tabs)
+  const loadModelSettings = useCallback(async () => {
+    setModelSettingsError(null);
+    try {
+      const res = await api.getModelSettings(pinToken);
+      setModelSettings(res);
+    } catch (err) {
+      setModelSettingsError(err instanceof Error ? err.message : '加载模型配置失败');
+    }
+  }, [pinToken]);
+
+  useEffect(() => {
+    if ((activeTab !== 'models' && activeTab !== 'workshop') || modelSettings) return;
+    void loadModelSettings();
+  }, [activeTab, modelSettings, loadModelSettings]);
+
+  // On-demand load: MCP Settings (needed by MCP tab)
+  const loadMcpSettings = useCallback(async () => {
+    setMcpSettingsError(null);
+    try {
+      const res = await api.getMcpSettings(pinToken);
+      setMcpSettings(res);
+    } catch (err) {
+      setMcpSettingsError(err instanceof Error ? err.message : '加载 MCP 配置失败');
+    }
+  }, [pinToken]);
+
+  useEffect(() => {
+    if (activeTab !== 'mcp' || mcpSettings) return;
+    void loadMcpSettings();
+  }, [activeTab, mcpSettings, loadMcpSettings]);
+
+  const handleLoadMoreSummaries = async () => {
+    if (!dashboard || !summariesHasMore || !summariesNextCursor || loadingMoreSummaries) return;
+    const seq = loadSeqRef.current;
+    setLoadingMoreSummaries(true);
+    setSummariesError(null);
+    try {
+      const res = await api.getParentSessions(pinToken, dashboard.child.id, {
+        limit: 15,
+        cursor: summariesNextCursor,
+      });
+      if (seq !== loadSeqRef.current) return;
+      setSummaries((prev) => {
+        const ids = new Set(prev.map((s) => s.id));
+        return [...prev, ...res.sessions.filter((s) => !ids.has(s.id))];
+      });
+      setSummariesHasMore(res.hasMore);
+      setSummariesNextCursor(res.nextCursor);
+    } catch (err) {
+      if (seq === loadSeqRef.current) {
+        setSummariesError(err instanceof Error ? err.message : '加载更多互动摘要失败');
+      }
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setLoadingMoreSummaries(false);
+      }
+    }
+  };
+
+  const handleLoadMoreAlerts = async () => {
+    if (!dashboard || !alertsHasMore || !alertsNextCursor || loadingMoreAlerts) return;
+    const seq = alertsLoadSeqRef.current;
+    setLoadingMoreAlerts(true);
+    setAlertsError(null);
+    try {
+      const res = await api.getParentAlerts(pinToken, dashboard.child.id, {
+        status: alertStatusFilter,
+        limit: 20,
+        cursor: alertsNextCursor,
+      });
+      if (seq !== alertsLoadSeqRef.current) return;
+      setAlerts((prev) => {
+        const ids = new Set(prev.map((a) => a.id));
+        return [...prev, ...res.alerts.filter((a) => !ids.has(a.id))];
+      });
+      setAlertsHasMore(res.hasMore);
+      setAlertsNextCursor(res.nextCursor);
+    } catch (err) {
+      if (seq === alertsLoadSeqRef.current) {
+        setAlertsError(err instanceof Error ? err.message : '加载更多告警失败');
+      }
+    } finally {
+      if (seq === alertsLoadSeqRef.current) {
+        setLoadingMoreAlerts(false);
+      }
+    }
+  };
 
   const handleNavigateTab = (next: ParentTab) => {
     setMobileNavOpen(false);
@@ -388,7 +533,11 @@ export function ParentConsolePage({
 
   const handleResolveAlert = async (alertId: string) => {
     await api.resolveAlert(pinToken, alertId);
-    await loadAll();
+    if (dashboard) {
+      await Promise.all([loadAll(dashboard.child.id), loadAlerts(dashboard.child.id, alertStatusFilter)]);
+    } else {
+      await loadAll();
+    }
   };
 
   const handleToggleDebugPanel = async (next: boolean) => {
@@ -399,9 +548,42 @@ export function ParentConsolePage({
 
   const handleConfirmAudit = async () => {
     if (!auditConfirmSessionId) return;
-    const { messages } = await api.getAuditSessionMessages(pinToken, auditConfirmSessionId);
-    setAuditMessages(messages);
-    setAuditConfirmSessionId(null);
+    const targetSessionId = auditConfirmSessionId;
+    setAuditError(null);
+    try {
+      const res = await api.getAuditSessionMessages(pinToken, targetSessionId, { limit: 50 });
+      setAuditSessionId(targetSessionId);
+      setAuditMessages(res.messages);
+      setAuditHasMore(res.hasMore);
+      setAuditNextCursor(res.nextCursor);
+      setAuditConfirmSessionId(null);
+    } catch (err) {
+      setAuditError(err instanceof Error ? err.message : '加载原始记录失败');
+    }
+  };
+
+  const handleLoadMoreAudit = async () => {
+    if (!auditSessionId || !auditHasMore || !auditNextCursor || loadingMoreAudit) return;
+    const targetSessionId = auditSessionId;
+    setLoadingMoreAudit(true);
+    setAuditError(null);
+    try {
+      const res = await api.getAuditSessionMessages(pinToken, targetSessionId, {
+        limit: 50,
+        cursor: auditNextCursor,
+      });
+      setAuditMessages((prev) => {
+        if (!prev) return res.messages;
+        const ids = new Set(prev.map((m) => m.id));
+        return [...prev, ...res.messages.filter((m) => !ids.has(m.id))];
+      });
+      setAuditHasMore(res.hasMore);
+      setAuditNextCursor(res.nextCursor);
+    } catch (err) {
+      setAuditError(err instanceof Error ? err.message : '加载更多记录失败');
+    } finally {
+      setLoadingMoreAudit(false);
+    }
   };
 
   if (loading && !dashboard) {
@@ -894,43 +1076,65 @@ export function ParentConsolePage({
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
-                      {dashboard.recentSummaries.length === 0 ? (
+                      {summaries.length === 0 ? (
                         <p className="py-6 text-center text-sm text-slate-400">
                           还没有已归档的互动摘要，去陪孩子聊一会儿吧。
                         </p>
                       ) : (
-                        dashboard.recentSummaries.map((s) => (
-                          <div
-                            key={s.id}
-                            className="flex flex-col gap-1.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-4"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <Badge variant="secondary">{s.characterName}</Badge>
-                                <Badge variant="outline">{EMOTION_LABELS[s.emotionLabel]}</Badge>
-                                {s.safetyLevel !== 'normal' && (
-                                  <Badge variant="danger">需关注</Badge>
-                                )}
-                                <span className="text-xs text-slate-400">
-                                  {new Date(s.startedAt).toLocaleString('zh-CN')} ·{' '}
-                                  {Math.max(1, Math.round(s.durationSeconds / 60))} 分钟
-                                </span>
+                        <>
+                          {summaries.map((s) => (
+                            <div
+                              key={s.id}
+                              className="flex flex-col gap-1.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-4"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Badge variant="secondary">{s.characterName}</Badge>
+                                  <Badge variant="outline">{EMOTION_LABELS[s.emotionLabel]}</Badge>
+                                  {s.safetyLevel !== 'normal' && (
+                                    <Badge variant="danger">需关注</Badge>
+                                  )}
+                                  <span className="text-xs text-slate-400">
+                                    {new Date(s.startedAt).toLocaleString('zh-CN')} ·{' '}
+                                    {Math.max(1, Math.round(s.durationSeconds / 60))} 分钟
+                                  </span>
+                                </div>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 px-2.5 text-xs text-slate-500 hover:text-slate-800"
+                                  onClick={() => setAuditConfirmSessionId(s.id)}
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                  质检原话
+                                </Button>
                               </div>
+                              <p className="text-sm leading-relaxed text-slate-700">
+                                {s.summaryText}
+                              </p>
+                            </div>
+                          ))}
+                          {summariesError && (
+                            <p className="text-center text-xs text-rose-600">{summariesError}</p>
+                          )}
+                          {summariesHasMore && (
+                            <div className="flex justify-center pt-1">
                               <Button
+                                type="button"
+                                variant="outline"
                                 size="sm"
-                                variant="ghost"
-                                className="h-7 px-2.5 text-xs text-slate-500 hover:text-slate-800"
-                                onClick={() => setAuditConfirmSessionId(s.id)}
+                                className="rounded-full"
+                                disabled={loadingMoreSummaries}
+                                onClick={() => void handleLoadMoreSummaries()}
                               >
-                                <Eye className="h-3.5 w-3.5" />
-                                质检原话
+                                {loadingMoreSummaries && (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                )}
+                                {loadingMoreSummaries ? '正在加载...' : '加载更多互动摘要'}
                               </Button>
                             </div>
-                            <p className="text-sm leading-relaxed text-slate-700">
-                              {s.summaryText}
-                            </p>
-                          </div>
-                        ))
+                          )}
+                        </>
                       )}
                     </CardContent>
                   </Card>
@@ -974,63 +1178,133 @@ export function ParentConsolePage({
 
                   <Card>
                     <CardHeader>
-                      <CardTitle className="text-base">
-                        「{dashboard.child.name}」的高敏心理与安全告警
-                      </CardTitle>
-                      <CardDescription>
-                        仅当识别到校园霸凌、持续严重焦虑、自我否定或极端情绪信号时触发，并附带上下文原话片段。
-                      </CardDescription>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <CardTitle className="text-base">
+                            「{dashboard.child.name}」的高敏心理与安全告警
+                          </CardTitle>
+                          <CardDescription>
+                            仅当识别到校园霸凌、持续严重焦虑、自我否定或极端情绪信号时触发，并附带上下文原话片段。
+                          </CardDescription>
+                        </div>
+                        <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
+                          {(
+                            [
+                              { id: 'all', label: '全部' },
+                              { id: 'unresolved', label: '未处理' },
+                              { id: 'resolved', label: '已处理' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setAlertStatusFilter(opt.id)}
+                              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                                alertStatusFilter === opt.id
+                                  ? 'bg-white text-slate-900 shadow-2xs'
+                                  : 'text-slate-500 hover:text-slate-800'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                      {alerts.length === 0 ? (
+                      {alertsError && (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                          <span>{alertsError}</span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 text-xs"
+                            onClick={() => void loadAlerts(dashboard.child.id, alertStatusFilter)}
+                          >
+                            重试
+                          </Button>
+                        </div>
+                      )}
+                      {alertsLoading && alerts.length === 0 ? (
+                        <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-400">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          正在加载告警记录...
+                        </div>
+                      ) : alerts.length === 0 ? (
                         <div className="flex flex-col items-center gap-2 py-8 text-slate-400">
                           <CheckCircle2 className="h-8 w-8 text-emerald-500" />
-                          <p className="text-sm">近期未触发高敏风险告警，一切安好。</p>
+                          <p className="text-sm">
+                            {alertStatusFilter === 'unresolved'
+                              ? '当前没有未处理的安全告警。'
+                              : alertStatusFilter === 'resolved'
+                                ? '暂无已处理的历史告警。'
+                                : '近期未触发高敏风险告警，一切安好。'}
+                          </p>
                         </div>
                       ) : (
-                        alerts.map((al) => (
-                          <div
-                            key={al.id}
-                            className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/60 p-4"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <Badge variant={al.isResolved ? 'secondary' : 'danger'}>
-                                  {al.isResolved ? '已处理' : '高敏关注'}
-                                </Badge>
-                                <span className="text-sm font-bold text-slate-900">
-                                  与 {al.characterName} 的对话
-                                </span>
-                                <span className="text-xs text-slate-500">
-                                  {new Date(al.createdAt).toLocaleString('zh-CN')}
-                                </span>
+                        <>
+                          {alerts.map((al) => (
+                            <div
+                              key={al.id}
+                              className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/60 p-4"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <Badge variant={al.isResolved ? 'secondary' : 'danger'}>
+                                    {al.isResolved ? '已处理' : '高敏关注'}
+                                  </Badge>
+                                  <span className="text-sm font-bold text-slate-900">
+                                    与 {al.characterName} 的对话
+                                  </span>
+                                  <span className="text-xs text-slate-500">
+                                    {new Date(al.createdAt).toLocaleString('zh-CN')}
+                                  </span>
+                                </div>
+                                {!al.isResolved && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => void handleResolveAlert(al.id)}
+                                  >
+                                    标记已关注
+                                  </Button>
+                                )}
                               </div>
-                              {!al.isResolved && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => void handleResolveAlert(al.id)}
-                                >
-                                  标记已关注
-                                </Button>
+                              <p className="text-sm font-medium text-rose-900">{al.summary}</p>
+                              {al.excerpts.length > 0 && (
+                                <div className="space-y-1.5 rounded-xl bg-white/90 p-3 text-xs text-slate-600">
+                                  <p className="font-semibold text-slate-400">触发上下文原话片段：</p>
+                                  {al.excerpts.map((ex, i) => (
+                                    <p key={i}>
+                                      <span className="font-bold">
+                                        {ex.role === 'user' ? '孩子' : al.characterName}：
+                                      </span>
+                                      {ex.content}
+                                    </p>
+                                  ))}
+                                </div>
                               )}
                             </div>
-                            <p className="text-sm font-medium text-rose-900">{al.summary}</p>
-                            {al.excerpts.length > 0 && (
-                              <div className="space-y-1.5 rounded-xl bg-white/90 p-3 text-xs text-slate-600">
-                                <p className="font-semibold text-slate-400">触发上下文原话片段：</p>
-                                {al.excerpts.map((ex, i) => (
-                                  <p key={i}>
-                                    <span className="font-bold">
-                                      {ex.role === 'user' ? '孩子' : al.characterName}：
-                                    </span>
-                                    {ex.content}
-                                  </p>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        ))
+                          ))}
+                          {alertsHasMore && (
+                            <div className="flex justify-center pt-1">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="rounded-full"
+                                disabled={loadingMoreAlerts}
+                                onClick={() => void handleLoadMoreAlerts()}
+                              >
+                                {loadingMoreAlerts && (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                )}
+                                {loadingMoreAlerts ? '正在加载...' : '加载更多告警'}
+                              </Button>
+                            </div>
+                          )}
+                        </>
                       )}
                     </CardContent>
                   </Card>
@@ -1067,36 +1341,72 @@ export function ParentConsolePage({
               )}
 
               {/* View: Global Model & Voice Settings */}
-              {activeTab === 'models' && modelSettings && (
-                <ModelConfigTab
-                  pinToken={pinToken}
-                  settings={modelSettings}
-                  onUpdated={(next) => {
-                    setModelSettings(next);
-                    setDashboard((prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            aiMode: {
-                              llmMode: next.effectiveModes.slots.companion,
-                              asrMode: next.effectiveModes.asrMode,
-                              ttsMode: next.effectiveModes.ttsMode,
-                            },
-                          }
-                        : prev,
-                    );
-                  }}
-                />
-              )}
+              {activeTab === 'models' &&
+                (modelSettings ? (
+                  <ModelConfigTab
+                    pinToken={pinToken}
+                    settings={modelSettings}
+                    onUpdated={(next) => {
+                      setModelSettings(next);
+                      setDashboard((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              aiMode: {
+                                llmMode: next.effectiveModes.slots.companion,
+                                asrMode: next.effectiveModes.asrMode,
+                                ttsMode: next.effectiveModes.ttsMode,
+                              },
+                            }
+                          : prev,
+                      );
+                    }}
+                  />
+                ) : modelSettingsError ? (
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                    <span>{modelSettingsError}</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void loadModelSettings()}
+                    >
+                      重试
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-400">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    正在加载模型与语音配置...
+                  </div>
+                ))}
 
               {/* View: Global MCP Tools */}
-              {activeTab === 'mcp' && mcpSettings && (
-                <McpConfigTab
-                  pinToken={pinToken}
-                  settings={mcpSettings}
-                  onUpdated={(next) => setMcpSettings(next)}
-                />
-              )}
+              {activeTab === 'mcp' &&
+                (mcpSettings ? (
+                  <McpConfigTab
+                    pinToken={pinToken}
+                    settings={mcpSettings}
+                    onUpdated={(next) => setMcpSettings(next)}
+                  />
+                ) : mcpSettingsError ? (
+                  <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+                    <span>{mcpSettingsError}</span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void loadMcpSettings()}
+                    >
+                      重试
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-400">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    正在加载 MCP 工具配置...
+                  </div>
+                ))}
 
               {/* View: Global System & Security */}
               {activeTab === 'system' && (
@@ -1121,7 +1431,10 @@ export function ParentConsolePage({
       <Dialog
         open={auditConfirmSessionId !== null}
         onOpenChange={(open) => {
-          if (!open) setAuditConfirmSessionId(null);
+          if (!open) {
+            setAuditConfirmSessionId(null);
+            setAuditError(null);
+          }
         }}
       >
         <DialogContent>
@@ -1131,6 +1444,7 @@ export function ParentConsolePage({
               为了保护孩子对“情绪树洞”的信任感，系统默认隐藏逐字稿。请确认本次查看仅用于排查 AI 回复质量或安全兜底。
             </DialogDescription>
           </DialogHeader>
+          {auditError && <p className="text-xs text-rose-600">{auditError}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setAuditConfirmSessionId(null)}>
               取消
@@ -1146,7 +1460,12 @@ export function ParentConsolePage({
       <Dialog
         open={auditMessages !== null}
         onOpenChange={(open) => {
-          if (!open) setAuditMessages(null);
+          if (!open) {
+            setAuditMessages(null);
+            setAuditSessionId(null);
+            setAuditHasMore(false);
+            setAuditNextCursor(null);
+          }
         }}
       >
         <DialogContent className="max-h-[75%] overflow-y-auto">
@@ -1169,6 +1488,22 @@ export function ParentConsolePage({
                 <p>{m.content}</p>
               </div>
             ))}
+            {auditError && <p className="text-center text-xs text-rose-600">{auditError}</p>}
+            {auditHasMore && (
+              <div className="flex justify-center pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full"
+                  disabled={loadingMoreAudit}
+                  onClick={() => void handleLoadMoreAudit()}
+                >
+                  {loadingMoreAudit && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {loadingMoreAudit ? '正在加载...' : '加载更多记录'}
+                </Button>
+              </div>
+            )}
           </div>
         </DialogContent>
       </Dialog>
@@ -1288,7 +1623,11 @@ export function ParentConsolePage({
         open={configTransferOpen}
         onOpenChange={setConfigTransferOpen}
         pinToken={pinToken}
-        onImported={loadAll}
+        onImported={async () => {
+          setModelSettings(null);
+          setMcpSettings(null);
+          await loadAll();
+        }}
       />
     </div>
   );

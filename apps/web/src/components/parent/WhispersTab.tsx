@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ParentCharacterDTO, WhisperScope, WhisperTaskDTO } from '@buddy/shared';
-import { CheckCircle2, Clock, MessageCircleHeart, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Clock, Loader2, MessageCircleHeart, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -20,21 +20,113 @@ export function WhispersTab({
   characters,
   refreshTrigger = 0,
 }: WhispersTabProps) {
-  const [whispers, setWhispers] = useState<WhisperTaskDTO[]>([]);
+  const [activeWhispers, setActiveWhispers] = useState<WhisperTaskDTO[]>([]);
+  const [activeHasMore, setActiveHasMore] = useState(false);
+  const [activeNextCursor, setActiveNextCursor] = useState<string | null>(null);
+  const [loadingMoreActive, setLoadingMoreActive] = useState(false);
+
+  const [archivedWhispers, setArchivedWhispers] = useState<WhisperTaskDTO[]>([]);
+  const [archivedHasMore, setArchivedHasMore] = useState(false);
+  const [archivedNextCursor, setArchivedNextCursor] = useState<string | null>(null);
+  const [loadingMoreArchived, setLoadingMoreArchived] = useState(false);
+
   const [scope, setScope] = useState<WhisperScope>('global');
   const [characterId, setCharacterId] = useState<string>('');
   const [goal, setGoal] = useState('');
   const [days, setDays] = useState<string>('7');
   const [submitting, setSubmitting] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
 
-  const loadWhispers = async () => {
-    const res = await api.getWhispers(pinToken, childId);
-    setWhispers(res.whispers);
-  };
+  const loadWhispers = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    setLoadError(null);
+    setActiveWhispers([]);
+    setActiveHasMore(false);
+    setActiveNextCursor(null);
+    setArchivedWhispers([]);
+    setArchivedHasMore(false);
+    setArchivedNextCursor(null);
+    try {
+      const [activeRes, archivedRes] = await Promise.all([
+        api.getWhispers(pinToken, childId, { status: 'active', limit: 20 }),
+        api.getWhispers(pinToken, childId, { status: 'archived', limit: 10 }),
+      ]);
+      if (seq !== loadSeqRef.current) return;
+      setActiveWhispers(activeRes.whispers);
+      setActiveHasMore(activeRes.hasMore);
+      setActiveNextCursor(activeRes.nextCursor);
+      setArchivedWhispers(archivedRes.whispers);
+      setArchivedHasMore(archivedRes.hasMore);
+      setArchivedNextCursor(archivedRes.nextCursor);
+    } catch (err) {
+      if (seq === loadSeqRef.current) {
+        setLoadError(err instanceof Error ? err.message : '加载悄悄话列表失败');
+      }
+    }
+  }, [pinToken, childId]);
 
   useEffect(() => {
     void loadWhispers();
-  }, [pinToken, childId, refreshTrigger]);
+  }, [loadWhispers, refreshTrigger]);
+
+  const handleLoadMoreActive = async () => {
+    if (!activeHasMore || !activeNextCursor || loadingMoreActive) return;
+    const seq = loadSeqRef.current;
+    setLoadingMoreActive(true);
+    setLoadError(null);
+    try {
+      const res = await api.getWhispers(pinToken, childId, {
+        status: 'active',
+        limit: 20,
+        cursor: activeNextCursor,
+      });
+      if (seq !== loadSeqRef.current) return;
+      setActiveWhispers((prev) => {
+        const ids = new Set(prev.map((w) => w.id));
+        return [...prev, ...res.whispers.filter((w) => !ids.has(w.id))];
+      });
+      setActiveHasMore(res.hasMore);
+      setActiveNextCursor(res.nextCursor);
+    } catch (err) {
+      if (seq === loadSeqRef.current) {
+        setLoadError(err instanceof Error ? err.message : '加载更多进行中任务失败');
+      }
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setLoadingMoreActive(false);
+      }
+    }
+  };
+
+  const handleLoadMoreArchived = async () => {
+    if (!archivedHasMore || !archivedNextCursor || loadingMoreArchived) return;
+    const seq = loadSeqRef.current;
+    setLoadingMoreArchived(true);
+    setLoadError(null);
+    try {
+      const res = await api.getWhispers(pinToken, childId, {
+        status: 'archived',
+        limit: 10,
+        cursor: archivedNextCursor,
+      });
+      if (seq !== loadSeqRef.current) return;
+      setArchivedWhispers((prev) => {
+        const ids = new Set(prev.map((w) => w.id));
+        return [...prev, ...res.whispers.filter((w) => !ids.has(w.id))];
+      });
+      setArchivedHasMore(res.hasMore);
+      setArchivedNextCursor(res.nextCursor);
+    } catch (err) {
+      if (seq === loadSeqRef.current) {
+        setLoadError(err instanceof Error ? err.message : '加载更多已归档任务失败');
+      }
+    } finally {
+      if (seq === loadSeqRef.current) {
+        setLoadingMoreArchived(false);
+      }
+    }
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,11 +165,16 @@ export function WhispersTab({
     await loadWhispers();
   };
 
-  const activeWhispers = whispers.filter((w) => w.status === 'active');
-  const archivedWhispers = whispers.filter((w) => w.status !== 'active');
-
   return (
     <div className="space-y-4">
+      {loadError && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs text-rose-700">
+          <span>{loadError}</span>
+          <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => void loadWhispers()}>
+            重试
+          </Button>
+        </div>
+      )}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg">
@@ -211,6 +308,21 @@ export function WhispersTab({
               </div>
             ))
           )}
+          {activeHasMore && (
+            <div className="flex justify-center pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-full"
+                disabled={loadingMoreActive}
+                onClick={() => void handleLoadMoreActive()}
+              >
+                {loadingMoreActive && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {loadingMoreActive ? '正在加载...' : '加载更多进行中任务'}
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -218,7 +330,8 @@ export function WhispersTab({
         <Card>
           <CardHeader>
             <CardTitle className="text-base text-slate-500">
-              已归档 / 已到期（{archivedWhispers.length}）
+              已归档 / 已到期（{archivedWhispers.length}
+              {archivedHasMore ? '+' : ''}）
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
@@ -248,6 +361,21 @@ export function WhispersTab({
                 </div>
               </div>
             ))}
+            {archivedHasMore && (
+              <div className="flex justify-center pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-full"
+                  disabled={loadingMoreArchived}
+                  onClick={() => void handleLoadMoreArchived()}
+                >
+                  {loadingMoreArchived && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {loadingMoreArchived ? '正在加载...' : '加载更多已归档任务'}
+                </Button>
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
