@@ -8,6 +8,7 @@ import type {
   VoiceConnectionTestResultDTO,
 } from '@buddy/shared';
 import { afterEach, describe, expect, it } from 'vitest';
+import { buildPiModel } from '../agent/modelFactory.js';
 import { createApp, type BuddyAppContext } from '../app.js';
 import type { AppConfig } from '../config.js';
 import { getStoredModelSettings } from '../services/modelConfigService.js';
@@ -330,5 +331,53 @@ describe('Model & Voice Configuration Center', () => {
     expect(voiceTest.ok).toBe(true);
     expect(voiceTest.asrOk).toBe(true);
     expect(voiceTest.ttsOk).toBe(true);
+  });
+
+  it('keeps model.reasoning enabled when thinkingLevel is off for explicit disable-thinking formats', () => {
+    const baseSlot = {
+      enabled: true,
+      providerId: 'p1',
+      modelId: 'test-model',
+      contextWindow: 128000,
+      maxTokens: 4096,
+      thinkingLevel: 'off' as const,
+      temperature: null,
+      timeoutMs: 30_000,
+    };
+
+    for (const thinkingFormat of ['deepseek', 'qwen', 'openrouter'] as const) {
+      const model = buildPiModel(
+        {
+          id: 'p1',
+          name: 'Test',
+          api: 'openai-completions',
+          baseUrl: 'https://example.com/v1',
+          apiKey: 'sk-test',
+          thinkingFormat,
+          headers: {},
+          enabled: true,
+        },
+        baseSlot,
+      );
+      expect(model.reasoning).toBe(true);
+      expect((model as { compat?: { thinkingFormat?: string } }).compat?.thinkingFormat).toBe(
+        thinkingFormat,
+      );
+    }
+
+    const plainOpenAi = buildPiModel(
+      {
+        id: 'p2',
+        name: 'Plain OpenAI',
+        api: 'openai-completions',
+        baseUrl: 'https://api.openai.com/v1',
+        apiKey: 'sk-test',
+        thinkingFormat: 'openai',
+        headers: {},
+        enabled: true,
+      },
+      baseSlot,
+    );
+    expect(plainOpenAi.reasoning).toBe(false);
   });
 });

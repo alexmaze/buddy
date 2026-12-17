@@ -85,13 +85,19 @@ export function buildPiModel(
       ? { ...provider.headers }
       : undefined;
 
+  const requiresExplicitDisableThinking =
+    provider.api === 'openai-completions' &&
+    (effectiveFormat === 'deepseek' ||
+      effectiveFormat === 'qwen' ||
+      effectiveFormat === 'openrouter');
+
   return {
     id: slot.modelId,
     name: `${provider.name} (${slot.modelId})`,
     api: provider.api,
     provider: provider.id,
     baseUrl: provider.baseUrl,
-    reasoning: slot.thinkingLevel !== 'off',
+    reasoning: slot.thinkingLevel !== 'off' || requiresExplicitDisableThinking,
     input: ['text'],
     cost: {
       input: 0,
