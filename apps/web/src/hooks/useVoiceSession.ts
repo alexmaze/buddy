@@ -436,6 +436,7 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
       const cleaned = text.trim();
       if (!cleaned) return;
       playerRef.current?.unlock();
+      const shouldBargeIn = !assistantDoneRef.current || Boolean(playerRef.current?.isPlaying());
       ignoringTurnRef.current = true;
       assistantDoneRef.current = true;
       stopPlayback();
@@ -443,6 +444,9 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
       setSubtitleText('');
       setPartialUserText('');
       setLastUserText(cleaned);
+      if (shouldBargeIn) {
+        sendWs({ type: 'barge_in' });
+      }
       sendWs({ type: 'text.input', text: cleaned });
     },
     [sendWs, stopMicCapture, stopPlayback],

@@ -15,7 +15,12 @@ export interface VolcTtsConfig {
   modelId: string;
   defaultSpeedRatio?: number;
   defaultVolumeRatio?: number;
+  finishTimeoutMs?: number;
+  finishAudioIdleMs?: number;
 }
+
+const DEFAULT_FINISH_TIMEOUT_MS = 20_000;
+const DEFAULT_FINISH_AUDIO_IDLE_MS = 4_000;
 
 function normalizeTtsConfig(input: AppConfig | VoiceModelStoredConfig | VolcTtsConfig): VolcTtsConfig {
   if ('volcSpeechApiKey' in input) {
@@ -66,6 +71,7 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
   private isClosed = false;
   private isAborted = false;
   private hasSentText = false;
+  private hasReceivedAudio = false;
   private finishRequested = false;
   private pcmRemainder: Buffer = Buffer.alloc(0);
   private emitChain = Promise.resolve();
@@ -74,13 +80,19 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
   private readonly donePromise: Promise<void>;
   private readonly abortSignal?: AbortSignal;
   private readonly onAbortHandler?: () => void;
+  private readonly finishTimeoutMs: number;
+  private readonly finishAudioIdleMs: number;
   private finishTimer: NodeJS.Timeout | null = null;
+  private audioIdleTimer: NodeJS.Timeout | null = null;
 
   constructor(
     config: VolcTtsConfig,
     options: TtsStreamSessionOptions,
     private readonly onChunk: (chunk: TtsAudioChunk) => void | Promise<void>,
   ) {
+    this.finishTimeoutMs = config.finishTimeoutMs ?? DEFAULT_FINISH_TIMEOUT_MS;
+    this.finishAudioIdleMs = config.finishAudioIdleMs ?? DEFAULT_FINISH_AUDIO_IDLE_MS;
+
     this.donePromise = new Promise<void>((resolve, reject) => {
       this.resolveDone = resolve;
       this.rejectDone = reject;
@@ -149,6 +161,10 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
       }
 
       if (parsed.event === 'audio' && parsed.audio) {
+        this.hasReceivedAudio = true;
+        if (this.finishRequested) {
+          this.armAudioIdleTimer();
+        }
         const rawPcm = Buffer.from(parsed.audio, 'base64');
         const merged =
           this.pcmRemainder.length > 0 ? Buffer.concat([this.pcmRemainder, rawPcm]) : rawPcm;
@@ -171,8 +187,15 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
       }
 
       if (parsed.event === 'final') {
-        if (parsed.reason === 'TTS_STREAM_FINAL_REASON_CLOSED') {
+        if (parsed.reason === 'TTS_STREAM_FINAL_REASON_CLOSED' || parsed.is_final === true) {
           this.completeNormally();
+        } else if (this.finishRequested && parsed.reason !== 'TTS_STREAM_FINAL_REASON_FLUSHED') {
+          console.warn(
+            `[VolcengineSeedTts3WsSession] Unexpected final event after close request: reason=${String(parsed.reason)}`,
+          );
+          if (this.hasReceivedAudio) {
+            this.armAudioIdleTimer();
+          }
         }
         return;
       }
@@ -234,11 +257,30 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
       return;
     }
     this.finishTimer = setTimeout(() => {
+      console.warn(
+        `[VolcengineSeedTts3WsSession] finish() hard timeout after ${this.finishTimeoutMs}ms (hasReceivedAudio=${this.hasReceivedAudio})`,
+      );
       this.completeNormally();
-    }, 30_000);
+    }, this.finishTimeoutMs);
+    if (this.hasReceivedAudio) {
+      this.armAudioIdleTimer();
+    }
     this.sendOrQueue({ event: 'close' });
     await this.donePromise;
     await this.emitChain;
+  }
+
+  private armAudioIdleTimer(): void {
+    if (this.isClosed || this.isAborted) return;
+    if (this.audioIdleTimer) {
+      clearTimeout(this.audioIdleTimer);
+    }
+    this.audioIdleTimer = setTimeout(() => {
+      console.warn(
+        `[VolcengineSeedTts3WsSession] No TTS audio for ${this.finishAudioIdleMs}ms after close request; completing stream`,
+      );
+      this.completeNormally();
+    }, this.finishAudioIdleMs);
   }
 
   abort(): void {
@@ -283,6 +325,10 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
     if (this.finishTimer) {
       clearTimeout(this.finishTimer);
       this.finishTimer = null;
+    }
+    if (this.audioIdleTimer) {
+      clearTimeout(this.audioIdleTimer);
+      this.audioIdleTimer = null;
     }
     if (this.abortSignal && this.onAbortHandler) {
       this.abortSignal.removeEventListener('abort', this.onAbortHandler);

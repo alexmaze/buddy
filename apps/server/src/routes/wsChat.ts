@@ -102,6 +102,11 @@ export function registerWsChatRoute(
         return;
       }
 
+      // Interrupt any in-flight turn immediately so new text input never blocks behind a slow/stuck TTS finish
+      if (event.type === 'text.input') {
+        controller.interruptActiveTurn();
+      }
+
       enqueue(async () => {
         switch (event.type) {
           case 'session.start':

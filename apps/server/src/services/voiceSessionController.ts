@@ -501,6 +501,21 @@ export class VoiceSessionController {
     await this.runUserTurn(this.active, text);
   }
 
+  /**
+   * Immediately aborts any in-flight LLM/TTS turn without changing client UI to 'listening'.
+   * Used on the WS fast-path when a new text.input arrives so it never queues behind a stuck turn.
+   */
+  interruptActiveTurn(): void {
+    if (!this.active || this.active.ended) return;
+    if (!this.active.ttsAbortController && !this.active.agent.isStreaming) return;
+    this.active.activeTurnId++;
+    this.active.ttsAbortController?.abort();
+    this.active.ttsAbortController = null;
+    this.active.asrStream?.abort();
+    this.active.asrStream = null;
+    this.active.agent.abort();
+  }
+
   handleBargeIn(): void {
     if (!this.active || this.active.ended) return;
     emitDebugEvent({
