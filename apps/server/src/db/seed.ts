@@ -199,6 +199,10 @@ export function seedDatabase(db: BuddyDB, config: AppConfig): void {
       .values({
         id: 'child_dabao',
         name: '大宝',
+        avatar: 'bear',
+        themeColor: '#F59E0B',
+        pinHash: null,
+        hiddenCharacterIdsJson: '[]',
         subtitleMode: 'pinyin',
         singleSessionReminderMin: 20,
         dailyLimitMin: 45,

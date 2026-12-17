@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS app_config (
 CREATE TABLE IF NOT EXISTS children (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  avatar TEXT NOT NULL DEFAULT 'bear',
+  theme_color TEXT NOT NULL DEFAULT '#F59E0B',
+  pin_hash TEXT,
+  hidden_character_ids_json TEXT NOT NULL DEFAULT '[]',
   subtitle_mode TEXT NOT NULL DEFAULT 'pinyin',
   single_session_reminder_min INTEGER NOT NULL DEFAULT 20,
   daily_limit_min INTEGER NOT NULL DEFAULT 45,
@@ -166,10 +170,22 @@ export function openDatabase(dbPath: string): DatabaseHandle {
     sqlite.exec(`ALTER TABLE characters ADD COLUMN model_override_json TEXT`);
   }
 
-  // Idempotent migration to drop legacy age_group column from existing databases
+  // Idempotent migration to drop legacy age_group column and add multi-child profile columns
   const childCols = sqlite.prepare(`PRAGMA table_info(children)`).all() as Array<{ name: string }>;
   if (childCols.some((c) => c.name === 'age_group')) {
     sqlite.exec(`ALTER TABLE children DROP COLUMN age_group`);
+  }
+  if (!childCols.some((c) => c.name === 'avatar')) {
+    sqlite.exec(`ALTER TABLE children ADD COLUMN avatar TEXT NOT NULL DEFAULT 'bear'`);
+  }
+  if (!childCols.some((c) => c.name === 'theme_color')) {
+    sqlite.exec(`ALTER TABLE children ADD COLUMN theme_color TEXT NOT NULL DEFAULT '#F59E0B'`);
+  }
+  if (!childCols.some((c) => c.name === 'pin_hash')) {
+    sqlite.exec(`ALTER TABLE children ADD COLUMN pin_hash TEXT`);
+  }
+  if (!childCols.some((c) => c.name === 'hidden_character_ids_json')) {
+    sqlite.exec(`ALTER TABLE children ADD COLUMN hidden_character_ids_json TEXT NOT NULL DEFAULT '[]'`);
   }
 
   const db = drizzle(sqlite, { schema });

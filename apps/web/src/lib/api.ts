@@ -161,6 +161,12 @@ export const api = {
 
   getChildren: () => requestJson<{ children: ChildProfileDTO[] }>('/api/children'),
 
+  verifyChildPin: (childId: string, pin: string) =>
+    requestJson<{ ok: boolean }>(`/api/children/${encodeURIComponent(childId)}/verify-pin`, {
+      method: 'POST',
+      body: JSON.stringify({ pin }),
+    }),
+
   updateSubtitleMode: (childId: string, subtitleMode: SubtitleMode) =>
     requestJson<{ ok: boolean; subtitleMode: SubtitleMode }>(
       `/api/children/${childId}/subtitle-mode`,
@@ -205,11 +211,37 @@ export const api = {
       { headers: { 'x-parent-pin-token': pinToken } },
     ),
 
+  createChild: (
+    pinToken: string,
+    data: {
+      name: string;
+      avatar?: string;
+      themeColor?: string;
+      pin?: string | null;
+      subtitleMode?: SubtitleMode;
+      singleSessionReminderMin?: number;
+      dailyLimitMin?: number;
+      bedtimeStart?: string;
+      bedtimeEnd?: string;
+      hiddenCharacterIds?: string[];
+    },
+  ) =>
+    requestJson<{ child: ChildProfileDTO }>('/api/parent/children', {
+      method: 'POST',
+      headers: { 'x-parent-pin-token': pinToken },
+      body: JSON.stringify(data),
+    }),
+
   updateChildSettings: (
     pinToken: string,
     childId: string,
     data: {
       name?: string;
+      avatar?: string;
+      themeColor?: string;
+      pin?: string | null;
+      clearPin?: boolean;
+      hiddenCharacterIds?: string[];
       subtitleMode?: SubtitleMode;
       singleSessionReminderMin?: number;
       dailyLimitMin?: number;
@@ -218,11 +250,35 @@ export const api = {
       familyTimezone?: string;
     },
   ) =>
-    requestJson<{ ok: boolean; familyTimezone?: string }>(`/api/parent/children/${childId}`, {
-      method: 'PUT',
+    requestJson<{ ok: boolean; child?: ChildProfileDTO; familyTimezone?: string }>(
+      `/api/parent/children/${childId}`,
+      {
+        method: 'PUT',
+        headers: { 'x-parent-pin-token': pinToken },
+        body: JSON.stringify(data),
+      },
+    ),
+
+  deleteChild: (pinToken: string, childId: string) =>
+    requestJson<{ ok: boolean; deletedId: string }>(`/api/parent/children/${childId}`, {
+      method: 'DELETE',
       headers: { 'x-parent-pin-token': pinToken },
-      body: JSON.stringify(data),
     }),
+
+  setChildCharacterVisibility: (
+    pinToken: string,
+    childId: string,
+    characterId: string,
+    visible: boolean,
+  ) =>
+    requestJson<{ ok: boolean; visible: boolean; hiddenCharacterIds: string[] }>(
+      `/api/parent/children/${childId}/characters/${characterId}/visibility`,
+      {
+        method: 'PUT',
+        headers: { 'x-parent-pin-token': pinToken },
+        body: JSON.stringify({ visible }),
+      },
+    ),
 
   extendChildTime: (pinToken: string, childId: string, minutes = 15) =>
     requestJson<{ ok: boolean; tempExtensionUntil: string }>(
@@ -320,10 +376,13 @@ export const api = {
   // ==========================================
   // Phase 1b: Parent Character Workshop
   // ==========================================
-  getParentCharacters: (pinToken: string) =>
-    requestJson<{ characters: ParentCharacterDTO[] }>('/api/parent/characters', {
-      headers: { 'x-parent-pin-token': pinToken },
-    }),
+  getParentCharacters: (pinToken: string, childId?: string) =>
+    requestJson<{ characters: ParentCharacterDTO[] }>(
+      `/api/parent/characters${childId ? `?childId=${encodeURIComponent(childId)}` : ''}`,
+      {
+        headers: { 'x-parent-pin-token': pinToken },
+      },
+    ),
 
   generateCharacterDraft: (
     pinToken: string,

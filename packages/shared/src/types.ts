@@ -135,9 +135,43 @@ export interface CharacterMemory {
   recentHighlights: string[];
 }
 
+export interface ChildAvatarPreset {
+  id: string;
+  emoji: string;
+  label: string;
+}
+
+export const CHILD_AVATAR_PRESETS: readonly ChildAvatarPreset[] = [
+  { id: 'bear', emoji: '🐻', label: '小熊' },
+  { id: 'rabbit', emoji: '🐰', label: '小兔' },
+  { id: 'dino', emoji: '🦖', label: '小恐龙' },
+  { id: 'cat', emoji: '🐱', label: '小猫' },
+  { id: 'fox', emoji: '🦊', label: '小狐狸' },
+  { id: 'panda', emoji: '🐼', label: '小熊猫' },
+  { id: 'astronaut', emoji: '🧑‍🚀', label: '宇航员' },
+  { id: 'unicorn', emoji: '🦄', label: '独角兽' },
+  { id: 'lion', emoji: '🦁', label: '小狮子' },
+  { id: 'penguin', emoji: '🐧', label: '小企鹅' },
+] as const;
+
+export const CHILD_THEME_PRESETS: readonly { color: string; label: string }[] = [
+  { color: '#F59E0B', label: '暖阳橙' },
+  { color: '#3B82F6', label: '晴空蓝' },
+  { color: '#EC4899', label: '莓果粉' },
+  { color: '#10B981', label: '森林绿' },
+  { color: '#8B5CF6', label: '星空紫' },
+  { color: '#EF4444', label: '活力红' },
+  { color: '#14B8A6', label: '薄荷青' },
+  { color: '#F97316', label: '橘子汽水' },
+] as const;
+
 export interface ChildProfileDTO {
   id: string;
   name: string;
+  avatar: string;
+  themeColor: string;
+  hasPin: boolean;
+  hiddenCharacterIds: string[];
   subtitleMode: SubtitleMode;
   singleSessionReminderMin: number;
   dailyLimitMin: number;
@@ -217,10 +251,12 @@ export const FAMILY_TIMEZONE_PRESETS: readonly FamilyTimeZonePreset[] = [
 
 export interface ParentDashboardDTO {
   child: ChildProfileDTO;
+  children: ChildProfileDTO[];
   familyTimezone: string;
   emotionBarometer: DailyEmotionPoint[];
   recentSummaries: SessionSummaryDTO[];
   unresolvedAlertCount: number;
+  unresolvedAlertsByChild: Record<string, number>;
   debugPanelEnabled: boolean;
   aiMode: {
     llmMode: 'volcengine' | 'live' | 'mock';
@@ -339,6 +375,7 @@ export interface ParentCharacterDTO {
   peerRelations: PeerRelation[];
   modelOverride: CharacterModelOverrideConfig | null;
   isActive: boolean;
+  visibleForChild: boolean;
   hasMet: boolean;
   relationshipStage: RelationshipStage;
   sessionCount: number;
@@ -696,6 +733,9 @@ export type ExportedCharacter = z.infer<typeof ExportedCharacterSchema>;
 export const ExportedChildConfigSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().min(1).max(30),
+  avatar: z.string().min(1).max(32).default('bear'),
+  themeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#F59E0B'),
+  hiddenCharacterSlugs: z.array(z.string()).default([]),
   subtitleMode: SubtitleModeSchema.default('pinyin'),
   singleSessionReminderMin: z.number().int().min(5).max(120).default(20),
   dailyLimitMin: z.number().int().min(5).max(240).default(45),

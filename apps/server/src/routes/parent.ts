@@ -142,6 +142,48 @@ const AvatarSvgDraftSchema = z.object({
 
 const BUILTIN_CHARACTER_SLUGS = new Set(['doraemon', 'mike-fox', 'ultraman']);
 
+function parseHiddenCharacterIds(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function toChildProfileDTO(
+  db: BuddyDB,
+  row: typeof childrenTable.$inferSelect,
+): ChildProfileDTO {
+  const guardrail = getGuardrailStatus(db, row.id);
+  return {
+    id: row.id,
+    name: row.name,
+    avatar: row.avatar || 'bear',
+    themeColor: row.themeColor || '#F59E0B',
+    hasPin: Boolean(row.pinHash),
+    hiddenCharacterIds: parseHiddenCharacterIds(row.hiddenCharacterIdsJson),
+    subtitleMode: row.subtitleMode as SubtitleMode,
+    singleSessionReminderMin: row.singleSessionReminderMin,
+    dailyLimitMin: row.dailyLimitMin,
+    bedtimeStart: row.bedtimeStart,
+    bedtimeEnd: row.bedtimeEnd,
+    tempExtensionUntil: row.tempExtensionUntil,
+    todayUsedSeconds: guardrail.todayUsedSeconds,
+  };
+}
+
+function resolveChildIdOrDefault(db: BuddyDB, requested?: string): string {
+  if (requested) return requested;
+  const first = db
+    .select({ id: childrenTable.id })
+    .from(childrenTable)
+    .orderBy(asc(childrenTable.createdAt))
+    .get();
+  return first?.id ?? 'child_dabao';
+}
+
 export function registerParentRoutes(
   app: FastifyInstance,
   db: BuddyDB,
@@ -154,26 +196,22 @@ export function registerParentRoutes(
 
   app.get('/api/parent/dashboard', pinGuard, async (request, reply) => {
     const { childId } = (request.query as { childId?: string }) ?? {};
+    const allChildRows = db
+      .select()
+      .from(childrenTable)
+      .orderBy(asc(childrenTable.createdAt))
+      .all();
+
     const childRow = childId
-      ? db.select().from(childrenTable).where(eq(childrenTable.id, childId)).get()
-      : db.select().from(childrenTable).get();
+      ? allChildRows.find((c) => c.id === childId)
+      : allChildRows[0];
 
     if (!childRow) {
       return reply.status(404).send({ error: 'CHILD_NOT_FOUND' });
     }
 
-    const guardrail = getGuardrailStatus(db, childRow.id);
-    const childDto: ChildProfileDTO = {
-      id: childRow.id,
-      name: childRow.name,
-      subtitleMode: childRow.subtitleMode as SubtitleMode,
-      singleSessionReminderMin: childRow.singleSessionReminderMin,
-      dailyLimitMin: childRow.dailyLimitMin,
-      bedtimeStart: childRow.bedtimeStart,
-      bedtimeEnd: childRow.bedtimeEnd,
-      tempExtensionUntil: childRow.tempExtensionUntil,
-      todayUsedSeconds: guardrail.todayUsedSeconds,
-    };
+    const childrenDtos: ChildProfileDTO[] = allChildRows.map((row) => toChildProfileDTO(db, row));
+    const childDto = childrenDtos.find((c) => c.id === childRow.id)!;
 
     const charRows = db.select().from(charactersTable).all();
     const charNameMap = new Map(charRows.map((c) => [c.id, c.name]));
@@ -246,26 +284,31 @@ export function registerParentRoutes(
         safetyLevel: (s.safetyLevel as SafetyLevel) || 'normal',
       }));
 
-    const unresolvedAlerts = db
-      .select()
+    const allUnresolvedAlerts = db
+      .select({ childId: safetyAlertsTable.childId })
       .from(safetyAlertsTable)
-      .where(
-        and(
-          eq(safetyAlertsTable.childId, childRow.id),
-          eq(safetyAlertsTable.isResolved, false),
-        ),
-      )
+      .where(eq(safetyAlertsTable.isResolved, false))
       .all();
+
+    const unresolvedAlertsByChild: Record<string, number> = {};
+    for (const c of allChildRows) {
+      unresolvedAlertsByChild[c.id] = 0;
+    }
+    for (const a of allUnresolvedAlerts) {
+      unresolvedAlertsByChild[a.childId] = (unresolvedAlertsByChild[a.childId] ?? 0) + 1;
+    }
 
     const companionRuntime = modelResolver.resolve('companion');
     const voiceRuntime = modelResolver.resolveVoice();
 
     const payload: ParentDashboardDTO = {
       child: childDto,
+      children: childrenDtos,
       familyTimezone,
       emotionBarometer: days,
       recentSummaries,
-      unresolvedAlertCount: unresolvedAlerts.length,
+      unresolvedAlertCount: unresolvedAlertsByChild[childRow.id] ?? 0,
+      unresolvedAlertsByChild,
       debugPanelEnabled: Boolean(debugController?.isEnabled()),
       aiMode: {
         llmMode: companionRuntime.mode,
@@ -372,10 +415,68 @@ export function registerParentRoutes(
     return { ok: true, familyTimezone: saved };
   });
 
+  app.post('/api/parent/children', pinGuard, async (request, reply) => {
+    const schema = z.object({
+      name: z.string().trim().min(1, '请输入孩子名字').max(20),
+      avatar: z.string().min(1).max(32).default('rabbit'),
+      themeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#3B82F6'),
+      pin: z.string().regex(/^\d{4}$/, 'PIN 码必须是 4 位数字').nullable().optional(),
+      subtitleMode: SubtitleModeSchema.default('pinyin'),
+      singleSessionReminderMin: z.number().int().min(5).max(120).default(20),
+      dailyLimitMin: z.number().int().min(5).max(240).default(45),
+      bedtimeStart: z.string().regex(/^\d{2}:\d{2}$/).default('21:00'),
+      bedtimeEnd: z.string().regex(/^\d{2}:\d{2}$/).default('07:00'),
+      hiddenCharacterIds: z.array(z.string().min(1)).default([]),
+    });
+
+    const parsed = schema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({
+        error: 'INVALID_PAYLOAD',
+        message: parsed.error.issues[0]?.message || '参数无效',
+        details: parsed.error.flatten(),
+      });
+    }
+
+    const id = `child_${crypto.randomUUID().slice(0, 8)}`;
+    const now = new Date().toISOString();
+    const data = parsed.data;
+    db.insert(childrenTable)
+      .values({
+        id,
+        name: data.name,
+        avatar: data.avatar,
+        themeColor: data.themeColor,
+        pinHash: data.pin ? hashSecret(data.pin) : null,
+        hiddenCharacterIdsJson: JSON.stringify(Array.from(new Set(data.hiddenCharacterIds))),
+        subtitleMode: data.subtitleMode,
+        singleSessionReminderMin: data.singleSessionReminderMin,
+        dailyLimitMin: data.dailyLimitMin,
+        bedtimeStart: data.bedtimeStart,
+        bedtimeEnd: data.bedtimeEnd,
+        tempExtensionUntil: null,
+        createdAt: now,
+      })
+      .run();
+
+    const created = db.select().from(childrenTable).where(eq(childrenTable.id, id)).get()!;
+    return { child: toChildProfileDTO(db, created) };
+  });
+
   app.put('/api/parent/children/:childId', pinGuard, async (request, reply) => {
     const { childId } = request.params as { childId: string };
+    const existing = db.select().from(childrenTable).where(eq(childrenTable.id, childId)).get();
+    if (!existing) {
+      return reply.status(404).send({ error: 'CHILD_NOT_FOUND', message: '未找到该孩子档案' });
+    }
+
     const schema = z.object({
-      name: z.string().min(1).max(20).optional(),
+      name: z.string().trim().min(1).max(20).optional(),
+      avatar: z.string().min(1).max(32).optional(),
+      themeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+      pin: z.string().regex(/^\d{4}$/, 'PIN 码必须是 4 位数字').nullable().optional(),
+      clearPin: z.boolean().optional(),
+      hiddenCharacterIds: z.array(z.string().min(1)).optional(),
       subtitleMode: SubtitleModeSchema.optional(),
       singleSessionReminderMin: z.number().int().min(5).max(120).optional(),
       dailyLimitMin: z.number().int().min(5).max(240).optional(),
@@ -386,10 +487,14 @@ export function registerParentRoutes(
 
     const parsed = schema.safeParse(request.body);
     if (!parsed.success) {
-      return reply.status(400).send({ error: 'INVALID_PAYLOAD', details: parsed.error.flatten() });
+      return reply.status(400).send({
+        error: 'INVALID_PAYLOAD',
+        message: parsed.error.issues[0]?.message || '参数无效',
+        details: parsed.error.flatten(),
+      });
     }
 
-    const { familyTimezone, ...childPatch } = parsed.data;
+    const { familyTimezone, pin, clearPin, hiddenCharacterIds, ...restPatch } = parsed.data;
     if (familyTimezone !== undefined) {
       if (!isValidTimeZone(familyTimezone)) {
         return reply.status(400).send({
@@ -400,15 +505,90 @@ export function registerParentRoutes(
       saveFamilyTimeZone(db, familyTimezone);
     }
 
-    if (Object.keys(childPatch).length > 0) {
+    const updateFields: Partial<typeof childrenTable.$inferInsert> = { ...restPatch };
+    if (clearPin || pin === null) {
+      updateFields.pinHash = null;
+    } else if (typeof pin === 'string') {
+      updateFields.pinHash = hashSecret(pin);
+    }
+    if (hiddenCharacterIds !== undefined) {
+      updateFields.hiddenCharacterIdsJson = JSON.stringify(Array.from(new Set(hiddenCharacterIds)));
+    }
+
+    if (Object.keys(updateFields).length > 0) {
       db.update(childrenTable)
-        .set(childPatch)
+        .set(updateFields)
         .where(eq(childrenTable.id, childId))
         .run();
     }
 
-    return { ok: true, familyTimezone: getFamilyTimeZone(db) };
+    const updated = db.select().from(childrenTable).where(eq(childrenTable.id, childId)).get()!;
+    return {
+      ok: true,
+      child: toChildProfileDTO(db, updated),
+      familyTimezone: getFamilyTimeZone(db),
+    };
   });
+
+  app.delete('/api/parent/children/:childId', pinGuard, async (request, reply) => {
+    const { childId } = request.params as { childId: string };
+    const allChildren = db.select({ id: childrenTable.id }).from(childrenTable).all();
+    const exists = allChildren.some((c) => c.id === childId);
+    if (!exists) {
+      return reply.status(404).send({ error: 'CHILD_NOT_FOUND', message: '未找到该孩子档案' });
+    }
+    if (allChildren.length <= 1) {
+      return reply.status(400).send({
+        error: 'LAST_CHILD_CANNOT_DELETE',
+        message: '至少需要保留 1 个孩子档案，无法删除最后一个孩子。',
+      });
+    }
+
+    db.delete(childrenTable).where(eq(childrenTable.id, childId)).run();
+    return { ok: true, deletedId: childId };
+  });
+
+  app.put(
+    '/api/parent/children/:childId/characters/:characterId/visibility',
+    pinGuard,
+    async (request, reply) => {
+      const { childId, characterId } = request.params as {
+        childId: string;
+        characterId: string;
+      };
+      const body = z.object({ visible: z.boolean() }).safeParse(request.body ?? {});
+      if (!body.success) {
+        return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
+      }
+
+      const child = db.select().from(childrenTable).where(eq(childrenTable.id, childId)).get();
+      if (!child) {
+        return reply.status(404).send({ error: 'CHILD_NOT_FOUND' });
+      }
+      const ch = db
+        .select({ id: charactersTable.id })
+        .from(charactersTable)
+        .where(eq(charactersTable.id, characterId))
+        .get();
+      if (!ch) {
+        return reply.status(404).send({ error: 'CHARACTER_NOT_FOUND' });
+      }
+
+      const hiddenSet = new Set(parseHiddenCharacterIds(child.hiddenCharacterIdsJson));
+      if (body.data.visible) {
+        hiddenSet.delete(characterId);
+      } else {
+        hiddenSet.add(characterId);
+      }
+      const nextHidden = Array.from(hiddenSet);
+      db.update(childrenTable)
+        .set({ hiddenCharacterIdsJson: JSON.stringify(nextHidden) })
+        .where(eq(childrenTable.id, childId))
+        .run();
+
+      return { ok: true, visible: body.data.visible, hiddenCharacterIds: nextHidden };
+    },
+  );
 
   app.post('/api/parent/children/:childId/extend', pinGuard, async (request, reply) => {
     const { childId } = request.params as { childId: string };
@@ -431,25 +611,26 @@ export function registerParentRoutes(
   // ==========================================
   app.get('/api/parent/manager/messages', pinGuard, async (request) => {
     const query = request.query as { childId?: string };
-    const childId = query.childId ?? 'child_dabao';
+    const childId = resolveChildIdOrDefault(db, query.childId);
     return { messages: listManagerMessages(db, childId) };
   });
 
   app.post('/api/parent/manager/chat', pinGuard, async (request, reply) => {
     const body = z
       .object({
-        childId: z.string().default('child_dabao'),
+        childId: z.string().min(1).optional(),
         message: z.string().min(1).max(2000),
       })
       .safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
 
+    const childId = resolveChildIdOrDefault(db, body.data.childId);
     const managerRuntime = modelResolver.resolve('manager');
     const compactorRuntime = modelResolver.resolve('post_session');
     const turn = await runManagerChatTurn(
       db,
       managerRuntime,
-      body.data.childId,
+      childId,
       body.data.message,
       compactorRuntime,
     );
@@ -458,7 +639,7 @@ export function registerParentRoutes(
 
   app.delete('/api/parent/manager/messages', pinGuard, async (request) => {
     const query = request.query as { childId?: string };
-    const childId = query.childId ?? 'child_dabao';
+    const childId = resolveChildIdOrDefault(db, query.childId);
     clearManagerMessages(db, childId);
     return { ok: true };
   });
@@ -468,14 +649,14 @@ export function registerParentRoutes(
   // ==========================================
   app.get('/api/parent/whispers', pinGuard, async (request) => {
     const query = request.query as { childId?: string };
-    const childId = query.childId ?? 'child_dabao';
+    const childId = resolveChildIdOrDefault(db, query.childId);
     return { whispers: listWhispersForChild(db, childId) };
   });
 
   app.post('/api/parent/whispers', pinGuard, async (request, reply) => {
     const body = z
       .object({
-        childId: z.string().default('child_dabao'),
+        childId: z.string().min(1).optional(),
         scope: WhisperScopeSchema.default('global'),
         characterId: z.string().nullable().optional(),
         goal: z.string().min(2).max(500),
@@ -484,7 +665,10 @@ export function registerParentRoutes(
       .safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
 
-    const whisper = createWhisper(db, body.data);
+    const whisper = createWhisper(db, {
+      ...body.data,
+      childId: resolveChildIdOrDefault(db, body.data.childId),
+    });
     return { whisper };
   });
 
@@ -516,6 +700,7 @@ export function registerParentRoutes(
   const mapCharacterRow = (
     ch: typeof charactersTable.$inferSelect,
     rel?: typeof childCharacterRelationsTable.$inferSelect,
+    visibleForChild = true,
   ): ParentCharacterDTO => ({
     id: ch.id,
     slug: ch.slug,
@@ -527,6 +712,7 @@ export function registerParentRoutes(
     peerRelations: JSON.parse(ch.peerRelationsJson) as PeerRelation[],
     modelOverride: parseCharacterModelOverride(ch.modelOverrideJson),
     isActive: ch.isActive,
+    visibleForChild,
     hasMet: rel?.hasMet ?? false,
     relationshipStage: (rel?.relationshipStage as RelationshipStage | undefined) ?? 'first_meet',
     sessionCount: rel?.sessionCount ?? 0,
@@ -595,8 +781,8 @@ export function registerParentRoutes(
   app.get('/api/parent/characters', pinGuard, async (request) => {
     const query = (request.query as { childId?: string }) ?? {};
     const childRow = query.childId
-      ? db.select({ id: childrenTable.id }).from(childrenTable).where(eq(childrenTable.id, query.childId)).get()
-      : db.select({ id: childrenTable.id }).from(childrenTable).get();
+      ? db.select().from(childrenTable).where(eq(childrenTable.id, query.childId)).get()
+      : db.select().from(childrenTable).orderBy(asc(childrenTable.createdAt)).get();
 
     const relRows = childRow
       ? db
@@ -606,9 +792,14 @@ export function registerParentRoutes(
           .all()
       : [];
     const relMap = new Map(relRows.map((r) => [r.characterId, r]));
+    const hiddenSet = new Set(parseHiddenCharacterIds(childRow?.hiddenCharacterIdsJson));
 
     const rows = db.select().from(charactersTable).orderBy(asc(charactersTable.createdAt)).all();
-    return { characters: rows.map((ch) => mapCharacterRow(ch, relMap.get(ch.id))) };
+    return {
+      characters: rows.map((ch) =>
+        mapCharacterRow(ch, relMap.get(ch.id), !hiddenSet.has(ch.id)),
+      ),
+    };
   });
 
   app.post('/api/parent/characters/generate-draft', pinGuard, async (request, reply) => {
@@ -804,6 +995,22 @@ export function registerParentRoutes(
           }
         } catch {
           // ignore malformed peerRelationsJson
+        }
+      }
+
+      // Prune deleted characterId from every child's hiddenCharacterIdsJson
+      const allChildren = tx
+        .select({ id: childrenTable.id, hiddenCharacterIdsJson: childrenTable.hiddenCharacterIdsJson })
+        .from(childrenTable)
+        .all();
+      for (const child of allChildren) {
+        const hidden = parseHiddenCharacterIds(child.hiddenCharacterIdsJson);
+        const filtered = hidden.filter((id) => id !== characterId);
+        if (filtered.length !== hidden.length) {
+          tx.update(childrenTable)
+            .set({ hiddenCharacterIdsJson: JSON.stringify(filtered) })
+            .where(eq(childrenTable.id, child.id))
+            .run();
         }
       }
 

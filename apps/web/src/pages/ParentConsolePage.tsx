@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import * as SwitchPrimitive from '@radix-ui/react-switch';
 import {
-  FAMILY_TIMEZONE_PRESETS,
+  CHILD_AVATAR_PRESETS,
+  CHILD_THEME_PRESETS,
   type AuditMessageDTO,
   type EmotionLabel,
   type McpSettingsPublicDTO,
@@ -15,31 +15,26 @@ import {
 import {
   AlertTriangle,
   ArrowLeft,
-  ArrowUpDown,
   Bot,
-  Bug,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Cpu,
   Eye,
   HeartPulse,
-  KeyRound,
+  Lock,
+  Menu,
   MessageCircleHeart,
   Palette,
   Plug,
+  Plus,
   Settings,
   ShieldAlert,
+  Sparkles,
+  UserCog,
+  X,
 } from 'lucide-react';
-import { CharacterWorkshopTab } from '@/components/parent/CharacterWorkshopTab';
-import { ConfigTransferDialog } from '@/components/parent/ConfigTransferDialog';
-import { ManagerChatTab } from '@/components/parent/ManagerChatTab';
-import { McpConfigTab } from '@/components/parent/McpConfigTab';
-import { ModelConfigTab } from '@/components/parent/ModelConfigTab';
-import { WhispersTab } from '@/components/parent/WhispersTab';
-import {
-  PwaInstallHeaderButton,
-  PwaInstallSettingsCard,
-} from '@/components/PwaInstallPrompt';
 import {
   Bar,
   BarChart,
@@ -49,6 +44,15 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { ChildAvatarBadge } from '@/components/ChildAvatarBadge';
+import { CharacterWorkshopTab } from '@/components/parent/CharacterWorkshopTab';
+import { ChildProfileTab } from '@/components/parent/ChildProfileTab';
+import { ConfigTransferDialog } from '@/components/parent/ConfigTransferDialog';
+import { ManagerChatTab } from '@/components/parent/ManagerChatTab';
+import { McpConfigTab } from '@/components/parent/McpConfigTab';
+import { ModelConfigTab } from '@/components/parent/ModelConfigTab';
+import { SystemSecurityTab } from '@/components/parent/SystemSecurityTab';
+import { WhispersTab } from '@/components/parent/WhispersTab';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -60,7 +64,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api } from '@/lib/api';
 
 interface ParentConsolePageProps {
@@ -75,18 +78,66 @@ const VALID_PARENT_TABS = [
   'overview',
   'manager',
   'whispers',
-  'workshop',
   'alerts',
+  'profile',
+  'workshop',
   'models',
   'mcp',
-  'settings',
+  'system',
 ] as const;
 
 type ParentTab = (typeof VALID_PARENT_TABS)[number];
 
+const CHILD_SCOPED_TABS = new Set<ParentTab>([
+  'overview',
+  'manager',
+  'whispers',
+  'alerts',
+  'profile',
+]);
+
 function isValidParentTab(value: string | undefined): value is ParentTab {
   return Boolean(value && (VALID_PARENT_TABS as readonly string[]).includes(value));
 }
+
+const TAB_META: Record<ParentTab, { title: string; subtitle: string }> = {
+  overview: {
+    title: '概览与情绪',
+    subtitle: '查看孩子近期情绪晴雨表、每日陪伴时长与互动摘要',
+  },
+  manager: {
+    title: '管理者 AI',
+    subtitle: '与幕后角色管家文字沟通，了解近况或自然语言下发悄悄话',
+  },
+  whispers: {
+    title: '悄悄话',
+    subtitle: '向指定角色或全部角色下发温和的日常引导目标',
+  },
+  alerts: {
+    title: '安全告警',
+    subtitle: '仅在识别到高敏心理或安全信号时触发，附带上下文原话片段',
+  },
+  profile: {
+    title: '档案与防沉迷',
+    subtitle: '管理孩子头像、主题色、切换 PIN 码、防沉迷作息与伙伴可见权限',
+  },
+  workshop: {
+    title: '角色工坊',
+    subtitle: '家庭共享角色池：新增、编辑人设、音色与 7 态表情头像',
+  },
+  models: {
+    title: '模型与语音',
+    subtitle: '配置大模型供应商、各场景模型槽位与实时语音服务',
+  },
+  mcp: {
+    title: 'MCP 工具',
+    subtitle: '管理供角色按需调用的外部检索与扩展工具服务',
+  },
+  system: {
+    title: '系统与安全',
+    subtitle: '家庭时区、登录密码与家长 PIN、配置备份迁移与调试开关',
+  },
+};
 
 const EMOTION_LABELS: Record<EmotionLabel, string> = {
   happy: '开心',
@@ -96,6 +147,28 @@ const EMOTION_LABELS: Record<EmotionLabel, string> = {
   anxious: '焦虑紧张',
   angry: '生气受挫',
 };
+
+const PARENT_SELECTED_CHILD_KEY = 'buddy_parent_selected_child_id';
+
+function readParentSelectedChildId(): string | undefined {
+  try {
+    return (
+      sessionStorage.getItem(PARENT_SELECTED_CHILD_KEY) ||
+      localStorage.getItem('buddy_active_child_id') ||
+      undefined
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+function writeParentSelectedChildId(childId: string): void {
+  try {
+    sessionStorage.setItem(PARENT_SELECTED_CHILD_KEY, childId);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function ParentConsolePage({
   pinToken,
@@ -109,10 +182,18 @@ export function ParentConsolePage({
   const activeTab: ParentTab = isValidParentTab(tab) ? tab : 'overview';
 
   useEffect(() => {
+    if (tab === 'settings') {
+      navigate('/parent/profile', { replace: true });
+      return;
+    }
     if (!isValidParentTab(tab)) {
       navigate('/parent/overview', { replace: true });
     }
   }, [tab, navigate]);
+
+  const [selectedChildId, setSelectedChildId] = useState<string | undefined>(() =>
+    readParentSelectedChildId(),
+  );
   const [dashboard, setDashboard] = useState<ParentDashboardDTO | null>(null);
   const [alerts, setAlerts] = useState<SafetyAlertDTO[]>([]);
   const [characters, setCharacters] = useState<ParentCharacterDTO[]>([]);
@@ -120,159 +201,175 @@ export function ParentConsolePage({
   const [mcpSettings, setMcpSettings] = useState<McpSettingsPublicDTO | null>(null);
   const [whispersRefreshTick, setWhispersRefreshTick] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
-  // Settings form state
-  const [childName, setChildName] = useState('');
-  const [subtitleMode, setSubtitleMode] = useState<SubtitleMode>('pinyin');
-  const [dailyLimitMin, setDailyLimitMin] = useState(45);
-  const [singleReminderMin, setSingleReminderMin] = useState(20);
-  const [bedtimeStart, setBedtimeStart] = useState('21:00');
-  const [bedtimeEnd, setBedtimeEnd] = useState('07:00');
-  const [familyTimezone, setFamilyTimezone] = useState('Asia/Shanghai');
+  // Navigation & popover state
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [childMenuOpen, setChildMenuOpen] = useState(false);
+  const childMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // Security credentials form state
-  const [currentPin, setCurrentPin] = useState('');
-  const [newPin, setNewPin] = useState('');
-  const [confirmNewPin, setConfirmNewPin] = useState('');
-  const [newFamilyPassword, setNewFamilyPassword] = useState('');
-  const [confirmFamilyPassword, setConfirmFamilyPassword] = useState('');
-  const [savingCredentials, setSavingCredentials] = useState(false);
-  const [credentialsMessage, setCredentialsMessage] = useState<string | null>(null);
-  const [credentialsError, setCredentialsError] = useState<string | null>(null);
+  // Create child dialog state
+  const [createChildOpen, setCreateChildOpen] = useState(false);
+  const [newChildName, setNewChildName] = useState('');
+  const [newChildAvatar, setNewChildAvatar] = useState('rabbit');
+  const [newChildThemeColor, setNewChildThemeColor] = useState('#3B82F6');
+  const [newChildPin, setNewChildPin] = useState('');
+  const [newChildSubtitleMode, setNewChildSubtitleMode] = useState<SubtitleMode>('pinyin');
+  const [creatingChild, setCreatingChild] = useState(false);
+  const [createChildError, setCreateChildError] = useState<string | null>(null);
 
   // 2-step Audit Mode state
   const [auditConfirmSessionId, setAuditConfirmSessionId] = useState<string | null>(null);
   const [auditMessages, setAuditMessages] = useState<AuditMessageDTO[] | null>(null);
   const [configTransferOpen, setConfigTransferOpen] = useState(false);
   const [debugEnabled, setDebugEnabled] = useState(externalDebugEnabled);
-  const [savingDebugToggle, setSavingDebugToggle] = useState(false);
+  const [extendingTime, setExtendingTime] = useState(false);
 
   useEffect(() => {
     setDebugEnabled(externalDebugEnabled);
   }, [externalDebugEnabled]);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [dash, alertRes, charRes, modelRes, mcpRes] = await Promise.all([
-        api.getParentDashboard(pinToken),
-        api.getParentAlerts(pinToken),
-        api.getParentCharacters(pinToken),
-        api.getModelSettings(pinToken),
-        api.getMcpSettings(pinToken),
-      ]);
-      setDashboard(dash);
-      setAlerts(alertRes.alerts);
-      setCharacters(charRes.characters);
-      setModelSettings(modelRes);
-      setMcpSettings(mcpRes);
-      setChildName(dash.child.name);
-      setSubtitleMode(dash.child.subtitleMode);
-      setDailyLimitMin(dash.child.dailyLimitMin);
-      setSingleReminderMin(dash.child.singleSessionReminderMin);
-      setBedtimeStart(dash.child.bedtimeStart);
-      setBedtimeEnd(dash.child.bedtimeEnd);
-      setFamilyTimezone(dash.familyTimezone || 'Asia/Shanghai');
-      setDebugEnabled(Boolean(dash.debugPanelEnabled));
-      onDebugPanelEnabledChange?.(Boolean(dash.debugPanelEnabled));
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.includes('401') || msg.includes('403') || msg.includes('PIN') || msg.includes('Unauthorized')) {
-        onPinExpired?.();
+  // Close child switcher dropdown on outside click or Escape
+  useEffect(() => {
+    if (!childMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (childMenuRef.current && !childMenuRef.current.contains(e.target as Node)) {
+        setChildMenuOpen(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [pinToken, onPinExpired]);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setChildMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [childMenuOpen]);
+
+  const loadAll = useCallback(
+    async (overrideChildId?: string) => {
+      const targetChildId = overrideChildId ?? selectedChildId;
+      setLoading(true);
+      try {
+        let dash: ParentDashboardDTO;
+        try {
+          dash = await api.getParentDashboard(pinToken, targetChildId);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (targetChildId && msg.includes('CHILD_NOT_FOUND')) {
+            dash = await api.getParentDashboard(pinToken);
+          } else {
+            throw err;
+          }
+        }
+
+        const resolvedChildId = dash.child.id;
+        setSelectedChildId(resolvedChildId);
+        writeParentSelectedChildId(resolvedChildId);
+
+        const [alertRes, charRes, modelRes, mcpRes] = await Promise.all([
+          api.getParentAlerts(pinToken, resolvedChildId),
+          api.getParentCharacters(pinToken, resolvedChildId),
+          api.getModelSettings(pinToken),
+          api.getMcpSettings(pinToken),
+        ]);
+
+        setDashboard(dash);
+        setAlerts(alertRes.alerts);
+        setCharacters(charRes.characters);
+        setModelSettings(modelRes);
+        setMcpSettings(mcpRes);
+        setDebugEnabled(Boolean(dash.debugPanelEnabled));
+        onDebugPanelEnabledChange?.(Boolean(dash.debugPanelEnabled));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (
+          msg.includes('401') ||
+          msg.includes('403') ||
+          msg.includes('PIN') ||
+          msg.includes('Unauthorized')
+        ) {
+          onPinExpired?.();
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [pinToken, selectedChildId, onPinExpired, onDebugPanelEnabledChange],
+  );
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
 
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!dashboard) return;
-    setSaving(true);
-    setSaveMessage(null);
-    try {
-      await api.updateChildSettings(pinToken, dashboard.child.id, {
-        name: childName,
-        subtitleMode,
-        dailyLimitMin,
-        singleSessionReminderMin: singleReminderMin,
-        bedtimeStart,
-        bedtimeEnd,
-        familyTimezone,
-      });
-      setSaveMessage('已保存孩子档案与防沉迷设置');
-      await loadAll();
-    } finally {
-      setSaving(false);
+  const handleNavigateTab = (next: ParentTab) => {
+    setMobileNavOpen(false);
+    if (next !== activeTab) {
+      navigate(`/parent/${next}`);
     }
   };
 
-  const handleSaveCredentials = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCredentialsMessage(null);
-    setCredentialsError(null);
+  const handleSwitchChild = (childId: string) => {
+    setChildMenuOpen(false);
+    setMobileNavOpen(false);
+    if (dashboard?.child.id === childId) return;
+    setSelectedChildId(childId);
+    writeParentSelectedChildId(childId);
+  };
 
-    if (!currentPin.trim()) {
-      setCredentialsError('请先输入当前家长 PIN 码以确认身份');
+  const handleCreateChild = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateChildError(null);
+    const trimmedName = newChildName.trim();
+    if (!trimmedName) {
+      setCreateChildError('请输入孩子昵称');
       return;
     }
-    const trimmedPin = newPin.trim();
-    const trimmedPwd = newFamilyPassword.trim();
-    if (!trimmedPin && !trimmedPwd) {
-      setCredentialsError('请填写新的家长 PIN 码或新的家庭访问密码');
-      return;
-    }
+    const trimmedPin = newChildPin.trim();
     if (trimmedPin && !/^\d{4}$/.test(trimmedPin)) {
-      setCredentialsError('新 PIN 码需为固定 4 位数字');
+      setCreateChildError('专属 PIN 码需为 4 位数字，或留空');
       return;
     }
-    if (trimmedPin && trimmedPin !== confirmNewPin.trim()) {
-      setCredentialsError('两次输入的新 PIN 码不一致');
-      return;
-    }
-    if (trimmedPwd && trimmedPwd.length < 6) {
-      setCredentialsError('新家庭访问密码长度至少为 6 位');
-      return;
-    }
-    if (trimmedPwd && trimmedPwd !== confirmFamilyPassword.trim()) {
-      setCredentialsError('两次输入的新家庭访问密码不一致');
-      return;
-    }
-
-    setSavingCredentials(true);
+    setCreatingChild(true);
     try {
-      const res = await api.updateSecurityCredentials(pinToken, {
-        currentPin: currentPin.trim(),
-        newPin: trimmedPin || undefined,
-        newFamilyPassword: trimmedPwd || undefined,
+      const res = await api.createChild(pinToken, {
+        name: trimmedName,
+        avatar: newChildAvatar,
+        themeColor: newChildThemeColor,
+        pin: trimmedPin || null,
+        subtitleMode: newChildSubtitleMode,
       });
-      const updatedParts: string[] = [];
-      if (res.updatedPin) updatedParts.push('家长 PIN 码');
-      if (res.updatedFamilyPassword) updatedParts.push('家庭访问密码');
-      setCredentialsMessage(`已更新：${updatedParts.join('、')}`);
-      setCurrentPin('');
-      setNewPin('');
-      setConfirmNewPin('');
-      setNewFamilyPassword('');
-      setConfirmFamilyPassword('');
+      setCreateChildOpen(false);
+      setNewChildName('');
+      setNewChildPin('');
+      setSelectedChildId(res.child.id);
+      writeParentSelectedChildId(res.child.id);
+      await loadAll(res.child.id);
     } catch (err) {
-      setCredentialsError(err instanceof Error ? err.message : '修改失败，请检查当前 PIN 码');
+      setCreateChildError(err instanceof Error ? err.message : '新增孩子失败');
     } finally {
-      setSavingCredentials(false);
+      setCreatingChild(false);
     }
   };
 
-  const handleExtend = async () => {
-    if (!dashboard) return;
-    await api.extendChildTime(pinToken, dashboard.child.id, 15);
-    setSaveMessage('已为孩子临时续时 15 分钟');
-    await loadAll();
+  const handleChildDeleted = async (deletedChildId: string) => {
+    const fallbackChild = dashboard?.children.find((c) => c.id !== deletedChildId);
+    const nextId = fallbackChild?.id;
+    setSelectedChildId(nextId);
+    if (nextId) writeParentSelectedChildId(nextId);
+    await loadAll(nextId);
+  };
+
+  const handleQuickExtend = async () => {
+    if (!dashboard || extendingTime) return;
+    setExtendingTime(true);
+    try {
+      await api.extendChildTime(pinToken, dashboard.child.id, 15);
+      await loadAll(dashboard.child.id);
+    } finally {
+      setExtendingTime(false);
+    }
   };
 
   const handleResolveAlert = async (alertId: string) => {
@@ -281,14 +378,9 @@ export function ParentConsolePage({
   };
 
   const handleToggleDebugPanel = async (next: boolean) => {
-    setSavingDebugToggle(true);
-    try {
-      const res = await api.updateDebugPanelEnabled(pinToken, next);
-      setDebugEnabled(res.enabled);
-      onDebugPanelEnabledChange?.(res.enabled);
-    } finally {
-      setSavingDebugToggle(false);
-    }
+    const res = await api.updateDebugPanelEnabled(pinToken, next);
+    setDebugEnabled(res.enabled);
+    onDebugPanelEnabledChange?.(res.enabled);
   };
 
   const handleConfirmAudit = async () => {
@@ -298,602 +390,713 @@ export function ParentConsolePage({
     setAuditConfirmSessionId(null);
   };
 
-  if (loading || !dashboard) {
+  if (loading && !dashboard) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-slate-500">
+      <div className="flex min-h-dvh items-center justify-center bg-slate-50 text-slate-500">
         正在加载家长控制台...
       </div>
     );
   }
 
+  if (!dashboard) {
+    return null;
+  }
+
   const usedMin = Math.round(dashboard.child.todayUsedSeconds / 60);
+  const totalSessions7d = dashboard.emotionBarometer.reduce((s, d) => s + d.sessionCount, 0);
+  const totalMinutes7d = dashboard.emotionBarometer.reduce((s, d) => s + d.totalMinutes, 0);
+  const otherChildrenWithAlerts = dashboard.children.filter(
+    (c) => c.id !== dashboard.child.id && (dashboard.unresolvedAlertsByChild?.[c.id] ?? 0) > 0,
+  );
+  const otherChildrenUnresolvedAlerts = otherChildrenWithAlerts.reduce(
+    (sum, c) => sum + (dashboard.unresolvedAlertsByChild?.[c.id] ?? 0),
+    0,
+  );
+  const isChildScopedTab = CHILD_SCOPED_TABS.has(activeTab);
   const isFullHeightTab = activeTab === 'manager';
 
-  return (
-    <div
-      className={
-        isFullHeightTab
-          ? 'flex h-dvh w-full max-w-full flex-col overflow-hidden bg-slate-50 px-3 py-4 sm:px-8 sm:py-5'
-          : 'min-h-dvh w-full max-w-full overflow-x-hidden bg-slate-50 px-3 py-5 sm:px-8 sm:py-6'
-      }
-    >
-      <div
-        className={
-          isFullHeightTab
-            ? 'mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col gap-3 sm:gap-4'
-            : 'mx-auto max-w-5xl space-y-5 sm:space-y-6'
-        }
-      >
-        {/* Header */}
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 sm:gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <Button variant="outline" size="sm" className="shrink-0" onClick={onExit}>
-              <ArrowLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">返回孩子界面</span>
-              <span className="sm:hidden">返回</span>
-            </Button>
-            <div className="min-w-0">
-              <h1 className="truncate text-lg font-bold text-slate-900 sm:text-xl">家长控制台</h1>
-              <p className="truncate text-xs text-slate-500">
-                当前档案：{dashboard.child.name} · LLM: {dashboard.aiMode.llmMode} / 语音:{' '}
-                {dashboard.aiMode.ttsMode}
-              </p>
-            </div>
-          </div>
+  const childNavItems: Array<{
+    id: ParentTab;
+    label: string;
+    icon: typeof HeartPulse;
+    badge?: number;
+    extraBadge?: string;
+  }> = [
+    { id: 'overview', label: '概览与情绪', icon: HeartPulse },
+    { id: 'manager', label: '管理者 AI', icon: Bot },
+    { id: 'whispers', label: '悄悄话', icon: MessageCircleHeart },
+    {
+      id: 'alerts',
+      label: '安全告警',
+      icon: ShieldAlert,
+      badge: dashboard.unresolvedAlertCount > 0 ? dashboard.unresolvedAlertCount : undefined,
+      extraBadge:
+        otherChildrenUnresolvedAlerts > 0 ? `其他 +${otherChildrenUnresolvedAlerts}` : undefined,
+    },
+    { id: 'profile', label: '档案与防沉迷', icon: UserCog },
+  ];
 
-          <div className="flex flex-wrap items-center gap-2">
-            <PwaInstallHeaderButton />
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setConfigTransferOpen(true)}
-            >
-              <ArrowUpDown className="h-3.5 w-3.5" />
-              导出 / 导入配置
-            </Button>
-            <Badge variant="secondary" className="px-3 py-1">
-              <Clock className="mr-1 h-3.5 w-3.5" />
-              今日已用 {usedMin} / {dashboard.child.dailyLimitMin} 分钟
-            </Badge>
-            {dashboard.unresolvedAlertCount > 0 && (
-              <Badge variant="danger" className="px-3 py-1">
-                <AlertTriangle className="mr-1 h-3.5 w-3.5" />
-                {dashboard.unresolvedAlertCount} 条待关注告警
-              </Badge>
-            )}
-          </div>
-        </header>
+  const systemNavItems: Array<{
+    id: ParentTab;
+    label: string;
+    icon: typeof Palette;
+  }> = [
+    { id: 'workshop', label: '角色工坊', icon: Palette },
+    { id: 'models', label: '模型与语音', icon: Cpu },
+    { id: 'mcp', label: 'MCP 工具', icon: Plug },
+    { id: 'system', label: '系统与安全', icon: Settings },
+  ];
 
-        <Tabs
-          value={activeTab}
-          onValueChange={(next) => {
-            if (isValidParentTab(next) && next !== activeTab) {
-              navigate(`/parent/${next}`);
-            }
-          }}
-          className={isFullHeightTab ? 'flex min-h-0 flex-1 flex-col gap-3' : 'space-y-4'}
+  const renderSidebarContent = () => (
+    <div className="flex h-full flex-col bg-white">
+      {/* Sidebar Brand Header */}
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-slate-100 px-4">
+        <div className="flex items-center gap-2">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+            <Sparkles className="h-4 w-4" />
+          </div>
+          <span className="text-sm font-extrabold tracking-tight text-slate-900">家长控制台</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(false)}
+          className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 md:hidden cursor-pointer"
+          aria-label="关闭导航菜单"
         >
-          <TabsList className="flex h-auto w-full shrink-0 flex-wrap justify-start gap-1">
-            <TabsTrigger value="overview">
-              <HeartPulse className="mr-1.5 h-4 w-4" />
-              概览与情绪
-            </TabsTrigger>
-            <TabsTrigger value="manager">
-              <Bot className="mr-1.5 h-4 w-4" />
-              管理者 AI
-            </TabsTrigger>
-            <TabsTrigger value="whispers">
-              <MessageCircleHeart className="mr-1.5 h-4 w-4" />
-              悄悄话
-            </TabsTrigger>
-            <TabsTrigger value="workshop">
-              <Palette className="mr-1.5 h-4 w-4" />
-              角色工坊
-            </TabsTrigger>
-            <TabsTrigger value="alerts">
-              <ShieldAlert className="mr-1.5 h-4 w-4" />
-              安全告警 ({dashboard.unresolvedAlertCount})
-            </TabsTrigger>
-            <TabsTrigger value="models">
-              <Cpu className="mr-1.5 h-4 w-4" />
-              模型配置
-            </TabsTrigger>
-            <TabsTrigger value="mcp">
-              <Plug className="mr-1.5 h-4 w-4" />
-              MCP 工具
-            </TabsTrigger>
-            <TabsTrigger value="settings">
-              <Settings className="mr-1.5 h-4 w-4" />
-              防沉迷与质检
-            </TabsTrigger>
-          </TabsList>
-
-          {/* Tab: Character Manager AI */}
-          <TabsContent value="manager" className="mt-0 flex min-h-0 flex-1 flex-col">
-            <ManagerChatTab
-              pinToken={pinToken}
-              childId={dashboard.child.id}
-              childName={dashboard.child.name}
-              onWhispersChanged={() => setWhispersRefreshTick((t) => t + 1)}
-            />
-          </TabsContent>
-
-          {/* Tab: Whispers Board */}
-          <TabsContent value="whispers">
-            <WhispersTab
-              pinToken={pinToken}
-              childId={dashboard.child.id}
-              characters={characters}
-              refreshTrigger={whispersRefreshTick}
-            />
-          </TabsContent>
-
-          {/* Tab: Model & Voice Configuration */}
-          <TabsContent value="models">
-            {modelSettings && (
-              <ModelConfigTab
-                pinToken={pinToken}
-                settings={modelSettings}
-                onUpdated={(next) => {
-                  setModelSettings(next);
-                  setDashboard((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          aiMode: {
-                            llmMode: next.effectiveModes.slots.companion,
-                            asrMode: next.effectiveModes.asrMode,
-                            ttsMode: next.effectiveModes.ttsMode,
-                          },
-                        }
-                      : prev,
-                  );
-                }}
-              />
-            )}
-          </TabsContent>
-
-          {/* Tab: Remote MCP Tools */}
-          <TabsContent value="mcp">
-            {mcpSettings && (
-              <McpConfigTab
-                pinToken={pinToken}
-                settings={mcpSettings}
-                onUpdated={(next) => setMcpSettings(next)}
-              />
-            )}
-          </TabsContent>
-
-          {/* Tab: Character Workshop */}
-          <TabsContent value="workshop">
-            <CharacterWorkshopTab
-              pinToken={pinToken}
-              characters={characters}
-              modelSettings={modelSettings}
-              onRefresh={async () => {
-                const res = await api.getParentCharacters(pinToken);
-                setCharacters(res.characters);
-              }}
-              onDeleted={async () => {
-                const [dash, alertRes, charRes] = await Promise.all([
-                  api.getParentDashboard(pinToken),
-                  api.getParentAlerts(pinToken),
-                  api.getParentCharacters(pinToken),
-                ]);
-                setDashboard(dash);
-                setAlerts(alertRes.alerts);
-                setCharacters(charRes.characters);
-                setWhispersRefreshTick((t) => t + 1);
-              }}
-              onMemoryReset={async () => {
-                const [dash, alertRes, charRes] = await Promise.all([
-                  api.getParentDashboard(pinToken),
-                  api.getParentAlerts(pinToken),
-                  api.getParentCharacters(pinToken),
-                ]);
-                setDashboard(dash);
-                setAlerts(alertRes.alerts);
-                setCharacters(charRes.characters);
-                setWhispersRefreshTick((t) => t + 1);
-              }}
-            />
-          </TabsContent>
-
-          {/* Tab 1: Overview (strictly NO raw transcripts) */}
-          <TabsContent value="overview" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>近 7 日互动与情绪晴雨表</CardTitle>
-                <CardDescription>
-                  默认以宏观摘要与情绪趋势呈现，保护孩子对“树洞”的信任感。
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={dashboard.emotionBarometer}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                    <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                    <Tooltip
-                      formatter={(value) => [`${value} 次互动`, '会话次数']}
-                      labelFormatter={(label) => `日期：${label}`}
-                    />
-                    <Bar dataKey="sessionCount" fill="#F59E0B" radius={[8, 8, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>近期成长摘要</CardTitle>
-                <CardDescription>由会话后异步复盘管线自动生成，不展示孩子逐字原话。</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {dashboard.recentSummaries.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-slate-400">
-                    暂无已完成复盘的对话记录。
-                  </p>
-                ) : (
-                  dashboard.recentSummaries.map((s) => (
-                    <div
-                      key={s.id}
-                      className="flex flex-col justify-between gap-2 rounded-2xl border border-slate-100 bg-slate-50/70 p-4 sm:flex-row sm:items-center"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <Badge variant="warm">{s.characterName}</Badge>
-                          <Badge variant="outline">
-                            {EMOTION_LABELS[s.emotionLabel] ?? s.emotionLabel}
-                          </Badge>
-                          <span className="text-xs text-slate-400">
-                            {new Date(s.startedAt).toLocaleString('zh-CN')}
-                          </span>
-                        </div>
-                        <p className="text-sm text-slate-700">{s.summaryText}</p>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* Tab 2: Safety Alerts (includes context excerpt) */}
-          <TabsContent value="alerts" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>高敏心理与安全告警中心</CardTitle>
-                <CardDescription>
-                  仅当识别到校园霸凌、持续严重焦虑、自我否定或极端情绪信号时触发，并附带上下文原话片段。
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                {alerts.length === 0 ? (
-                  <div className="flex flex-col items-center gap-2 py-8 text-slate-400">
-                    <CheckCircle2 className="h-8 w-8 text-emerald-500" />
-                    <p className="text-sm">近期未触发高敏风险告警，一切安好。</p>
-                  </div>
-                ) : (
-                  alerts.map((al) => (
-                    <div
-                      key={al.id}
-                      className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/60 p-4"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <Badge variant={al.isResolved ? 'secondary' : 'danger'}>
-                            {al.isResolved ? '已处理' : '高敏关注'}
-                          </Badge>
-                          <span className="text-sm font-bold text-slate-900">
-                            与 {al.characterName} 的对话
-                          </span>
-                          <span className="text-xs text-slate-500">
-                            {new Date(al.createdAt).toLocaleString('zh-CN')}
-                          </span>
-                        </div>
-                        {!al.isResolved && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => handleResolveAlert(al.id)}
-                          >
-                            标记已关注
-                          </Button>
-                        )}
-                      </div>
-                      <p className="text-sm font-medium text-rose-900">{al.summary}</p>
-                      {al.excerpts.length > 0 && (
-                        <div className="space-y-1.5 rounded-xl bg-white/90 p-3 text-xs text-slate-600">
-                          <p className="font-semibold text-slate-400">触发上下文原话片段：</p>
-                          {al.excerpts.map((ex, i) => (
-                            <p key={i}>
-                              <span className="font-bold">
-                                {ex.role === 'user' ? '孩子' : al.characterName}：
-                              </span>
-                              {ex.content}
-                            </p>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {/* Tab 3: Profile, Guardrails & 2-step Audit Mode */}
-          <TabsContent value="settings" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>孩子档案与防沉迷作息</CardTitle>
-                <CardDescription>配置护眼提醒、每日上限与夜间休眠引导时间。</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <form onSubmit={handleSaveSettings} className="grid gap-4 sm:grid-cols-2">
-                  <label className="space-y-1.5 text-sm font-medium">
-                    <span>孩子昵称</span>
-                    <Input value={childName} onChange={(e) => setChildName(e.target.value)} />
-                  </label>
-
-                  <label className="space-y-1.5 text-sm font-medium">
-                    <span>默认字幕模式</span>
-                    <select
-                      value={subtitleMode}
-                      onChange={(e) => setSubtitleMode(e.target.value as SubtitleMode)}
-                      className="flex h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm"
-                    >
-                      <option value="pinyin">带拼音（识字辅助）</option>
-                      <option value="hanzi">纯汉字</option>
-                      <option value="hidden">隐藏字幕</option>
-                    </select>
-                  </label>
-
-                  <label className="space-y-1.5 text-sm font-medium">
-                    <span>单次护眼提醒（分钟）</span>
-                    <Input
-                      type="number"
-                      min={5}
-                      max={120}
-                      value={singleReminderMin}
-                      onChange={(e) => setSingleReminderMin(Number(e.target.value))}
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 text-sm font-medium">
-                    <span>每日总时长上限（分钟）</span>
-                    <Input
-                      type="number"
-                      min={5}
-                      max={240}
-                      value={dailyLimitMin}
-                      onChange={(e) => setDailyLimitMin(Number(e.target.value))}
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 text-sm font-medium">
-                    <span>夜间休眠开始</span>
-                    <Input
-                      type="time"
-                      value={bedtimeStart}
-                      onChange={(e) => setBedtimeStart(e.target.value)}
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 text-sm font-medium">
-                    <span>夜间休眠结束</span>
-                    <Input
-                      type="time"
-                      value={bedtimeEnd}
-                      onChange={(e) => setBedtimeEnd(e.target.value)}
-                    />
-                  </label>
-
-                  <div className="space-y-1.5 text-sm font-medium sm:col-span-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span>家庭时区（影响伙伴时间感知、夜间休眠与每日时长统计）</span>
-                      <button
-                        type="button"
-                        className="text-xs font-medium text-amber-600 hover:text-amber-700 hover:underline"
-                        onClick={() => {
-                          const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
-                          if (detected) setFamilyTimezone(detected);
-                        }}
-                      >
-                        使用当前设备时区
-                      </button>
-                    </div>
-                    <select
-                      value={familyTimezone}
-                      onChange={(e) => setFamilyTimezone(e.target.value)}
-                      className="flex h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm"
-                    >
-                      {!FAMILY_TIMEZONE_PRESETS.some((tz) => tz.id === familyTimezone) && (
-                        <option value={familyTimezone}>{familyTimezone}（当前设备/自定义）</option>
-                      )}
-                      {FAMILY_TIMEZONE_PRESETS.map((tz) => (
-                        <option key={tz.id} value={tz.id}>
-                          {tz.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3 pt-2 sm:col-span-2">
-                    <Button type="submit" variant="warm" disabled={saving}>
-                      {saving ? '保存中...' : '保存设置'}
-                    </Button>
-                    <Button type="button" variant="outline" onClick={handleExtend}>
-                      临时续时 +15 分钟
-                    </Button>
-                    {saveMessage && (
-                      <span className="text-sm font-medium text-emerald-600">{saveMessage}</span>
-                    )}
-                  </div>
-                </form>
-              </CardContent>
-            </Card>
-
-            {/* Security Credentials Management */}
-            <Card className="border-slate-200">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <KeyRound className="h-4 w-4 text-amber-600" />
-                  家庭密码与家长 PIN 管理
-                </CardTitle>
-                <CardDescription>
-                  建议首次部署后立即修改默认密码与 PIN 码，防止孩子自行进入家长后台或续时。可单独修改其中一项，留空项保持不变。
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <form onSubmit={handleSaveCredentials} className="grid gap-4 sm:grid-cols-2">
-                  <label className="space-y-1.5 text-sm font-medium sm:col-span-2">
-                    <span>当前家长 PIN 码（必填验证）</span>
-                    <Input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={8}
-                      placeholder="输入当前 4 位 PIN 码"
-                      value={currentPin}
-                      onChange={(e) => setCurrentPin(e.target.value)}
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 text-sm font-medium">
-                    <span>新家长 PIN 码（固定 4 位数字，可选）</span>
-                    <Input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={4}
-                      placeholder="留空则不修改"
-                      value={newPin}
-                      onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 text-sm font-medium">
-                    <span>确认新家长 PIN 码</span>
-                    <Input
-                      type="password"
-                      inputMode="numeric"
-                      maxLength={4}
-                      placeholder="再次输入 4 位新 PIN 码"
-                      value={confirmNewPin}
-                      onChange={(e) => setConfirmNewPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 text-sm font-medium">
-                    <span>新家庭访问密码（至少 6 位，可选）</span>
-                    <Input
-                      type="password"
-                      maxLength={64}
-                      placeholder="留空则不修改"
-                      value={newFamilyPassword}
-                      onChange={(e) => setNewFamilyPassword(e.target.value)}
-                    />
-                  </label>
-
-                  <label className="space-y-1.5 text-sm font-medium">
-                    <span>确认新家庭访问密码</span>
-                    <Input
-                      type="password"
-                      maxLength={64}
-                      placeholder="再次输入新家庭密码"
-                      value={confirmFamilyPassword}
-                      onChange={(e) => setConfirmFamilyPassword(e.target.value)}
-                    />
-                  </label>
-
-                  <div className="flex flex-wrap items-center gap-3 pt-1 sm:col-span-2">
-                    <Button type="submit" variant="warm" disabled={savingCredentials}>
-                      {savingCredentials ? '更新中...' : '更新安全凭据'}
-                    </Button>
-                    {credentialsMessage && (
-                      <span className="text-sm font-medium text-emerald-600">
-                        {credentialsMessage}
-                      </span>
-                    )}
-                    {credentialsError && (
-                      <span className="text-sm font-medium text-rose-600">{credentialsError}</span>
-                    )}
-                  </div>
-                </form>
-              </CardContent>
-            </Card>
-
-            {/* PWA Installation Card */}
-            <PwaInstallSettingsCard />
-
-            {/* Developer Debug Panel Toggle */}
-            <Card className="border-slate-200">
-              <CardHeader>
-                <div className="flex items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <CardTitle className="flex items-center gap-2 text-base">
-                      <Bug className="h-4 w-4 text-sky-600" />
-                      开发调试面板（Debug 入口）
-                    </CardTitle>
-                    <CardDescription>
-                      开启后将在页面右下角显示 Debug 悬浮入口（支持快捷键 Ctrl/Cmd + Shift + D），实时查看大模型 Prompt、工具调用与语音耗时；日常给孩子使用时建议保持关闭。
-                    </CardDescription>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2.5">
-                    <span className="text-xs font-semibold text-slate-500">
-                      {debugEnabled ? '已开启' : '已关闭'}
-                    </span>
-                    <SwitchPrimitive.Root
-                      checked={debugEnabled}
-                      disabled={savingDebugToggle}
-                      onCheckedChange={(checked) => void handleToggleDebugPanel(checked)}
-                      aria-label="切换开发调试面板"
-                      className="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent bg-slate-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-sky-500"
-                    >
-                      <SwitchPrimitive.Thumb className="pointer-events-none block h-5 w-5 rounded-full bg-white shadow-sm ring-0 transition-transform data-[state=checked]:translate-x-5 data-[state=unchecked]:translate-x-0" />
-                    </SwitchPrimitive.Root>
-                  </div>
-                </div>
-              </CardHeader>
-            </Card>
-
-            {/* 2-step confirmed Audit Mode */}
-            <Card className="border-slate-200">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Eye className="h-4 w-4 text-slate-500" />
-                  AI 质检 / 原始记录查看（二次确认出口）
-                </CardTitle>
-                <CardDescription>
-                  仅用于家庭自用初期排查 AI 科普幻觉或人设跑偏。建议平时尽量尊重孩子的树洞空间。
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {dashboard.recentSummaries.slice(0, 6).map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex items-center justify-between rounded-2xl bg-slate-50 px-4 py-2.5 text-sm"
-                  >
-                    <span>
-                      <strong>{s.characterName}</strong> ·{' '}
-                      {new Date(s.startedAt).toLocaleString('zh-CN')}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setAuditConfirmSessionId(s.id)}
-                    >
-                      质检原话
-                    </Button>
-                  </div>
-                ))}
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
+          <X className="h-5 w-5" />
+        </button>
       </div>
 
-      {/* Step 2 Confirmation Dialog */}
+      {/* Scrollable Navigation Groups */}
+      <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        {/* Group 1: Child Management */}
+        <div className="space-y-2">
+          <div className="px-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            孩子管理
+          </div>
+
+          {/* Compact Child Switcher Dropdown */}
+          <div className="relative" ref={childMenuRef}>
+            <button
+              type="button"
+              onClick={() => setChildMenuOpen((prev) => !prev)}
+              className="flex w-full items-center gap-2.5 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-2.5 text-left transition hover:border-slate-300 hover:bg-slate-50 cursor-pointer"
+            >
+              <div className="relative shrink-0">
+                <ChildAvatarBadge
+                  avatar={dashboard.child.avatar}
+                  themeColor={dashboard.child.themeColor}
+                  size="sm"
+                />
+                {otherChildrenUnresolvedAlerts > 0 && (
+                  <span
+                    className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-rose-500"
+                    title={`其他孩子有 ${otherChildrenUnresolvedAlerts} 条未处理告警`}
+                  />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1">
+                  <span className="truncate text-sm font-bold text-slate-900">
+                    {dashboard.child.name}
+                  </span>
+                  {dashboard.child.hasPin && (
+                    <Lock className="h-3 w-3 shrink-0 text-slate-400" aria-label="已设 PIN" />
+                  )}
+                </div>
+                <p className="truncate text-[11px] text-slate-500">
+                  {dashboard.children.length > 1
+                    ? `共 ${dashboard.children.length} 个孩子 · 点击切换`
+                    : '点击管理或新增孩子'}
+                </p>
+              </div>
+              <ChevronDown
+                className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${
+                  childMenuOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {childMenuOpen && (
+              <div className="absolute left-0 right-0 top-full z-30 mt-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                <div className="max-h-56 space-y-0.5 overflow-y-auto">
+                  {dashboard.children.map((c) => {
+                    const isSelected = c.id === dashboard.child.id;
+                    const cAlerts = dashboard.unresolvedAlertsByChild?.[c.id] ?? 0;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => handleSwitchChild(c.id)}
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-amber-50 text-slate-900'
+                            : 'text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        <ChildAvatarBadge avatar={c.avatar} themeColor={c.themeColor} size="xs" />
+                        <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                        {c.hasPin && <Lock className="h-3 w-3 shrink-0 text-slate-400" />}
+                        {cAlerts > 0 && (
+                          <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+                            {cAlerts}
+                          </span>
+                        )}
+                        {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-amber-600" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="my-1.5 h-px bg-slate-100" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChildMenuOpen(false);
+                    setMobileNavOpen(false);
+                    setCreateChildError(null);
+                    setCreateChildOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-amber-700 hover:bg-amber-50 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>新增孩子档案</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Child Nav Items */}
+          <nav className="space-y-0.5 pt-1" aria-label="孩子管理导航">
+            {childNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavigateTab(item.id)}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition cursor-pointer ${
+                    active
+                      ? 'bg-amber-50 font-semibold text-amber-900'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${active ? 'text-amber-600' : 'text-slate-400'}`}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
+                  {item.badge !== undefined && (
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[11px] font-bold text-white">
+                      {item.badge}
+                    </span>
+                  )}
+                  {item.extraBadge && (
+                    <span className="rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
+                      {item.extraBadge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Divider */}
+        <div className="mx-2 h-px bg-slate-100" />
+
+        {/* Group 2: Family & System (Global) */}
+        <div className="space-y-1.5">
+          <div className="px-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            家庭与系统
+          </div>
+          <nav className="space-y-0.5" aria-label="家庭与系统导航">
+            {systemNavItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavigateTab(item.id)}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium transition cursor-pointer ${
+                    active
+                      ? 'bg-slate-100 font-semibold text-slate-900'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  }`}
+                >
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${active ? 'text-slate-800' : 'text-slate-400'}`}
+                  />
+                  <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </div>
+
+      {/* Sidebar Footer */}
+      <div className="shrink-0 space-y-2 border-t border-slate-100 p-3">
+        <Button variant="outline" size="sm" className="w-full justify-start" onClick={onExit}>
+          <ArrowLeft className="h-4 w-4" />
+          返回孩子界面
+        </Button>
+        <p className="truncate px-1 text-[11px] text-slate-400">
+          LLM: {dashboard.aiMode.llmMode} · 语音: {dashboard.aiMode.ttsMode}
+        </p>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-dvh w-full max-w-full overflow-hidden bg-slate-50">
+      {/* Desktop / iPad Left Sidebar */}
+      <aside className="hidden w-64 shrink-0 border-r border-slate-200/80 md:block">
+        {renderSidebarContent()}
+      </aside>
+
+      {/* Mobile Slide-Over Drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-40 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative z-50 h-full w-72 max-w-[85vw] shadow-2xl">
+            {renderSidebarContent()}
+          </aside>
+        </div>
+      )}
+
+      {/* Right Main Column */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {/* Mobile Top Bar */}
+        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white px-3 md:hidden">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              aria-label="打开导航菜单"
+            >
+              <Menu className="h-5 w-5" />
+              {otherChildrenUnresolvedAlerts > 0 && (
+                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500" />
+              )}
+            </button>
+            <h1 className="truncate text-base font-bold text-slate-900">
+              {TAB_META[activeTab].title}
+            </h1>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 py-1 pl-1.5 pr-2.5 text-xs font-semibold text-slate-700 cursor-pointer"
+          >
+            <ChildAvatarBadge
+              avatar={dashboard.child.avatar}
+              themeColor={dashboard.child.themeColor}
+              size="xs"
+            />
+            <span className="max-w-[72px] truncate">{dashboard.child.name}</span>
+          </button>
+        </header>
+
+        {/* Main Content Viewport */}
+        {isFullHeightTab ? (
+          <main className="flex min-h-0 flex-1 flex-col overflow-hidden p-3 sm:p-5">
+            <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col">
+              <ManagerChatTab
+                pinToken={pinToken}
+                childId={dashboard.child.id}
+                childName={dashboard.child.name}
+                onWhispersChanged={() => setWhispersRefreshTick((t) => t + 1)}
+              />
+            </div>
+          </main>
+        ) : (
+          <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
+            <div className="mx-auto max-w-5xl space-y-5">
+              {/* Clean Page Title Header */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-xl font-bold tracking-tight text-slate-900">
+                      {TAB_META[activeTab].title}
+                    </h2>
+                    {isChildScopedTab ? (
+                      <span
+                        className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold text-slate-700"
+                        style={{
+                          borderColor: `${dashboard.child.themeColor}55`,
+                          backgroundColor: `${dashboard.child.themeColor}14`,
+                        }}
+                      >
+                        <ChildAvatarBadge
+                          avatar={dashboard.child.avatar}
+                          themeColor={dashboard.child.themeColor}
+                          size="xs"
+                          className="h-4 w-4 text-[10px]"
+                        />
+                        {dashboard.child.name}
+                      </span>
+                    ) : (
+                      <Badge variant="outline" className="text-[11px] font-medium text-slate-500">
+                        家庭全局
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500">{TAB_META[activeTab].subtitle}</p>
+                </div>
+              </div>
+
+              {/* View: Overview & Emotion Barometer */}
+              {activeTab === 'overview' && (
+                <div className="space-y-5">
+                  {/* Top KPI Summary Cards */}
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <Card>
+                      <CardContent className="flex items-center justify-between gap-2 p-4">
+                        <div className="space-y-1">
+                          <p className="text-xs font-medium text-slate-500">今日陪伴时长</p>
+                          <p className="text-lg font-extrabold text-slate-900">
+                            {usedMin}{' '}
+                            <span className="text-xs font-normal text-slate-400">
+                              / {dashboard.child.dailyLimitMin} 分钟
+                            </span>
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={extendingTime}
+                          onClick={() => void handleQuickExtend()}
+                          className="shrink-0 text-xs"
+                        >
+                          <Clock className="h-3.5 w-3.5" />
+                          +15分
+                        </Button>
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardContent className="p-4">
+                        <p className="text-xs font-medium text-slate-500">近 7 日互动</p>
+                        <p className="mt-1 text-lg font-extrabold text-slate-900">
+                          {totalSessions7d}{' '}
+                          <span className="text-xs font-normal text-slate-400">
+                            次对话 · 共 {totalMinutes7d} 分钟
+                          </span>
+                        </p>
+                      </CardContent>
+                    </Card>
+
+                    <Card
+                      className={
+                        dashboard.unresolvedAlertCount > 0
+                          ? 'cursor-pointer border-rose-200 bg-rose-50/40 transition hover:bg-rose-50/70'
+                          : 'cursor-pointer transition hover:border-slate-300'
+                      }
+                      onClick={() => handleNavigateTab('alerts')}
+                    >
+                      <CardContent className="flex items-center justify-between p-4">
+                        <div className="space-y-1">
+                          <p className="text-xs font-medium text-slate-500">待关注安全告警</p>
+                          <p
+                            className={`text-lg font-extrabold ${
+                              dashboard.unresolvedAlertCount > 0
+                                ? 'text-rose-600'
+                                : 'text-emerald-600'
+                            }`}
+                          >
+                            {dashboard.unresolvedAlertCount} 条
+                          </p>
+                        </div>
+                        {dashboard.unresolvedAlertCount > 0 ? (
+                          <AlertTriangle className="h-5 w-5 text-rose-500" />
+                        ) : (
+                          <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  {/* 7-Day Emotion Barometer */}
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">近 7 日情绪晴雨表与互动时长</CardTitle>
+                      <CardDescription>
+                        保护孩子对树洞的信任，默认仅展示宏观情绪趋势与成长摘要。
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      <div className="h-56 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={dashboard.emotionBarometer}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                            <XAxis dataKey="date" tick={{ fontSize: 12 }} />
+                            <YAxis tick={{ fontSize: 12 }} unit="分" />
+                            <Tooltip
+                              formatter={(value: number) => [`${value} 分钟`, '陪伴时长']}
+                              labelFormatter={(label) => `日期：${label}`}
+                            />
+                            <Bar dataKey="totalMinutes" fill="#f59e0b" radius={[8, 8, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {dashboard.emotionBarometer.map((day) => (
+                          <div
+                            key={day.date}
+                            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
+                          >
+                            <span className="font-semibold text-slate-700">
+                              {day.date.slice(5)}
+                            </span>
+                            <span className="mx-1.5 text-slate-300">|</span>
+                            <span className="text-slate-600">
+                              {day.sessionCount > 0 ? EMOTION_LABELS[day.dominantEmotion] : '无互动'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  </Card>
+
+                  {/* Recent Summaries with Inline 2-Step Audit Button */}
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">最近互动摘要</CardTitle>
+                      <CardDescription>
+                        按角色自动生成的会话复盘摘要；如需排查 AI 回复质量，可点击单条记录右侧「质检原话」（需二次确认）。
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {dashboard.recentSummaries.length === 0 ? (
+                        <p className="py-6 text-center text-sm text-slate-400">
+                          还没有已归档的互动摘要，去陪孩子聊一会儿吧。
+                        </p>
+                      ) : (
+                        dashboard.recentSummaries.map((s) => (
+                          <div
+                            key={s.id}
+                            className="flex flex-col gap-1.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-4"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge variant="secondary">{s.characterName}</Badge>
+                                <Badge variant="outline">{EMOTION_LABELS[s.emotionLabel]}</Badge>
+                                {s.safetyLevel !== 'normal' && (
+                                  <Badge variant="danger">需关注</Badge>
+                                )}
+                                <span className="text-xs text-slate-400">
+                                  {new Date(s.startedAt).toLocaleString('zh-CN')} ·{' '}
+                                  {Math.max(1, Math.round(s.durationSeconds / 60))} 分钟
+                                </span>
+                              </div>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2.5 text-xs text-slate-500 hover:text-slate-800"
+                                onClick={() => setAuditConfirmSessionId(s.id)}
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                                质检原话
+                              </Button>
+                            </div>
+                            <p className="text-sm leading-relaxed text-slate-700">
+                              {s.summaryText}
+                            </p>
+                          </div>
+                        ))
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+              )}
+
+              {/* View: Whispers Board */}
+              {activeTab === 'whispers' && (
+                <WhispersTab
+                  pinToken={pinToken}
+                  childId={dashboard.child.id}
+                  characters={characters}
+                  refreshTrigger={whispersRefreshTick}
+                />
+              )}
+
+              {/* View: Safety Alerts */}
+              {activeTab === 'alerts' && (
+                <div className="space-y-4">
+                  {otherChildrenWithAlerts.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
+                      <div className="flex items-center gap-2">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+                        <span>其他孩子有未处理的安全告警，可一键切换查看：</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {otherChildrenWithAlerts.map((c) => (
+                          <Button
+                            key={c.id}
+                            size="sm"
+                            variant="outline"
+                            className="h-7 rounded-full border-rose-300 bg-white text-xs text-rose-700 hover:bg-rose-100"
+                            onClick={() => handleSwitchChild(c.id)}
+                          >
+                            {c.name} ({dashboard.unresolvedAlertsByChild?.[c.id] ?? 0})
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle className="text-base">
+                        「{dashboard.child.name}」的高敏心理与安全告警
+                      </CardTitle>
+                      <CardDescription>
+                        仅当识别到校园霸凌、持续严重焦虑、自我否定或极端情绪信号时触发，并附带上下文原话片段。
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      {alerts.length === 0 ? (
+                        <div className="flex flex-col items-center gap-2 py-8 text-slate-400">
+                          <CheckCircle2 className="h-8 w-8 text-emerald-500" />
+                          <p className="text-sm">近期未触发高敏风险告警，一切安好。</p>
+                        </div>
+                      ) : (
+                        alerts.map((al) => (
+                          <div
+                            key={al.id}
+                            className="space-y-3 rounded-2xl border border-rose-200 bg-rose-50/60 p-4"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <Badge variant={al.isResolved ? 'secondary' : 'danger'}>
+                                  {al.isResolved ? '已处理' : '高敏关注'}
+                                </Badge>
+                                <span className="text-sm font-bold text-slate-900">
+                                  与 {al.characterName} 的对话
+                                </span>
+                                <span className="text-xs text-slate-500">
+                                  {new Date(al.createdAt).toLocaleString('zh-CN')}
+                                </span>
+                              </div>
+                              {!al.isResolved && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void handleResolveAlert(al.id)}
+                                >
+                                  标记已关注
+                                </Button>
+                              )}
+                            </div>
+                            <p className="text-sm font-medium text-rose-900">{al.summary}</p>
+                            {al.excerpts.length > 0 && (
+                              <div className="space-y-1.5 rounded-xl bg-white/90 p-3 text-xs text-slate-600">
+                                <p className="font-semibold text-slate-400">触发上下文原话片段：</p>
+                                {al.excerpts.map((ex, i) => (
+                                  <p key={i}>
+                                    <span className="font-bold">
+                                      {ex.role === 'user' ? '孩子' : al.characterName}：
+                                    </span>
+                                    {ex.content}
+                                  </p>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+              )}
+
+              {/* View: Child Profile, PIN, Guardrails & Character Visibility */}
+              {activeTab === 'profile' && (
+                <ChildProfileTab
+                  pinToken={pinToken}
+                  child={dashboard.child}
+                  totalChildren={dashboard.children.length}
+                  characters={characters}
+                  onRefresh={loadAll}
+                  onChildDeleted={handleChildDeleted}
+                />
+              )}
+
+              {/* View: Global Character Workshop */}
+              {activeTab === 'workshop' && (
+                <CharacterWorkshopTab
+                  pinToken={pinToken}
+                  characters={characters}
+                  modelSettings={modelSettings}
+                  onRefresh={async () => {
+                    const res = await api.getParentCharacters(pinToken, dashboard.child.id);
+                    setCharacters(res.characters);
+                  }}
+                  onDeleted={async () => {
+                    await loadAll();
+                    setWhispersRefreshTick((t) => t + 1);
+                  }}
+                />
+              )}
+
+              {/* View: Global Model & Voice Settings */}
+              {activeTab === 'models' && modelSettings && (
+                <ModelConfigTab
+                  pinToken={pinToken}
+                  settings={modelSettings}
+                  onUpdated={(next) => {
+                    setModelSettings(next);
+                    setDashboard((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            aiMode: {
+                              llmMode: next.effectiveModes.slots.companion,
+                              asrMode: next.effectiveModes.asrMode,
+                              ttsMode: next.effectiveModes.ttsMode,
+                            },
+                          }
+                        : prev,
+                    );
+                  }}
+                />
+              )}
+
+              {/* View: Global MCP Tools */}
+              {activeTab === 'mcp' && mcpSettings && (
+                <McpConfigTab
+                  pinToken={pinToken}
+                  settings={mcpSettings}
+                  onUpdated={(next) => setMcpSettings(next)}
+                />
+              )}
+
+              {/* View: Global System & Security */}
+              {activeTab === 'system' && (
+                <SystemSecurityTab
+                  pinToken={pinToken}
+                  childId={dashboard.child.id}
+                  familyTimezone={dashboard.familyTimezone}
+                  debugEnabled={debugEnabled}
+                  onTimezoneSaved={async () => {
+                    await loadAll(dashboard.child.id);
+                  }}
+                  onOpenConfigTransfer={() => setConfigTransferOpen(true)}
+                  onToggleDebugPanel={handleToggleDebugPanel}
+                />
+              )}
+            </div>
+          </main>
+        )}
+      </div>
+
+      {/* Step 2 Audit Confirmation Dialog */}
       <Dialog
         open={auditConfirmSessionId !== null}
         onOpenChange={(open) => {
@@ -911,7 +1114,7 @@ export function ParentConsolePage({
             <Button variant="outline" onClick={() => setAuditConfirmSessionId(null)}>
               取消
             </Button>
-            <Button variant="default" onClick={handleConfirmAudit}>
+            <Button variant="default" onClick={() => void handleConfirmAudit()}>
               确认查看
             </Button>
           </div>
@@ -948,6 +1151,117 @@ export function ParentConsolePage({
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Create Child Dialog */}
+      <Dialog open={createChildOpen} onOpenChange={setCreateChildOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>新增孩子档案</DialogTitle>
+            <DialogDescription>
+              每个孩子拥有完全独立的角色记忆、探索档案、悄悄话、防沉迷作息与专属切换 PIN 码。
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreateChild} className="space-y-4">
+            <label className="block space-y-1.5 text-sm font-medium">
+              <span>孩子昵称</span>
+              <Input
+                placeholder="例如：二宝、小满"
+                maxLength={20}
+                value={newChildName}
+                onChange={(e) => setNewChildName(e.target.value)}
+                autoFocus
+              />
+            </label>
+
+            <div className="space-y-1.5 text-sm font-medium">
+              <span>选择头像</span>
+              <div className="flex flex-wrap gap-1.5">
+                {CHILD_AVATAR_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setNewChildAvatar(preset.id)}
+                    className={`flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs transition cursor-pointer ${
+                      newChildAvatar === preset.id
+                        ? 'border-amber-400 bg-amber-50 font-semibold text-slate-900'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
+                    }`}
+                  >
+                    <span className="text-base leading-none">{preset.emoji}</span>
+                    <span>{preset.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-sm font-medium">
+              <span>专属主题色</span>
+              <div className="flex flex-wrap gap-2">
+                {CHILD_THEME_PRESETS.map((preset) => (
+                  <button
+                    key={preset.color}
+                    type="button"
+                    onClick={() => setNewChildThemeColor(preset.color)}
+                    title={preset.label}
+                    className={`h-7 w-7 rounded-full border-2 transition cursor-pointer ${
+                      newChildThemeColor === preset.color
+                        ? 'scale-110 border-slate-900'
+                        : 'border-white shadow-xs'
+                    }`}
+                    style={{ backgroundColor: preset.color }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="space-y-1.5 text-sm font-medium">
+                <span>专属切换 PIN 码（4 位数字，可选）</span>
+                <Input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="留空则切换无需 PIN"
+                  value={newChildPin}
+                  onChange={(e) => setNewChildPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                />
+              </label>
+
+              <label className="space-y-1.5 text-sm font-medium">
+                <span>默认字幕模式</span>
+                <select
+                  value={newChildSubtitleMode}
+                  onChange={(e) => setNewChildSubtitleMode(e.target.value as SubtitleMode)}
+                  className="flex h-11 w-full rounded-2xl border border-slate-200 bg-white px-4 text-sm"
+                >
+                  <option value="pinyin">带拼音（识字辅助）</option>
+                  <option value="hanzi">纯汉字</option>
+                  <option value="hidden">隐藏字幕</option>
+                </select>
+              </label>
+            </div>
+
+            {createChildError && (
+              <p className="text-xs font-medium text-rose-600">{createChildError}</p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={creatingChild}
+                onClick={() => setCreateChildOpen(false)}
+              >
+                取消
+              </Button>
+              <Button type="submit" variant="warm" disabled={creatingChild}>
+                {creatingChild ? '创建中...' : '创建孩子档案'}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       {/* Full Config Export / Import Dialog */}
       <ConfigTransferDialog
         open={configTransferOpen}

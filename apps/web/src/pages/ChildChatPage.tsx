@@ -53,12 +53,12 @@ export function ChildChatPage() {
     characters.find((c) => c.id === slug) ??
     null;
 
-  // Redirect back to Buddy Hub if roster loaded and slug is invalid
+  // Redirect back to Buddy Hub if no child is selected or slug is invalid/hidden
   useEffect(() => {
-    if (!loading && characters.length > 0 && !activeChar) {
+    if (!loading && (!child || (characters.length > 0 && !activeChar))) {
       navigate('/', { replace: true });
     }
-  }, [loading, characters.length, activeChar, navigate]);
+  }, [loading, child, characters.length, activeChar, navigate]);
 
   const subtitleMode: SubtitleMode = child?.subtitleMode ?? 'pinyin';
 

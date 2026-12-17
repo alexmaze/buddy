@@ -15,6 +15,10 @@ export const appConfigTable = sqliteTable('app_config', {
 export const childrenTable = sqliteTable('children', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
+  avatar: text('avatar').notNull().default('bear'),
+  themeColor: text('theme_color').notNull().default('#F59E0B'),
+  pinHash: text('pin_hash'),
+  hiddenCharacterIdsJson: text('hidden_character_ids_json').notNull().default('[]'),
   subtitleMode: text('subtitle_mode').notNull().default('pinyin'),
   singleSessionReminderMin: integer('single_session_reminder_min').notNull().default(20),
   dailyLimitMin: integer('daily_limit_min').notNull().default(45),

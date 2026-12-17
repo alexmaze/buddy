@@ -90,21 +90,41 @@ export function exportFullConfigBundle(db: BuddyDB, config: AppConfig): BuddyCon
     isActive: ch.isActive,
   }));
 
+  const charIdToSlug = new Map(charRows.map((ch) => [ch.id, ch.slug]));
+
   const childRows = db
     .select()
     .from(childrenTable)
     .orderBy(asc(childrenTable.createdAt))
     .all();
 
-  const children: ExportedChildConfig[] = childRows.map((c) => ({
-    id: c.id,
-    name: c.name,
-    subtitleMode: c.subtitleMode as 'pinyin' | 'hanzi' | 'hidden',
-    singleSessionReminderMin: c.singleSessionReminderMin,
-    dailyLimitMin: c.dailyLimitMin,
-    bedtimeStart: c.bedtimeStart,
-    bedtimeEnd: c.bedtimeEnd,
-  }));
+  const children: ExportedChildConfig[] = childRows.map((c) => {
+    let hiddenIds: string[] = [];
+    try {
+      const parsed = JSON.parse(c.hiddenCharacterIdsJson || '[]');
+      if (Array.isArray(parsed)) {
+        hiddenIds = parsed.filter((x): x is string => typeof x === 'string');
+      }
+    } catch {
+      hiddenIds = [];
+    }
+    const hiddenCharacterSlugs = hiddenIds
+      .map((id) => charIdToSlug.get(id))
+      .filter((s): s is string => Boolean(s));
+
+    return {
+      id: c.id,
+      name: c.name,
+      avatar: c.avatar || 'bear',
+      themeColor: c.themeColor || '#F59E0B',
+      hiddenCharacterSlugs,
+      subtitleMode: c.subtitleMode as 'pinyin' | 'hanzi' | 'hidden',
+      singleSessionReminderMin: c.singleSessionReminderMin,
+      dailyLimitMin: c.dailyLimitMin,
+      bedtimeStart: c.bedtimeStart,
+      bedtimeEnd: c.bedtimeEnd,
+    };
+  });
 
   return {
     schemaVersion: 1,
@@ -282,7 +302,17 @@ export function importFullConfigBundle(
     // 3. Children profiles & guardrails (safe upsert by id; never delete existing rows)
     if (options.importChildren && Array.isArray(bundle.children)) {
       const now = new Date().toISOString();
+      const allCharsNow = txDb
+        .select({ id: charactersTable.id, slug: charactersTable.slug })
+        .from(charactersTable)
+        .all();
+      const slugToCharId = new Map(allCharsNow.map((c) => [c.slug, c.id]));
+
       for (const child of bundle.children) {
+        const hiddenIds = (child.hiddenCharacterSlugs ?? [])
+          .map((slug) => slugToCharId.get(slug))
+          .filter((id): id is string => Boolean(id));
+
         const existing = txDb
           .select()
           .from(childrenTable)
@@ -294,6 +324,9 @@ export function importFullConfigBundle(
             .update(childrenTable)
             .set({
               name: child.name.trim(),
+              avatar: child.avatar || existing.avatar || 'bear',
+              themeColor: child.themeColor || existing.themeColor || '#F59E0B',
+              hiddenCharacterIdsJson: JSON.stringify(Array.from(new Set(hiddenIds))),
               subtitleMode: child.subtitleMode,
               singleSessionReminderMin: child.singleSessionReminderMin,
               dailyLimitMin: child.dailyLimitMin,
@@ -309,6 +342,10 @@ export function importFullConfigBundle(
             .values({
               id: child.id,
               name: child.name.trim(),
+              avatar: child.avatar || 'bear',
+              themeColor: child.themeColor || '#F59E0B',
+              pinHash: null,
+              hiddenCharacterIdsJson: JSON.stringify(Array.from(new Set(hiddenIds))),
               subtitleMode: child.subtitleMode,
               singleSessionReminderMin: child.singleSessionReminderMin,
               dailyLimitMin: child.dailyLimitMin,

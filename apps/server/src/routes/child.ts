@@ -10,25 +10,40 @@ import type {
   SubtitleMode,
 } from '@buddy/shared';
 import { SubtitleModeSchema } from '@buddy/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AppConfig } from '../config.js';
 import type { BuddyDB } from '../db/client.js';
 import { charactersTable, childrenTable, explorationCardsTable } from '../db/schema.js';
+import { verifySecret } from '../db/seed.js';
 import { requireFamilyAuth } from '../services/authService.js';
 import { getGuardrailStatus } from '../services/guardrailService.js';
 import { getOrCreateRelation, parseMemory } from '../services/memoryService.js';
+
+function parseHiddenCharacterIds(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: AppConfig): void {
   const auth = { preHandler: requireFamilyAuth(config) };
 
   app.get('/api/children', auth, async () => {
-    const rows = db.select().from(childrenTable).all();
+    const rows = db.select().from(childrenTable).orderBy(asc(childrenTable.createdAt)).all();
     const list: ChildProfileDTO[] = rows.map((c) => {
       const status = getGuardrailStatus(db, c.id);
       return {
         id: c.id,
         name: c.name,
+        avatar: c.avatar || 'bear',
+        themeColor: c.themeColor || '#F59E0B',
+        hasPin: Boolean(c.pinHash),
+        hiddenCharacterIds: parseHiddenCharacterIds(c.hiddenCharacterIdsJson),
         subtitleMode: c.subtitleMode as SubtitleMode,
         singleSessionReminderMin: c.singleSessionReminderMin,
         dailyLimitMin: c.dailyLimitMin,
@@ -39,6 +54,31 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
       };
     });
     return { children: list };
+  });
+
+  app.post('/api/children/:childId/verify-pin', auth, async (request, reply) => {
+    const { childId } = request.params as { childId: string };
+    const body = z
+      .object({ pin: z.string().regex(/^\d{4}$/, 'PIN 码必须是 4 位数字') })
+      .safeParse(request.body ?? {});
+    if (!body.success) {
+      return reply.status(400).send({ error: 'INVALID_PAYLOAD', message: '请输入 4 位数字 PIN 码' });
+    }
+
+    const child = db.select().from(childrenTable).where(eq(childrenTable.id, childId)).get();
+    if (!child) {
+      return reply.status(404).send({ error: 'CHILD_NOT_FOUND', message: '未找到该孩子档案' });
+    }
+
+    if (!child.pinHash) {
+      return { ok: true };
+    }
+
+    if (!verifySecret(body.data.pin, child.pinHash)) {
+      return reply.status(401).send({ error: 'INVALID_CHILD_PIN', message: 'PIN 码不正确，请重试' });
+    }
+
+    return { ok: true };
   });
 
   app.patch('/api/children/:childId/subtitle-mode', auth, async (request, reply) => {
@@ -54,13 +94,21 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
     return { ok: true, subtitleMode: body.data.subtitleMode };
   });
 
-  app.get('/api/children/:childId/characters', auth, async (request) => {
+  app.get('/api/children/:childId/characters', auth, async (request, reply) => {
     const { childId } = request.params as { childId: string };
+    const childRow = db.select().from(childrenTable).where(eq(childrenTable.id, childId)).get();
+    if (!childRow) {
+      return reply.status(404).send({ error: 'CHILD_NOT_FOUND' });
+    }
+    const hiddenSet = new Set(parseHiddenCharacterIds(childRow.hiddenCharacterIdsJson));
+
     const chars = db
       .select()
       .from(charactersTable)
       .where(eq(charactersTable.isActive, true))
-      .all();
+      .orderBy(asc(charactersTable.createdAt))
+      .all()
+      .filter((ch) => !hiddenSet.has(ch.id));
 
     const result: CharacterPublicDTO[] = chars.map((ch) => {
       const lore = JSON.parse(ch.loreJson) as CharacterLore;

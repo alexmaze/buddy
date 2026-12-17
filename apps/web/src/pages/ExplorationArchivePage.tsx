@@ -39,10 +39,10 @@ export function ExplorationArchivePage() {
     null;
 
   useEffect(() => {
-    if (!rosterLoading && characters.length > 0 && !activeChar) {
+    if (!rosterLoading && (!child || (characters.length > 0 && !activeChar))) {
       navigate('/', { replace: true });
     }
-  }, [rosterLoading, characters.length, activeChar, navigate]);
+  }, [rosterLoading, child, characters.length, activeChar, navigate]);
 
   const loadArchive = useCallback(async () => {
     if (!child || !activeChar) return;
