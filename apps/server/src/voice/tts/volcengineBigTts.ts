@@ -20,7 +20,7 @@ export interface VolcTtsConfig {
 }
 
 const DEFAULT_FINISH_TIMEOUT_MS = 20_000;
-const DEFAULT_FINISH_AUDIO_IDLE_MS = 4_000;
+const DEFAULT_FINISH_AUDIO_IDLE_MS = 6_000;
 
 function normalizeTtsConfig(input: AppConfig | VoiceModelStoredConfig | VolcTtsConfig): VolcTtsConfig {
   if ('volcSpeechApiKey' in input) {
@@ -73,6 +73,7 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
   private hasSentText = false;
   private hasReceivedAudio = false;
   private finishRequested = false;
+  private readonly outputFormat: 'pcm' | 'mp3';
   private pcmRemainder: Buffer = Buffer.alloc(0);
   private emitChain = Promise.resolve();
   private resolveDone!: () => void;
@@ -92,6 +93,7 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
   ) {
     this.finishTimeoutMs = config.finishTimeoutMs ?? DEFAULT_FINISH_TIMEOUT_MS;
     this.finishAudioIdleMs = config.finishAudioIdleMs ?? DEFAULT_FINISH_AUDIO_IDLE_MS;
+    this.outputFormat = options.format ?? 'pcm';
 
     this.donePromise = new Promise<void>((resolve, reject) => {
       this.resolveDone = resolve;
@@ -131,7 +133,7 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
           model_id: config.modelId,
           language_code: 'zh',
           output_format: {
-            format: 'pcm',
+            format: this.outputFormat,
             sample_rate: 24000,
           },
           voice_settings: {
@@ -146,7 +148,7 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
     });
 
     this.ws.on('message', (raw: Buffer) => {
-      if (this.isAborted) return;
+      if (this.isAborted || this.isClosed) return;
       let parsed: Tts3WsMessage;
       try {
         parsed = JSON.parse(raw.toString('utf-8')) as Tts3WsMessage;
@@ -165,19 +167,28 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
         if (this.finishRequested) {
           this.armAudioIdleTimer();
         }
-        const rawPcm = Buffer.from(parsed.audio, 'base64');
-        const merged =
-          this.pcmRemainder.length > 0 ? Buffer.concat([this.pcmRemainder, rawPcm]) : rawPcm;
-        const evenLen = merged.length - (merged.length % 2);
-        this.pcmRemainder = merged.length > evenLen ? merged.subarray(evenLen) : Buffer.alloc(0);
-        if (evenLen === 0) return;
-        const alignedPcm = merged.subarray(0, evenLen);
+        const rawBytes = Buffer.from(parsed.audio, 'base64');
+        let emitData: Buffer;
+        let mimeType: string;
+        if (this.outputFormat === 'mp3') {
+          if (rawBytes.length === 0) return;
+          emitData = rawBytes;
+          mimeType = 'audio/mpeg';
+        } else {
+          const merged =
+            this.pcmRemainder.length > 0 ? Buffer.concat([this.pcmRemainder, rawBytes]) : rawBytes;
+          const evenLen = merged.length - (merged.length % 2);
+          this.pcmRemainder = merged.length > evenLen ? merged.subarray(evenLen) : Buffer.alloc(0);
+          if (evenLen === 0) return;
+          emitData = merged.subarray(0, evenLen);
+          mimeType = 'audio/pcm;rate=24000';
+        }
         this.emitChain = this.emitChain
           .then(async () => {
             if (this.isAborted) return;
             await this.onChunk({
-              data: alignedPcm,
-              mimeType: 'audio/pcm;rate=24000',
+              data: emitData,
+              mimeType,
             });
           })
           .catch((err) => {
@@ -187,9 +198,21 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
       }
 
       if (parsed.event === 'final') {
-        if (parsed.reason === 'TTS_STREAM_FINAL_REASON_CLOSED' || parsed.is_final === true) {
+        // Seed-TTS 3.0 includes `is_final: true` on per-flush `TTS_STREAM_FINAL_REASON_FLUSHED`
+        // events as well as the terminal `TTS_STREAM_FINAL_REASON_CLOSED` event. Never close the
+        // stream on a flush boundary or all subsequent clauses will be cut off mid-sentence.
+        if (parsed.reason === 'TTS_STREAM_FINAL_REASON_FLUSHED') {
+          if (this.finishRequested && this.hasReceivedAudio) {
+            this.armAudioIdleTimer();
+          }
+          return;
+        }
+        if (
+          parsed.reason === 'TTS_STREAM_FINAL_REASON_CLOSED' ||
+          (this.finishRequested && parsed.is_final === true && !parsed.reason)
+        ) {
           this.completeNormally();
-        } else if (this.finishRequested && parsed.reason !== 'TTS_STREAM_FINAL_REASON_FLUSHED') {
+        } else if (this.finishRequested) {
           console.warn(
             `[VolcengineSeedTts3WsSession] Unexpected final event after close request: reason=${String(parsed.reason)}`,
           );

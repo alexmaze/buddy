@@ -885,12 +885,16 @@ export class VoiceSessionController {
     const isCurrentTurn = () =>
       !ttsController.signal.aborted && !sess.ended && sess.activeTurnId === turnId;
 
-    // Open a single persistent Seed-TTS 3.0 bidirectional WS stream for the entire turn
+    // Open a single persistent Seed-TTS 3.0 bidirectional WS stream for the entire turn.
+    // Prefer MP3 when the client supports streaming MP3 (~6x smaller than raw 24kHz PCM,
+    // dramatically reducing cross-border bandwidth & playback underruns).
+    const ttsFormat = this.capabilities.has('audio_mp3') ? 'mp3' : 'pcm';
     const ttsStream =
       sess.voiceRuntime.tts.mode === 'volcengine'
         ? sess.voiceRuntime.tts.openStream(
             {
               voiceId: sess.voiceId,
+              format: ttsFormat,
               speedRatio: guard.bedtimeActive
                 ? Math.max(0.7, sess.voiceRuntime.defaultSpeedRatio * 0.92)
                 : sess.voiceRuntime.defaultSpeedRatio,
@@ -916,7 +920,6 @@ export class VoiceSessionController {
         : null;
 
     let sentSpeakingState = false;
-    let flushedFirstClause = false;
     const result = await sess.agent.runTurn(cleaned, {
       onExpression: (expr) => {
         if (!isCurrentTurn()) return;
@@ -934,11 +937,11 @@ export class VoiceSessionController {
         sendEvent({ type: 'assistant.text.delta', delta });
         const sentences = chunker.push(delta);
         for (const s of sentences) {
-          // Only force-flush the very first clause for low TTFA; let Seed-TTS 3.0
-          // synthesize subsequent clauses continuously without mid-sentence stutters.
-          const shouldFlush = !flushedFirstClause;
-          flushedFirstClause = true;
-          ttsStream?.pushText(s, shouldFlush);
+          // Stream clauses directly without mid-turn `flush`: Seed-TTS 3.0 starts
+          // synthesizing on punctuation boundaries automatically, whereas sending
+          // `flush` mid-stream followed by more text + `close` can stall/drop
+          // subsequent clauses on the TTS server.
+          ttsStream?.pushText(s, false);
         }
       },
     });

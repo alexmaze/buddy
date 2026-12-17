@@ -1,5 +1,6 @@
 export interface TtsStreamSessionOptions {
   voiceId: string;
+  format?: 'pcm' | 'mp3';
   speedRatio?: number;
   volumeRatio?: number;
   pitch?: number;

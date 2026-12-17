@@ -103,6 +103,133 @@ describe('TTS finish idle timeout & text input turn interruption', () => {
     expect(elapsed).toBeLessThan(1_500);
   });
 
+  it('does not close the TTS stream prematurely when TTS_STREAM_FINAL_REASON_FLUSHED carries is_final=true', async () => {
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    wssServers.push(wss);
+    await new Promise<void>((resolve) => wss.once('listening', () => resolve()));
+    const address = wss.address();
+    if (!address || typeof address === 'string') {
+      throw new Error('Failed to bind ephemeral WS port');
+    }
+
+    wss.on('connection', (socket) => {
+      socket.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString('utf-8')) as { event?: string };
+        if (msg.event === 'init') {
+          socket.send(JSON.stringify({ event: 'ready' }));
+        } else if (msg.event === 'flush') {
+          // Real Seed-TTS 3.0 emits is_final: true on TTS_STREAM_FINAL_REASON_FLUSHED
+          socket.send(
+            JSON.stringify({
+              event: 'audio',
+              audio: Buffer.from([1, 2, 3, 4]).toString('base64'),
+            }),
+          );
+          socket.send(
+            JSON.stringify({
+              event: 'final',
+              reason: 'TTS_STREAM_FINAL_REASON_FLUSHED',
+              is_final: true,
+            }),
+          );
+        } else if (msg.event === 'close') {
+          setTimeout(() => {
+            if (socket.readyState !== 1) return;
+            socket.send(
+              JSON.stringify({
+                event: 'audio',
+                audio: Buffer.from([5, 6, 7, 8, 9, 10]).toString('base64'),
+              }),
+            );
+            socket.send(
+              JSON.stringify({
+                event: 'final',
+                reason: 'TTS_STREAM_FINAL_REASON_CLOSED',
+                is_final: true,
+              }),
+            );
+          }, 30);
+        }
+      });
+    });
+
+    const provider = new VolcengineBigTtsProvider({
+      apiKey: 'test-key',
+      baseUrl: `http://127.0.0.1:${address.port}`,
+      modelId: 'doubao-seed-tts-3.0',
+      finishTimeoutMs: 5_000,
+      finishAudioIdleMs: 1_000,
+    });
+
+    const receivedBytes: number[] = [];
+    const stream = provider.openStream({ voiceId: 'test_voice' }, (chunk) => {
+      receivedBytes.push(chunk.data.length);
+    });
+
+    stream.pushText('好呀，背诗我最拿手啦，', true);
+    await new Promise((r) => setTimeout(r, 40));
+    stream.pushText('床前明月光，疑是地上霜。', false);
+    await stream.finish();
+
+    expect(receivedBytes).toEqual([4, 6]);
+  });
+
+  it('streams MP3 chunks with audio/mpeg mimeType when format="mp3" is requested', async () => {
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    wssServers.push(wss);
+    await new Promise<void>((resolve) => wss.once('listening', () => resolve()));
+    const address = wss.address();
+    if (!address || typeof address === 'string') {
+      throw new Error('Failed to bind ephemeral WS port');
+    }
+
+    let requestedFormat: string | undefined;
+    wss.on('connection', (socket) => {
+      socket.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString('utf-8')) as {
+          event?: string;
+          output_format?: { format?: string };
+        };
+        if (msg.event === 'init') {
+          requestedFormat = msg.output_format?.format;
+          socket.send(JSON.stringify({ event: 'ready' }));
+        } else if (msg.event === 'close') {
+          // Odd-length MP3 buffer verifies MP3 path does not apply 2-byte PCM alignment slicing
+          socket.send(
+            JSON.stringify({
+              event: 'audio',
+              audio: Buffer.from([0xff, 0xf3, 0x84, 0xc4, 0x01]).toString('base64'),
+            }),
+          );
+          socket.send(
+            JSON.stringify({
+              event: 'final',
+              reason: 'TTS_STREAM_FINAL_REASON_CLOSED',
+              is_final: true,
+            }),
+          );
+        }
+      });
+    });
+
+    const provider = new VolcengineBigTtsProvider({
+      apiKey: 'test-key',
+      baseUrl: `http://127.0.0.1:${address.port}`,
+      modelId: 'doubao-seed-tts-3.0',
+    });
+
+    const chunks: Array<{ len: number; mimeType: string }> = [];
+    const stream = provider.openStream({ voiceId: 'test_voice', format: 'mp3' }, (chunk) => {
+      chunks.push({ len: chunk.data.length, mimeType: chunk.mimeType });
+    });
+
+    stream.pushText('你好呀！', false);
+    await stream.finish();
+
+    expect(requestedFormat).toBe('mp3');
+    expect(chunks).toEqual([{ len: 5, mimeType: 'audio/mpeg' }]);
+  });
+
   it('interruptActiveTurn immediately aborts a stuck TTS finish so the next text turn can run', async () => {
     const ctx = await createApp({ config: makeTestConfig(), forceMockAi: true });
     contexts.push(ctx);

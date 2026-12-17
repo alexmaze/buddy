@@ -364,7 +364,9 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
         sendWs({
           type: 'client.hello',
           clientType: 'web',
-          capabilities: ['audio_pcm16', 'pinyin_subtitle', 'svg_canvas'],
+          capabilities: PcmStreamPlayer.supportsStreamingMp3()
+            ? ['audio_mp3', 'audio_pcm16', 'pinyin_subtitle', 'svg_canvas']
+            : ['audio_pcm16', 'pinyin_subtitle', 'svg_canvas'],
         });
         sendWs({
           type: 'session.start',
@@ -451,13 +453,16 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
               } else if (recorderRef.current?.isOpen()) {
                 stopMicCapture();
               }
-              if (event.mimeType.startsWith('audio/pcm')) {
+              if (event.mimeType.startsWith('audio/mpeg')) {
+                playerRef.current?.enqueueBase64Mp3(event.data);
+              } else if (event.mimeType.startsWith('audio/pcm')) {
                 playerRef.current?.enqueueBase64Pcm(event.data, event.mimeType);
               }
               break;
             case 'assistant.done':
               if (ignoringTurnRef.current) break;
               assistantDoneRef.current = true;
+              playerRef.current?.markStreamEnd();
               setToolStatus(null);
               setSubtitleText(event.fullText);
               setExpression(event.expression);
