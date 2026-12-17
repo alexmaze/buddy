@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { WebSocketServer } from 'ws';
 import type { WsServerEvent } from '@buddy/shared';
 import { createApp, type BuddyAppContext } from '../app.js';
 import type { AppConfig } from '../config.js';
+import { childrenTable } from '../db/schema.js';
+import { getStoredModelSettings, saveModelSettings } from '../services/modelConfigService.js';
 import { VoiceSessionController } from '../services/voiceSessionController.js';
 import type { TTSProvider } from '../voice/interfaces.js';
 import { MockAsrProvider } from '../voice/mock/mockVoiceProviders.js';
@@ -293,5 +296,81 @@ describe('TTS finish idle timeout & text input turn interruption', () => {
     const doneEvents = events.filter((e) => e.type === 'assistant.done');
     expect(doneEvents).toHaveLength(1);
     expect(streamCount).toBe(2);
+  });
+
+  it('hot-switches TTS format between mp3 and pcm on the next turn and falls back to pcm when client lacks audio_mp3', async () => {
+    const config = makeTestConfig();
+    const ctx = await createApp({ config, forceMockAi: true });
+    contexts.push(ctx);
+
+    // Ensure bedtime guardrail does not lock the session after 2 turns when tests run late at night
+    ctx.dbHandle.db
+      .update(childrenTable)
+      .set({ tempExtensionUntil: new Date(Date.now() + 60 * 60 * 1000).toISOString() })
+      .where(eq(childrenTable.id, 'child_dabao'))
+      .run();
+
+    const requestedFormats: Array<'mp3' | 'pcm' | undefined> = [];
+    const capturingTts: TTSProvider = {
+      mode: 'volcengine',
+      openStream(options, onChunk) {
+        requestedFormats.push(options.format);
+        const mimeType = options.format === 'mp3' ? 'audio/mpeg' : 'audio/pcm;rate=24000';
+        return {
+          pushText() {},
+          async finish() {
+            await onChunk({ data: Buffer.from([1, 2, 3, 4]), mimeType });
+          },
+          abort() {},
+        };
+      },
+    };
+
+    const realResolveVoice = ctx.modelResolver.resolveVoice.bind(ctx.modelResolver);
+    vi.spyOn(ctx.modelResolver, 'resolveVoice').mockImplementation(() => ({
+      ...realResolveVoice(),
+      asr: new MockAsrProvider(),
+      tts: capturingTts,
+    }));
+
+    const events: WsServerEvent[] = [];
+    const controller = new VoiceSessionController({
+      db: ctx.dbHandle.db,
+      modelResolver: ctx.modelResolver,
+      runtime: ctx.aiRuntime,
+      sendEvent: (ev) => events.push(ev),
+      logger: { info() {}, warn() {}, error() {} },
+    });
+
+    // Client supports streaming MP3
+    controller.setClientHello('web', ['audio_mp3', 'audio_pcm16', 'pinyin_subtitle', 'svg_canvas']);
+    await controller.startSession('child_dabao', 'char_doraemon');
+
+    // Turn 1: default config is mp3 -> uses mp3
+    await controller.handleTextInput('你好');
+    expect(requestedFormats).toEqual(['mp3']);
+
+    // Parent toggles ttsAudioFormat to pcm while session is still open
+    const stored = getStoredModelSettings(ctx.dbHandle.db, config);
+    saveModelSettings(ctx.dbHandle.db, config, {
+      providers: stored.providers,
+      slots: stored.slots,
+      voice: { ...stored.voice, ttsAudioFormat: 'pcm' },
+    });
+
+    // Turn 2: immediately switches to pcm without reconnecting
+    await controller.handleTextInput('再聊一句');
+    expect(requestedFormats).toEqual(['mp3', 'pcm']);
+
+    // Parent toggles back to mp3, but client does NOT support audio_mp3 -> falls back to pcm
+    saveModelSettings(ctx.dbHandle.db, config, {
+      providers: stored.providers,
+      slots: stored.slots,
+      voice: { ...stored.voice, ttsAudioFormat: 'mp3' },
+    });
+    controller.setClientHello('web', ['audio_pcm16', 'pinyin_subtitle', 'svg_canvas']);
+
+    await controller.handleTextInput('测试降级');
+    expect(requestedFormats).toEqual(['mp3', 'pcm', 'pcm']);
   });
 });

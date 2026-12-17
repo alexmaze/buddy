@@ -104,6 +104,9 @@ export const CustomVoicePresetSchema = z.object({
 });
 export type CustomVoicePreset = z.infer<typeof CustomVoicePresetSchema>;
 
+export const TtsAudioFormatSchema = z.enum(['mp3', 'pcm']);
+export type TtsAudioFormat = z.infer<typeof TtsAudioFormatSchema>;
+
 export const VoiceModelConfigInputSchema = z.object({
   enabled: z.boolean().default(true),
   provider: z.literal('volcengine').default('volcengine'),
@@ -114,6 +117,7 @@ export const VoiceModelConfigInputSchema = z.object({
   asrResourceId: z.string().max(200).default('volc.seedasr.sauc.duration'),
   ttsBaseUrl: z.string().max(500).default('https://voice.cn-beijing.volces.com/api/v3'),
   ttsModelId: z.string().max(200).default('doubao-seed-tts-3.0'),
+  ttsAudioFormat: TtsAudioFormatSchema.default('mp3'),
   defaultSpeedRatio: z.number().min(0.5).max(2.0).default(1.0),
   defaultVolumeRatio: z.number().min(0.1).max(2.0).default(1.0),
   customVoices: z
@@ -135,6 +139,7 @@ export interface VoiceModelStoredConfig {
   asrResourceId: string;
   ttsBaseUrl: string;
   ttsModelId: string;
+  ttsAudioFormat: TtsAudioFormat;
   defaultSpeedRatio: number;
   defaultVolumeRatio: number;
   customVoices: CustomVoicePreset[];
@@ -149,6 +154,7 @@ export interface VoiceModelPublicDTO {
   asrResourceId: string;
   ttsBaseUrl: string;
   ttsModelId: string;
+  ttsAudioFormat: TtsAudioFormat;
   defaultSpeedRatio: number;
   defaultVolumeRatio: number;
   customVoices: CustomVoicePreset[];

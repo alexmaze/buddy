@@ -9,6 +9,7 @@ import type {
   ModelSlotId,
   ModelThinkingFormat,
   ModelThinkingLevel,
+  TtsAudioFormat,
   VoiceConnectionTestResultDTO,
 } from '@buddy/shared';
 import {
@@ -75,6 +76,7 @@ interface EditableVoice {
   asrResourceId: string;
   ttsBaseUrl: string;
   ttsModelId: string;
+  ttsAudioFormat: TtsAudioFormat;
   defaultSpeedRatio: number;
   defaultVolumeRatio: number;
   customVoices: CustomVoicePreset[];
@@ -301,6 +303,7 @@ function toEditableVoice(settings: ModelSettingsPublicDTO): EditableVoice {
     asrResourceId: settings.voice.asrResourceId,
     ttsBaseUrl: settings.voice.ttsBaseUrl,
     ttsModelId: settings.voice.ttsModelId,
+    ttsAudioFormat: settings.voice.ttsAudioFormat ?? 'mp3',
     defaultSpeedRatio: settings.voice.defaultSpeedRatio,
     defaultVolumeRatio: settings.voice.defaultVolumeRatio,
     customVoices: (settings.voice.customVoices ?? []).map((v) => ({
@@ -543,7 +546,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
 
       if (preview.mode === 'volcengine' && preview.audioBase64) {
         setVoicePreviewState('playing');
-        voicePcmPlayerRef.current?.enqueueBase64Pcm(
+        voicePcmPlayerRef.current?.playBase64Audio(
           preview.audioBase64,
           preview.mimeType ?? 'audio/pcm;rate=24000',
         );
@@ -666,6 +669,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           asrResourceId: voice.asrResourceId.trim(),
           ttsBaseUrl: voice.ttsBaseUrl.trim(),
           ttsModelId: voice.ttsModelId.trim(),
+          ttsAudioFormat: voice.ttsAudioFormat,
           defaultSpeedRatio: Number.isFinite(voice.defaultSpeedRatio)
             ? voice.defaultSpeedRatio
             : 1.0,
@@ -1667,11 +1671,71 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           </div>
 
           {/* Group 3: Playback parameters */}
-          <div className="rounded-2xl border border-white/90 bg-white/75 p-4 shadow-2xs space-y-3 dark:border-slate-700/70 dark:bg-slate-800/70">
+          <div className="rounded-2xl border border-white/90 bg-white/75 p-4 shadow-2xs space-y-4 dark:border-slate-700/70 dark:bg-slate-800/70">
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
               <Volume2 className="h-3.5 w-3.5 text-amber-500" />
               默认播报参数
             </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                语音传输格式（TTS 编码）
+              </div>
+              <div className="grid max-w-lg grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => updateVoice({ ttsAudioFormat: 'mp3' })}
+                  className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                    voice.ttsAudioFormat === 'mp3'
+                      ? 'border-amber-400 bg-amber-50/90 text-amber-950 shadow-2xs dark:border-amber-500/60 dark:bg-amber-500/15 dark:text-amber-100'
+                      : 'border-slate-200/80 bg-white/70 text-slate-600 hover:border-slate-300 dark:border-slate-700/70 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:border-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                    <span>MP3（推荐）</span>
+                    {voice.ttsAudioFormat === 'mp3' && (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-300 bg-white/80 text-[10px] text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-200"
+                      >
+                        当前
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    体积小约 6 倍，弱网/跨区更流畅；不支持流式 MP3 的设备自动降级为 PCM
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateVoice({ ttsAudioFormat: 'pcm' })}
+                  className={`rounded-xl border px-3 py-2.5 text-left transition cursor-pointer ${
+                    voice.ttsAudioFormat === 'pcm'
+                      ? 'border-amber-400 bg-amber-50/90 text-amber-950 shadow-2xs dark:border-amber-500/60 dark:bg-amber-500/15 dark:text-amber-100'
+                      : 'border-slate-200/80 bg-white/70 text-slate-600 hover:border-slate-300 dark:border-slate-700/70 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:border-slate-600'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs font-semibold">
+                    <span>PCM（低延迟兼容）</span>
+                    {voice.ttsAudioFormat === 'pcm' && (
+                      <Badge
+                        variant="outline"
+                        className="border-amber-300 bg-white/80 text-[10px] text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-200"
+                      >
+                        当前
+                      </Badge>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    24kHz 原始音频直出，无解码缓冲、兼容性最高，带宽占用略高
+                  </p>
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                保存后对儿童端下一轮对话与后台音色试听立即生效，无需刷新孩子端页面。
+              </p>
+            </div>
+
             <div className="grid max-w-md grid-cols-2 gap-3">
               <label className="space-y-1 text-xs font-medium text-slate-600 dark:text-slate-300">
                 <span>默认语速 (0.5 ~ 2.0)</span>

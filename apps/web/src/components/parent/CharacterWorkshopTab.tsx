@@ -198,7 +198,7 @@ export function CharacterWorkshopTab({
 
         if (preview.mode === 'volcengine' && preview.audioBase64) {
           setVoicePreviewState('playing');
-          pcmPlayerRef.current?.enqueueBase64Pcm(
+          pcmPlayerRef.current?.playBase64Audio(
             preview.audioBase64,
             preview.mimeType ?? 'audio/pcm;rate=24000',
           );

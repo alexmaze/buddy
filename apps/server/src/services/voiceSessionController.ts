@@ -886,9 +886,13 @@ export class VoiceSessionController {
       !ttsController.signal.aborted && !sess.ended && sess.activeTurnId === turnId;
 
     // Open a single persistent Seed-TTS 3.0 bidirectional WS stream for the entire turn.
-    // Prefer MP3 when the client supports streaming MP3 (~6x smaller than raw 24kHz PCM,
-    // dramatically reducing cross-border bandwidth & playback underruns).
-    const ttsFormat = this.capabilities.has('audio_mp3') ? 'mp3' : 'pcm';
+    // Read the admin-configured audio format from the in-memory model config cache so
+    // toggling MP3/PCM in the parent console takes effect on the very next turn with zero
+    // extra DB latency. When MP3 is configured but the client doesn't support streaming MP3,
+    // automatically fall back to raw 24kHz PCM.
+    const configuredFormat = this.deps.modelResolver?.getConfiguredTtsAudioFormat() ?? 'mp3';
+    const ttsFormat =
+      configuredFormat === 'mp3' && this.capabilities.has('audio_mp3') ? 'mp3' : 'pcm';
     const ttsStream =
       sess.voiceRuntime.tts.mode === 'volcengine'
         ? sess.voiceRuntime.tts.openStream(

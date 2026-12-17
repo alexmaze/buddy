@@ -77,6 +77,7 @@ describe('Real-time streaming ASR partial transcripts', () => {
         asrResourceId: 'volc.seedasr.sauc.duration',
         ttsBaseUrl: 'https://voice.cn-beijing.volces.com/api/v3',
         ttsModelId: 'doubao-seed-tts-3.0',
+        ttsAudioFormat: 'mp3',
         defaultSpeedRatio: 1,
         defaultVolumeRatio: 1,
         customVoices: [],

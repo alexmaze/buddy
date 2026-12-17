@@ -2,6 +2,7 @@ import {
   CharacterModelOverrideSchema,
   CustomVoicePresetSchema,
   ModelSlotConfigSchema,
+  TtsAudioFormatSchema,
   type CharacterModelOverrideConfig,
   type CustomVoicePreset,
   type ModelProviderPublicDTO,
@@ -10,6 +11,7 @@ import {
   type ModelSettingsUpdateInput,
   type ModelSlotConfig,
   type ModelSlotId,
+  type TtsAudioFormat,
   type VoiceModelPublicDTO,
   type VoiceModelStoredConfig,
 } from '@buddy/shared';
@@ -20,6 +22,21 @@ import { appConfigTable } from '../db/schema.js';
 
 export const MODEL_CONFIG_DB_KEY = 'model_config_v1';
 export const DEFAULT_VOLC_PROVIDER_ID = 'volcengine-ark';
+
+const storedModelSettingsCache = new WeakMap<object, StoredModelSettings>();
+
+function getModelSettingsCacheKey(db: BuddyDB): object {
+  const drizzleDb = db as unknown as {
+    $client?: object;
+    session?: { client?: object };
+  };
+  const client = drizzleDb.$client ?? drizzleDb.session?.client;
+  return client && typeof client === 'object' ? client : (db as unknown as object);
+}
+
+export function invalidateModelSettingsCache(db: BuddyDB): void {
+  storedModelSettingsCache.delete(getModelSettingsCacheKey(db));
+}
 
 export interface StoredModelSettings {
   providers: ModelProviderStoredConfig[];
@@ -131,6 +148,7 @@ export function buildDefaultStoredModelSettings(config: AppConfig): StoredModelS
       asrResourceId: config.volcAsrResourceId,
       ttsBaseUrl: config.volcTtsBaseUrl,
       ttsModelId: config.volcTtsModelId,
+      ttsAudioFormat: 'mp3',
       defaultSpeedRatio: 1.0,
       defaultVolumeRatio: 1.0,
       customVoices: [],
@@ -152,6 +170,12 @@ export function parseCharacterModelOverride(
 }
 
 export function getStoredModelSettings(db: BuddyDB, config: AppConfig): StoredModelSettings {
+  const cacheKey = getModelSettingsCacheKey(db);
+  const cached = storedModelSettingsCache.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const defaults = buildDefaultStoredModelSettings(config);
   const row = db
     .select()
@@ -160,6 +184,7 @@ export function getStoredModelSettings(db: BuddyDB, config: AppConfig): StoredMo
     .get();
 
   if (!row) {
+    storedModelSettingsCache.set(cacheKey, defaults);
     return defaults;
   }
 
@@ -200,6 +225,10 @@ export function getStoredModelSettings(db: BuddyDB, config: AppConfig): StoredMo
       }
       return out;
     };
+    const parseTtsAudioFormat = (rawFormat: unknown): TtsAudioFormat => {
+      const res = TtsAudioFormatSchema.safeParse(rawFormat);
+      return res.success ? res.data : defaults.voice.ttsAudioFormat;
+    };
     const voice: VoiceModelStoredConfig = rawVoice
       ? {
           enabled: rawVoice.enabled !== false,
@@ -209,6 +238,7 @@ export function getStoredModelSettings(db: BuddyDB, config: AppConfig): StoredMo
           asrResourceId: rawVoice.asrResourceId || defaults.voice.asrResourceId,
           ttsBaseUrl: rawVoice.ttsBaseUrl || defaults.voice.ttsBaseUrl,
           ttsModelId: rawVoice.ttsModelId || defaults.voice.ttsModelId,
+          ttsAudioFormat: parseTtsAudioFormat(rawVoice.ttsAudioFormat),
           defaultSpeedRatio:
             typeof rawVoice.defaultSpeedRatio === 'number'
               ? rawVoice.defaultSpeedRatio
@@ -221,7 +251,7 @@ export function getStoredModelSettings(db: BuddyDB, config: AppConfig): StoredMo
         }
       : defaults.voice;
 
-    return {
+    const result: StoredModelSettings = {
       providers,
       slots: {
         companion: { ...mergeSlot('companion'), enabled: true },
@@ -233,7 +263,10 @@ export function getStoredModelSettings(db: BuddyDB, config: AppConfig): StoredMo
       },
       voice,
     };
+    storedModelSettingsCache.set(cacheKey, result);
+    return result;
   } catch {
+    storedModelSettingsCache.set(cacheKey, defaults);
     return defaults;
   }
 }
@@ -291,6 +324,7 @@ export function saveModelSettings(
       asrResourceId: input.voice.asrResourceId.trim(),
       ttsBaseUrl: input.voice.ttsBaseUrl.trim(),
       ttsModelId: input.voice.ttsModelId.trim(),
+      ttsAudioFormat: input.voice.ttsAudioFormat ?? existing.voice.ttsAudioFormat ?? 'mp3',
       defaultSpeedRatio: input.voice.defaultSpeedRatio,
       defaultVolumeRatio: input.voice.defaultVolumeRatio,
       customVoices: (input.voice.customVoices ?? []).map((v) => ({
@@ -317,6 +351,7 @@ export function saveModelSettings(
     })
     .run();
 
+  storedModelSettingsCache.set(getModelSettingsCacheKey(db), nextStored);
   return nextStored;
 }
 
@@ -405,6 +440,7 @@ export function toPublicModelSettingsDTO(
     asrResourceId: stored.voice.asrResourceId,
     ttsBaseUrl: stored.voice.ttsBaseUrl,
     ttsModelId: stored.voice.ttsModelId,
+    ttsAudioFormat: stored.voice.ttsAudioFormat,
     defaultSpeedRatio: stored.voice.defaultSpeedRatio,
     defaultVolumeRatio: stored.voice.defaultVolumeRatio,
     customVoices: stored.voice.customVoices,

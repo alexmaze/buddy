@@ -98,6 +98,57 @@ export class PcmStreamPlayer {
     return this.ctx;
   }
 
+  /**
+   * Plays a single complete base64 audio buffer (e.g. admin voice preview) in either
+   * MP3 (`audio/mpeg`) or raw PCM (`audio/pcm`). For complete MP3 blobs, uses a direct
+   * Blob URL on the HTMLAudioElement so playback works on every browser including older
+   * iOS Safari without requiring MediaSource Extensions.
+   */
+  playBase64Audio(base64Data: string, mimeType: string): void {
+    if (mimeType.startsWith('audio/mpeg')) {
+      const bytes = base64ToUint8Array(base64Data);
+      if (bytes.byteLength === 0) {
+        this.onDrained();
+        return;
+      }
+      this.unlock();
+      const audioEl = this.audioEl;
+      if (!audioEl) {
+        this.onDrained();
+        return;
+      }
+      const gen = this.generation;
+      this.cleanupMp3Session();
+      this.mp3Active = true;
+      this.mp3StreamEnded = true;
+      this.mp3PlayStarted = true;
+
+      audioEl.onended = () => {
+        if (this.generation !== gen) return;
+        this.cleanupMp3Session();
+        this.onDrained();
+      };
+      audioEl.onerror = () => {
+        if (this.generation !== gen) return;
+        this.cleanupMp3Session();
+        this.onDrained();
+      };
+
+      const objectUrl = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }));
+      this.mp3ObjectUrl = objectUrl;
+      audioEl.src = objectUrl;
+      void audioEl.play().catch(() => {
+        if (this.generation !== gen) return;
+        this.cleanupMp3Session();
+        this.onDrained();
+      });
+      return;
+    }
+
+    this.enqueueBase64Pcm(base64Data, mimeType);
+    this.markStreamEnd();
+  }
+
   enqueueBase64Mp3(base64Data: string): void {
     const bytes = base64ToUint8Array(base64Data);
     if (bytes.byteLength === 0) return;

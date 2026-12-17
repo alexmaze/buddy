@@ -26,6 +26,7 @@ import {
 } from './mcpConfigService.js';
 import {
   getStoredModelSettings,
+  invalidateModelSettingsCache,
   parseCharacterModelOverride,
   saveModelSettings,
 } from './modelConfigService.js';
@@ -150,6 +151,7 @@ export function exportFullConfigBundle(db: BuddyDB, config: AppConfig): BuddyCon
         asrResourceId: storedModels.voice.asrResourceId,
         ttsBaseUrl: storedModels.voice.ttsBaseUrl,
         ttsModelId: storedModels.voice.ttsModelId,
+        ttsAudioFormat: storedModels.voice.ttsAudioFormat,
         defaultSpeedRatio: storedModels.voice.defaultSpeedRatio,
         defaultVolumeRatio: storedModels.voice.defaultVolumeRatio,
         customVoices: storedModels.voice.customVoices,
@@ -180,9 +182,10 @@ export function importFullConfigBundle(
 ): ConfigImportResultDTO {
   const { bundle, options } = req;
 
-  return db.transaction((tx) => {
-    const txDb = tx as unknown as BuddyDB;
-    let importedModelSettings = false;
+  try {
+    const result = db.transaction((tx) => {
+      const txDb = tx as unknown as BuddyDB;
+      let importedModelSettings = false;
     let importedMcpSettings = false;
     let charactersUpdated = 0;
     let charactersCreated = 0;
@@ -360,14 +363,22 @@ export function importFullConfigBundle(
       }
     }
 
-    return {
-      ok: true,
-      importedModelSettings,
-      importedMcpSettings,
-      charactersUpdated,
-      charactersCreated,
-      childrenUpdated,
-      childrenCreated,
-    };
-  });
+      return {
+        ok: true as const,
+        importedModelSettings,
+        importedMcpSettings,
+        charactersUpdated,
+        charactersCreated,
+        childrenUpdated,
+        childrenCreated,
+      };
+    });
+    if (result.importedModelSettings) {
+      invalidateModelSettingsCache(db);
+    }
+    return result;
+  } catch (err) {
+    invalidateModelSettingsCache(db);
+    throw err;
+  }
 }

@@ -127,38 +127,42 @@ describe('Character Voice Preview', () => {
     expect(customBody.text).toBe('你好呀，我是恐龙博士！');
   });
 
-  it('streams and returns base64 PCM audio in live volcengine mode', async () => {
+  it('streams and returns base64 audio following configured ttsAudioFormat (mp3/pcm) in live volcengine mode', async () => {
     const { ctx, headers } = await bootApp();
 
     const chunk1 = Buffer.from([1, 2, 3, 4]);
     const chunk2 = Buffer.from([5, 6, 7, 8]);
     let capturedVoiceId = '';
     let capturedText = '';
+    const capturedFormats: Array<'pcm' | 'mp3' | undefined> = [];
 
     const fakeLiveTts: TTSProvider = {
       mode: 'volcengine',
       openStream(options, onChunk) {
         capturedVoiceId = options.voiceId;
+        capturedFormats.push(options.format);
+        const mime = options.format === 'mp3' ? 'audio/mpeg' : 'audio/pcm;rate=24000';
         return {
           pushText(text) {
             capturedText += text;
           },
           async finish() {
-            await onChunk({ data: chunk1, mimeType: 'audio/pcm;rate=24000' });
-            await onChunk({ data: chunk2, mimeType: 'audio/pcm;rate=24000' });
+            await onChunk({ data: chunk1, mimeType: mime });
+            await onChunk({ data: chunk2, mimeType: mime });
           },
           abort() {},
         };
       },
     };
 
-    const baseVoice = ctx.modelResolver.resolveVoice();
-    vi.spyOn(ctx.modelResolver, 'resolveVoice').mockReturnValue({
-      ...baseVoice,
+    const realResolveVoice = ctx.modelResolver.resolveVoice.bind(ctx.modelResolver);
+    vi.spyOn(ctx.modelResolver, 'resolveVoice').mockImplementation(() => ({
+      ...realResolveVoice(),
       tts: fakeLiveTts,
-    });
+    }));
 
-    const res = await ctx.app.inject({
+    // Default ttsAudioFormat is mp3
+    const mp3Res = await ctx.app.inject({
       method: 'POST',
       url: '/api/parent/characters/voice-preview',
       headers,
@@ -167,15 +171,70 @@ describe('Character Voice Preview', () => {
         text: '你好呀，我是神探迈克狐！',
       },
     });
-    expect(res.statusCode).toBe(200);
-    const body = res.json<CharacterVoicePreviewDTO>();
-    expect(body.mode).toBe('volcengine');
-    expect(body.voiceId).toBe('multi_male_shaonianzixin_v3_uranus_bigtts');
-    expect(body.text).toBe('你好呀，我是神探迈克狐！');
-    expect(body.mimeType).toBe('audio/pcm;rate=24000');
-    expect(body.audioBase64).toBe(Buffer.concat([chunk1, chunk2]).toString('base64'));
+    expect(mp3Res.statusCode).toBe(200);
+    const mp3Body = mp3Res.json<CharacterVoicePreviewDTO>();
+    expect(mp3Body.mode).toBe('volcengine');
+    expect(mp3Body.voiceId).toBe('multi_male_shaonianzixin_v3_uranus_bigtts');
+    expect(mp3Body.text).toBe('你好呀，我是神探迈克狐！');
+    expect(mp3Body.mimeType).toBe('audio/mpeg');
+    expect(mp3Body.audioBase64).toBe(Buffer.concat([chunk1, chunk2]).toString('base64'));
     expect(capturedVoiceId).toBe('multi_male_shaonianzixin_v3_uranus_bigtts');
     expect(capturedText).toBe('你好呀，我是神探迈克狐！');
+
+    // Switch ttsAudioFormat to pcm via parent model settings API
+    const getRes = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/parent/model-settings',
+      headers,
+    });
+    const current = getRes.json<ModelSettingsPublicDTO>();
+    expect(current.voice.ttsAudioFormat).toBe('mp3');
+
+    const updateRes = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/parent/model-settings',
+      headers,
+      payload: {
+        providers: current.providers.map((p) => ({
+          id: p.id,
+          name: p.name,
+          api: p.api,
+          baseUrl: p.baseUrl,
+          thinkingFormat: p.thinkingFormat,
+          headers: p.headers,
+          enabled: p.enabled,
+        })),
+        slots: current.slots,
+        voice: {
+          enabled: current.voice.enabled,
+          provider: current.voice.provider,
+          asrEndpoint: current.voice.asrEndpoint,
+          asrResourceId: current.voice.asrResourceId,
+          ttsBaseUrl: current.voice.ttsBaseUrl,
+          ttsModelId: current.voice.ttsModelId,
+          ttsAudioFormat: 'pcm',
+          defaultSpeedRatio: current.voice.defaultSpeedRatio,
+          defaultVolumeRatio: current.voice.defaultVolumeRatio,
+          customVoices: current.voice.customVoices,
+        },
+      },
+    });
+    expect(updateRes.statusCode).toBe(200);
+    expect(updateRes.json<ModelSettingsPublicDTO>().voice.ttsAudioFormat).toBe('pcm');
+
+    const pcmRes = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/parent/characters/voice-preview',
+      headers,
+      payload: {
+        voiceId: 'multi_male_shaonianzixin_v3_uranus_bigtts',
+        text: '测试 PCM 试听',
+      },
+    });
+    expect(pcmRes.statusCode).toBe(200);
+    const pcmBody = pcmRes.json<CharacterVoicePreviewDTO>();
+    expect(pcmBody.mimeType).toBe('audio/pcm;rate=24000');
+    expect(capturedFormats).toEqual(['mp3', 'pcm']);
   });
 
   it('persists customVoices in model settings, rejects duplicates, and exports them', async () => {
@@ -212,6 +271,7 @@ describe('Character Voice Preview', () => {
           asrResourceId: initial.voice.asrResourceId,
           ttsBaseUrl: initial.voice.ttsBaseUrl,
           ttsModelId: initial.voice.ttsModelId,
+          ttsAudioFormat: 'pcm',
           defaultSpeedRatio: initial.voice.defaultSpeedRatio,
           defaultVolumeRatio: initial.voice.defaultVolumeRatio,
           customVoices: [
@@ -251,6 +311,7 @@ describe('Character Voice Preview', () => {
           asrResourceId: initial.voice.asrResourceId,
           ttsBaseUrl: initial.voice.ttsBaseUrl,
           ttsModelId: initial.voice.ttsModelId,
+          ttsAudioFormat: 'pcm',
           defaultSpeedRatio: initial.voice.defaultSpeedRatio,
           defaultVolumeRatio: initial.voice.defaultVolumeRatio,
           customVoices: [
@@ -269,7 +330,10 @@ describe('Character Voice Preview', () => {
       headers,
     });
     expect(exportRes.statusCode).toBe(200);
-    const bundle = exportRes.json<{ modelSettings?: { voice?: { customVoices?: unknown[] } } }>();
+    const bundle = exportRes.json<{
+      modelSettings?: { voice?: { customVoices?: unknown[]; ttsAudioFormat?: string } };
+    }>();
+    expect(bundle.modelSettings?.voice?.ttsAudioFormat).toBe('pcm');
     expect(bundle.modelSettings?.voice?.customVoices).toEqual([
       { id: 'S_story_sister_01', label: '温柔故事姐姐', hint: '适合睡前故事' },
       { id: 'ICL_robot_doc_02', label: '硬核机械博士', hint: '' },

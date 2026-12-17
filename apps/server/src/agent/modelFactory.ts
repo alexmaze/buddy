@@ -432,6 +432,10 @@ export class ModelRuntimeResolver {
       : voiceRuntime;
   }
 
+  getConfiguredTtsAudioFormat(): 'mp3' | 'pcm' {
+    return getStoredModelSettings(this.db, this.config).voice.ttsAudioFormat;
+  }
+
   async testModelConnection(params: {
     slotId?: ModelSlotId;
     providerId?: string;

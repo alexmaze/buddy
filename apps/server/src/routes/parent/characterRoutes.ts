@@ -184,10 +184,12 @@ export function registerParentCharacterRoutes(ctx: ParentRouteContext): void {
 
     try {
       const chunks: Buffer[] = [];
-      let mimeType = 'audio/pcm;rate=24000';
+      const ttsFormat = voiceRuntime.config.ttsAudioFormat ?? 'mp3';
+      let mimeType = ttsFormat === 'mp3' ? 'audio/mpeg' : 'audio/pcm;rate=24000';
       const session = voiceRuntime.tts.openStream(
         {
           voiceId,
+          format: ttsFormat,
           speedRatio: voiceRuntime.config.defaultSpeedRatio,
           volumeRatio: voiceRuntime.config.defaultVolumeRatio,
           signal: abortController.signal,
