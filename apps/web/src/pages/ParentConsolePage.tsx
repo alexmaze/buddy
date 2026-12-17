@@ -271,7 +271,6 @@ export function ParentConsolePage({
         if (seq !== loadSeqRef.current) return;
 
         const resolvedChildId = dash.child.id;
-        setSelectedChildId(resolvedChildId);
         writeParentSelectedChildId(resolvedChildId);
 
         const [alertRes, charRes, modelRes, mcpRes] = await Promise.all([
@@ -289,6 +288,9 @@ export function ParentConsolePage({
         setMcpSettings(mcpRes);
         setDebugEnabled(Boolean(dash.debugPanelEnabled));
         onDebugPanelEnabledChange?.(Boolean(dash.debugPanelEnabled));
+        if (resolvedChildId !== selectedChildId) {
+          setSelectedChildId(resolvedChildId);
+        }
       } catch (err) {
         if (seq !== loadSeqRef.current) return;
         const msg = err instanceof Error ? err.message : '加载家长控制台失败';

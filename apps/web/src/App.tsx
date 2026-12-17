@@ -99,7 +99,9 @@ export function App() {
   const showDebugPanel = debugPanelEnabled && !isMobile;
 
   const persistPinToken = useCallback((token: string) => {
-    setParentPinToken(token);
+    // Only update api.ts module cache + sessionStorage; do NOT call setParentPinToken here,
+    // because sliding PIN refresh fires on every parent API response and changing the pinToken
+    // prop would re-trigger ParentConsolePage's loadAll effect in an infinite loop.
     setActiveParentPinToken(token);
     try {
       sessionStorage.setItem(PARENT_PIN_STORAGE_KEY, token);
