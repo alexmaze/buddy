@@ -2,13 +2,21 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { WsServerEvent } from '@buddy/shared';
+import { createAssistantMessageEventStream, type AssistantMessage } from '@mariozechner/pi-ai';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { BuddyModelRuntime } from '../agent/modelFactory.js';
 import { listManagerMessages, runManagerChatTurn } from '../agent/managerAgent.js';
 import { createApp, type BuddyAppContext } from '../app.js';
 import type { AppConfig } from '../config.js';
 import { getOrCreateRelation, parseMemory } from '../services/memoryService.js';
 import { buildCompanionSystemPrompt } from '../services/promptBuilder.js';
-import { wrapSandboxedHtml } from '../services/visualGenerator.js';
+import {
+  deriveCanvasTitle,
+  extractPartialHtmlFragment,
+  generateInteractiveCanvas,
+  isExplicitDrawRequest,
+  wrapSandboxedHtml,
+} from '../services/visualGenerator.js';
 import { VoiceSessionController } from '../services/voiceSessionController.js';
 import {
   appendWhisperProgress,
@@ -73,7 +81,181 @@ describe('Phase 1b Feature Invariants', () => {
     expect(safe).toContain('<svg viewBox="0 0 100 100">');
   });
 
-  it('generates async HTML+SVG canvas, saves exploration cards, and isolates archives per character', async () => {
+  it('extracts safe partial HTML fragments for live streaming previews and strips incomplete scripts/tags', () => {
+    // Still inside <style> -> null (do not flash unstyled/empty page)
+    expect(extractPartialHtmlFragment('```html\n<style>.box { color: red;')).toBeNull();
+
+    // Styled HTML arrived, trailing incomplete tag & <script> stripped
+    const partial = extractPartialHtmlFragment(
+      '```html\n<style>.box{padding:8px}</style><div class="stage"><p>太阳系行星对比</p></div><script>const x = 1',
+    );
+    expect(partial).toContain('<style>.box{padding:8px}</style>');
+    expect(partial).toContain('<div class="stage"><p>太阳系行星对比</p></div>');
+    expect(partial).not.toContain('<script');
+
+    // Dangling unclosed tag at the end is trimmed
+    const trimmed = extractPartialHtmlFragment(
+      '<div class="panel"><p>第一段原理说明文字足够长</p></div><div class="next',
+    );
+    expect(trimmed).toBe('<div class="panel"><p>第一段原理说明文字足够长</p></div>');
+  });
+
+  it('detects explicit draw requests and derives a canvas title without false positives', () => {
+    for (const yes of ['画个小猫咪', '画一只小猫咪', '帮我画一只小猫咪', '给我画个太阳系', '画出来', '画给我看', '画一下火山', '做个图']) {
+      expect(isExplicitDrawRequest(yes)).toBe(true);
+    }
+    for (const no of ['今天天气真好', '我们聊聊小猫吧', '我想学画画', '这幅画真好看', '画画真好玩', '你会画画吗', '我今天画了一幅画']) {
+      expect(isExplicitDrawRequest(no)).toBe(false);
+    }
+
+    expect(deriveCanvasTitle('画个小猫咪')).toBe('小猫咪');
+    expect(deriveCanvasTitle('帮我画一只小猫咪')).toBe('小猫咪');
+    expect(deriveCanvasTitle('给我画个太阳系')).toBe('太阳系');
+    // No subject in the request: fall back to a neutral title
+    expect(deriveCanvasTitle('画出来')).toBe('画布');
+  });
+
+  it('opens the canvas server-side when an explicit draw request produced no tool call', async () => {
+    const config = makeTestConfig(createTempUploads());
+    const ctx = await createApp({ config, forceMockAi: true });
+    contexts.push(ctx);
+
+    const events: WsServerEvent[] = [];
+    const controller = new VoiceSessionController({
+      db: ctx.dbHandle.db,
+      runtime: ctx.aiRuntime,
+      voiceProviders: createVoiceProviders(config, true),
+      sendEvent: (ev) => events.push(ev),
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+
+    await controller.startSession('child_dabao', 'char_doraemon');
+    // The mock companion never calls tools, so the safety net must open the canvas itself
+    await controller.handleTextInput('画个小猫咪');
+    await new Promise((r) => setTimeout(r, 80));
+
+    const loadingEv = events.find((e) => e.type === 'canvas.loading');
+    expect(loadingEv).toBeDefined();
+    if (loadingEv?.type === 'canvas.loading') {
+      expect(loadingEv.title).toBe('小猫咪');
+    }
+    expect(events.some((e) => e.type === 'canvas.ready')).toBe(true);
+    await controller.finalize();
+  });
+
+  it('does not open a canvas for ordinary chat that never asked for a drawing', async () => {
+    const config = makeTestConfig(createTempUploads());
+    const ctx = await createApp({ config, forceMockAi: true });
+    contexts.push(ctx);
+
+    const events: WsServerEvent[] = [];
+    const controller = new VoiceSessionController({
+      db: ctx.dbHandle.db,
+      runtime: ctx.aiRuntime,
+      voiceProviders: createVoiceProviders(config, true),
+      sendEvent: (ev) => events.push(ev),
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+
+    await controller.startSession('child_dabao', 'char_doraemon');
+    await controller.handleTextInput('我今天画了一幅画，画画真好玩');
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(events.some((e) => e.type === 'canvas.loading')).toBe(false);
+    await controller.finalize();
+  });
+
+  it('reports thinking/drawing phases and provider-exact tokens for a live canvas stream', async () => {
+    const config = makeTestConfig(createTempUploads());
+    const ctx = await createApp({ config, forceMockAi: true });
+    contexts.push(ctx);
+
+    const progress: Array<{ phase: string; outputTokens: number }> = [];
+    const partials: string[] = [];
+    const fakeRuntime = {
+      model: { api: 'openai-completions', provider: 'test', id: 'test-model' },
+      streamFn: () => {
+        const stream = createAssistantMessageEventStream();
+        const makeMsg = (
+          content: Array<
+            { type: 'text'; text: string } | { type: 'thinking'; thinking: string }
+          >,
+          output: number,
+        ): AssistantMessage => ({
+          role: 'assistant' as const,
+          content,
+          api: 'openai-completions' as const,
+          provider: 'test',
+          model: 'test-model',
+          usage: {
+            input: 10,
+            output,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 10 + output,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: 'stop' as const,
+          timestamp: Date.now(),
+        });
+        void (async () => {
+          const initial = makeMsg([], 0);
+          stream.push({ type: 'start', partial: initial });
+          stream.push({ type: 'thinking_start', contentIndex: 0, partial: initial });
+          // Progress is throttled to ~200ms, so pause before the reasoning chunk lands
+          await new Promise((r) => setTimeout(r, 260));
+          const thinkingMsg = makeMsg([{ type: 'thinking', thinking: '先想版式' }], 3);
+          stream.push({
+            type: 'thinking_delta',
+            contentIndex: 0,
+            delta: '先想版式',
+            partial: thinkingMsg,
+          });
+          stream.push({ type: 'thinking_end', contentIndex: 0, content: '先想版式', partial: thinkingMsg });
+
+          const code = '<style>.a{color:red}</style><div class="a"><p>火山喷发时会喷出岩浆和火山灰</p></div>';
+          const codeMsg = makeMsg([{ type: 'thinking', thinking: '先想版式' }, { type: 'text', text: code }], 42);
+          stream.push({ type: 'text_start', contentIndex: 1, partial: codeMsg });
+          stream.push({ type: 'text_delta', contentIndex: 1, delta: code, partial: codeMsg });
+          stream.push({ type: 'text_end', contentIndex: 1, content: code, partial: codeMsg });
+          stream.push({ type: 'done', reason: 'stop', message: codeMsg });
+          stream.end(codeMsg);
+        })();
+        return stream;
+      },
+      getApiKey: () => 'test-key',
+      mode: 'live' as const,
+      thinkingLevel: 'off' as const,
+      providerName: 'test',
+      slotId: 'visual_canvas' as const,
+    };
+
+    const result = await generateInteractiveCanvas(
+      fakeRuntime as unknown as BuddyModelRuntime,
+      {
+        title: '火山喷发',
+        intent: '画一个可以拨弄的小装置',
+        conversation: [{ role: 'user', content: '火山为什么会喷发呀' }],
+      },
+      {
+        onProgress: (p) => progress.push(p),
+        onPartialHtml: (html) => partials.push(html),
+      },
+    );
+
+    expect(progress.map((p) => p.phase)).toEqual(['thinking', 'thinking', 'drawing']);
+    expect(progress[1]!.outputTokens).toBeGreaterThan(0);
+    expect(progress[2]!.outputTokens).toBeGreaterThan(progress[1]!.outputTokens);
+    expect(partials).toHaveLength(1);
+    expect(partials[0]).toContain('火山喷发时会喷出岩浆和火山灰');
+    expect(partials[0]).toContain("default-src 'none'");
+    // Provider-reported usage wins over the streaming estimate
+    expect(result.outputTokens).toBe(42);
+    expect(result.tokensExact).toBe(true);
+    expect(result.htmlContent).toContain('<div class="a">');
+  });
+
+  it('streams canvas phase/token progress, saves cards, and isolates archives per character', async () => {
     const config = makeTestConfig(createTempUploads());
     const ctx = await createApp({ config, forceMockAi: true });
     contexts.push(ctx);
@@ -89,6 +271,7 @@ describe('Phase 1b Feature Invariants', () => {
     });
 
     await controller.startSession('child_dabao', 'char_mike_fox');
+    await controller.handleTextInput('火山为什么会喷发呀');
     await controller.handleRequestDraw('火山为什么会喷发');
 
     // Wait briefly for async canvas.ready
@@ -98,9 +281,22 @@ describe('Phase 1b Feature Invariants', () => {
     const readyEv = events.find((e) => e.type === 'canvas.ready');
     expect(loadingEv).toBeDefined();
     expect(readyEv).toBeDefined();
+
+    // Phase progress must go thinking -> drawing before ready, with a non-decreasing token count
+    const progressEvents = events.filter((e) => e.type === 'canvas.progress');
+    expect(progressEvents.length).toBeGreaterThanOrEqual(2);
+    const phases = progressEvents.map((e) => (e.type === 'canvas.progress' ? e.phase : null));
+    expect(phases[0]).toBe('thinking');
+    expect(phases).toContain('drawing');
+    const tokenSeries = progressEvents.map((e) =>
+      e.type === 'canvas.progress' ? e.outputTokens : -1,
+    );
+    expect(tokenSeries.every((n, i) => i === 0 || n >= tokenSeries[i - 1]!)).toBe(true);
+
     if (readyEv?.type === 'canvas.ready') {
-      expect(readyEv.htmlContent).toContain('<svg');
       expect(readyEv.htmlContent).toContain("default-src 'none'");
+      expect(readyEv.outputTokens).toBeGreaterThan(0);
+      expect(readyEv.tokensExact).toBe(false);
       controller.handleSaveCard(readyEv.diagramId);
     }
 
@@ -192,7 +388,7 @@ describe('Phase 1b Feature Invariants', () => {
       dailyLimitWrapup: false,
     });
     expect(prompt).toContain('这周多鼓励他勇敢克服怕黑');
-    expect(prompt).toContain('open_science_canvas');
+    expect(prompt).toContain('open_canvas');
 
     // Appending progress never auto-completes the whisper
     appendWhisperProgress(db, ultraW.id, {

@@ -103,22 +103,22 @@ export interface AuditMessageDTO {
   createdAt: string;
 }
 
-export const CanvasVisualTypeSchema = z.enum([
-  'diagram',
-  'comparison',
-  'story',
-  'interactive',
-]);
-export type CanvasVisualType = z.infer<typeof CanvasVisualTypeSchema>;
+export const CanvasPhaseSchema = z.enum(['thinking', 'drawing', 'done']);
+export type CanvasPhase = z.infer<typeof CanvasPhaseSchema>;
 
 export interface CanvasStateDTO {
   diagramId: string;
   title: string;
-  summary: string;
-  visualType: CanvasVisualType;
   status: 'generating' | 'ready' | 'failed';
+  /** Fine-grained drawing stage shown in the canvas header while generating. */
+  phase?: CanvasPhase;
+  /** Cumulative output tokens of the canvas model (estimated while streaming, exact on finish). */
+  outputTokens?: number;
+  /** Whether `outputTokens` comes from the provider's real usage report. */
+  tokensExact?: boolean;
+  /** Epoch ms when drawing started, used for the elapsed-time readout. */
+  startedAtMs?: number;
   htmlContent?: string;
-  quizQuestion?: string;
   savedCardId?: string;
   errorMessage?: string;
 }

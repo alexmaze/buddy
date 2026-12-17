@@ -583,8 +583,8 @@ export function ChildChatPage() {
       {/* Main Stage (Locked to remaining viewport height, never causes page scroll) */}
       <main
         className={cn(
-          'mx-auto flex min-h-0 w-full flex-1 flex-col items-center gap-3 px-4 py-1 sm:gap-4 sm:px-6 sm:py-2',
-          session.canvas ? 'max-w-6xl' : 'max-w-3xl',
+          'mx-auto flex min-h-0 w-full flex-1 flex-col items-center py-1 sm:gap-4 sm:px-6 sm:py-2',
+          session.canvas ? 'max-w-6xl gap-1.5 px-1 sm:gap-4 sm:px-6' : 'max-w-3xl gap-3 px-4',
         )}
       >
         {session.guardrailNotice && (
@@ -595,9 +595,9 @@ export function ChildChatPage() {
         )}
 
         {session.canvas ? (
-          <div className="flex min-h-0 w-full flex-1 flex-col gap-2.5 lg:grid lg:grid-cols-[260px_1fr] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch lg:gap-4">
+          <div className="flex min-h-0 w-full flex-1 flex-col gap-1.5 lg:grid lg:grid-cols-[260px_1fr] lg:grid-rows-[minmax(0,1fr)] lg:items-stretch lg:gap-4">
             {/* Mobile compact companion + subtitle strip */}
-            <div className="flex shrink-0 items-start gap-2.5 rounded-2xl border border-white/90 bg-white/85 px-3 py-2 shadow-xs backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 lg:hidden">
+            <div className="flex shrink-0 items-start gap-2 rounded-2xl border border-white/90 bg-white/85 px-2.5 py-1.5 shadow-xs backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 lg:hidden">
               <CharacterAvatar
                 slug={activeChar.slug}
                 name={activeChar.name}
@@ -625,7 +625,7 @@ export function ChildChatPage() {
                   </p>
                 )}
                 <PinyinSubtitle
-                  text={session.subtitleText || '点一点下面的互动科普图试试看！'}
+                  text={session.subtitleText || '看下面的画布，点一点试试看！'}
                   mode={subtitleMode}
                   compact
                   align="left"

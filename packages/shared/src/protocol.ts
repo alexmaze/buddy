@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CanvasVisualTypeSchema, CharacterExpressionSchema } from './types.js';
+import { CanvasPhaseSchema, CharacterExpressionSchema } from './types.js';
 
 export const ClientCapabilitySchema = z.enum([
   'audio_pcm16',
@@ -119,17 +119,26 @@ export const WsServerEventSchema = z.discriminatedUnion('type', [
     type: z.literal('canvas.loading'),
     diagramId: z.string(),
     title: z.string(),
-    summary: z.string(),
-    visualType: CanvasVisualTypeSchema,
+  }),
+  z.object({
+    type: z.literal('canvas.progress'),
+    diagramId: z.string(),
+    phase: CanvasPhaseSchema,
+    outputTokens: z.number().int().nonnegative(),
+    tokensExact: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal('canvas.partial'),
+    diagramId: z.string(),
+    htmlContent: z.string(),
   }),
   z.object({
     type: z.literal('canvas.ready'),
     diagramId: z.string(),
     title: z.string(),
-    summary: z.string(),
-    visualType: CanvasVisualTypeSchema,
     htmlContent: z.string(),
-    quizQuestion: z.string().optional(),
+    outputTokens: z.number().int().nonnegative(),
+    tokensExact: z.boolean(),
   }),
   z.object({
     type: z.literal('canvas.error'),

@@ -363,7 +363,7 @@ describe('Remote MCP Tools Configuration & Client Integration', () => {
       tools: [
         { name: 'search', description: 'Search A', inputSchema: { type: 'object', properties: {} } },
         {
-          name: 'open_science_canvas',
+          name: 'open_canvas',
           description: 'Collides with builtin',
           inputSchema: { type: 'object', properties: {} },
         },
@@ -383,8 +383,8 @@ describe('Remote MCP Tools Configuration & Client Integration', () => {
     const names = tools.map((t) => t.name);
     expect(names).toContain('mcp_srv-a_search');
     expect(names).toContain('mcp_srv-b_search');
-    expect(names).toContain('mcp_srv-a_open_science_canvas');
-    expect(names).not.toContain('open_science_canvas');
+    expect(names).toContain('mcp_srv-a_open_canvas');
+    expect(names).not.toContain('open_canvas');
 
     expect(inferChildFriendlyToolStatus('web_search')).toBe('正在查资料...');
     expect(inferChildFriendlyToolStatus('get_weather')).toBe('正在看看天气...');

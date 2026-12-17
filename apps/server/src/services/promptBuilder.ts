@@ -22,6 +22,8 @@ export interface BuildPromptInput {
   activeWhispers?: WhisperTaskDTO[];
   enableCanvasTool?: boolean;
   enableExternalTools?: boolean;
+  /** Child explicitly asked for a drawing in this turn: the companion must call open_canvas. */
+  forceCanvasDraw?: boolean;
   environment?: CompanionEnvironmentContext;
   bedtimeWrapup: boolean;
   dailyLimitWrapup: boolean;
@@ -105,12 +107,15 @@ export function buildCompanionSystemPrompt(input: BuildPromptInput): string {
     }
   }
 
-  // Optional interactive science canvas tool guidance (Phase 1b)
+  // Optional free-form canvas tool guidance
   if (input.enableCanvasTool) {
     lines.push('');
-    lines.push('=== 四、边聊边画图工具（open_science_canvas） ===');
-    lines.push('- 当对方问到科学原理、自然现象、对比类或具象科普问题（如“为什么天空是蓝色的”“火山为什么喷发”“恐龙有多大”），或者明确要求“画给我看”时，请调用 open_science_canvas 工具展开互动科普画布。');
-    lines.push('- 调用工具时只需填写简洁的标题、摘要和 2~4 条关键知识点即可，绝不要在语音正文里念出代码或生硬播报工具名；普通日常闲聊时不要随意呼出画布。');
+    lines.push('=== 四、边聊边画工具（open_canvas） ===');
+    lines.push('- 【硬性规则】你自己没有画笔，不能用语音“画”任何东西。只有调用 open_canvas 工具，画布才会真正出现；不调用工具就绝对不要说你画了、画好了、画完啦。');
+    lines.push('- 对方明确说“画给我看 / 画出来 / 画个… / 做个图”时，必须调用 open_canvas。');
+    lines.push('- 其他时候，只要你觉得把正在聊的内容画出来会更直观、更有趣（比如一个画面、一个小装置、一段分镜、一张对比），就可以主动调用它；纯情绪倾诉或日常闲聊不必画。');
+    lines.push('- 调用时只填一个简短标题和一句你想画什么（可留空），画什么、怎么画由画布自己决定；绝不要在语音正文里念出代码或工具名。');
+    lines.push('- 调用工具后，你可以顺口说一句“画布开始画啦，我们一起看”，但不要提前描述画面细节——你还没看到画布画了什么。');
   }
 
   // Optional external MCP tools guidance (e.g. web search, weather, encyclopedia)
@@ -145,6 +150,15 @@ export function buildCompanionSystemPrompt(input: BuildPromptInput): string {
   } else if (input.dailyLimitWrapup) {
     lines.push('');
     lines.push('【防沉迷护眼引导】今天一起聊的时间已经很充足了！请使用 [expr:comforting] 或 [expr:happy]，用符合你角色性格与口吻的方式提醒对方让眼睛休息一下、去喝口水或活动活动，约定下次再继续。');
+  }
+
+  // Last word of the prompt (so it outranks bedtime/anti-addiction wrap-up): the child
+  // explicitly asked for a drawing in this turn, so the companion must really call the tool.
+  if (input.forceCanvasDraw) {
+    lines.push('');
+    lines.push('【本轮必须画画布（优先级最高）】');
+    lines.push('- 对方这一句明确要求你画东西。本轮必须先调用 open_canvas（标题填对方想画的内容），画布才会真正出现；即使到了休息时间也要先画。');
+    lines.push('- 不要只用语音描述画面，也不要说“画好了 / 画完啦”——你还没调用工具时什么都没画。');
   }
 
   return lines.join('\n');

@@ -314,7 +314,7 @@ export function formatClientDeviceSummary(
     return 'ESP32 智能硬件端（纯语音交互，无大屏画布）';
   }
   if (capSet.has('svg_canvas')) {
-    return '网页/平板端（支持语音、字幕与互动科普画布）';
+    return '网页/平板端（支持语音、字幕与互动画布）';
   }
   return '网页端（支持语音与文字交互）';
 }

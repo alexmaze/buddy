@@ -337,11 +337,12 @@ async function summarizeManagerTurns(
 
   let output = '';
   try {
-    output = await runTextCompletion(compactorRuntime, {
+    const completion = await runTextCompletion(compactorRuntime, {
       sessionId: `compact_mgr_${crypto.randomUUID()}`,
       systemPrompt: COMPACTION_SYSTEM_PROMPT,
       prompt,
     });
+    output = completion.text;
   } catch {
     return null;
   }

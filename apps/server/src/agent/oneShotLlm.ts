@@ -5,6 +5,20 @@ export interface TextCompletionOptions {
   sessionId: string;
   systemPrompt: string;
   prompt: string;
+  /** Fired for every streamed text chunk (visible answer output). */
+  onDelta?: (delta: string, accumulated: string) => void;
+  /** Fired for every streamed reasoning chunk (only when the model thinks before answering). */
+  onThinkingDelta?: (delta: string, accumulated: string) => void;
+}
+
+export interface TextCompletionResult {
+  text: string;
+  thinking: string;
+  /**
+   * Provider-reported output token count when available (streamed `usage` chunk or
+   * final assistant message), otherwise `null` so callers can keep their estimate.
+   */
+  outputTokens: number | null;
 }
 
 /**
@@ -15,8 +29,9 @@ export interface TextCompletionOptions {
 export async function runTextCompletion(
   runtime: BuddyModelRuntime,
   options: TextCompletionOptions,
-): Promise<string> {
+): Promise<TextCompletionResult> {
   let output = '';
+  let thinking = '';
   const agent = new Agent({
     sessionId: options.sessionId,
     initialState: {
@@ -31,8 +46,14 @@ export async function runTextCompletion(
   });
 
   const unsub = agent.subscribe((ev) => {
-    if (ev.type === 'message_update' && ev.assistantMessageEvent.type === 'text_delta') {
-      output += ev.assistantMessageEvent.delta;
+    if (ev.type !== 'message_update') return;
+    const streamEvent = ev.assistantMessageEvent;
+    if (streamEvent.type === 'text_delta') {
+      output += streamEvent.delta;
+      options.onDelta?.(streamEvent.delta, output);
+    } else if (streamEvent.type === 'thinking_delta') {
+      thinking += streamEvent.delta;
+      options.onThinkingDelta?.(streamEvent.delta, thinking);
     }
   });
 
@@ -43,13 +64,22 @@ export async function runTextCompletion(
   }
 
   const lastMsg = agent.state.messages[agent.state.messages.length - 1] as
-    | { role?: string; stopReason?: string; errorMessage?: string }
+    | { role?: string; stopReason?: string; errorMessage?: string; usage?: { output?: number } }
     | undefined;
   if (lastMsg?.role === 'assistant' && lastMsg.stopReason === 'error') {
     throw new Error(lastMsg.errorMessage || '模型调用返回错误');
   }
 
-  return output;
+  const reportedUsage =
+    lastMsg?.role === 'assistant' && typeof lastMsg.usage?.output === 'number'
+      ? lastMsg.usage.output
+      : null;
+
+  return {
+    text: output,
+    thinking,
+    outputTokens: reportedUsage && reportedUsage > 0 ? reportedUsage : null,
+  };
 }
 
 function findBalancedJsonObjects(text: string): string[] {

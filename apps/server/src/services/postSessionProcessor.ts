@@ -171,7 +171,7 @@ export async function processCompletedSession(
   const sessionTimeHint = buildPostSessionTimeHint(db, session.startedAt);
   const timePrefix = sessionTimeHint ? `${sessionTimeHint}\n\n` : '';
 
-  const rawResponse = await runTextCompletion(runtime, {
+  const { text: rawResponse } = await runTextCompletion(runtime, {
     sessionId: `post_${sessionId}`,
     systemPrompt: ANALYZER_SYSTEM_PROMPT,
     prompt: `${timePrefix}请分析以下对话并输出 JSON：\n\n${transcript}${existingMemHint}${whisperHint}`,

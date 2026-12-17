@@ -234,11 +234,12 @@ ${idea}
 
   let rawOutput = '';
   try {
-    rawOutput = await runTextCompletion(runtime, {
+    const completion = await runTextCompletion(runtime, {
       sessionId: `char_gen_${Date.now()}`,
       systemPrompt: CHARACTER_GENERATOR_SYSTEM_PROMPT,
       prompt: userPrompt,
     });
+    rawOutput = completion.text;
   } catch (err) {
     const reason = err instanceof Error ? err.message : '模型调用超时或中断';
     throw new CharacterGenerationError(

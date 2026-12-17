@@ -117,7 +117,7 @@ describe('Automatic Context Manager (pi-agent-core)', () => {
           {
             type: 'toolCall',
             id: 'tc_1',
-            name: 'open_science_canvas',
+            name: 'open_canvas',
             arguments: { title: '火山喷发原理' },
           },
         ],
@@ -138,7 +138,7 @@ describe('Automatic Context Manager (pi-agent-core)', () => {
       {
         role: 'toolResult',
         toolCallId: 'tc_1',
-        toolName: 'open_science_canvas',
+        toolName: 'open_canvas',
         content: [{ type: 'text', text: '画布已开始后台绘制' }],
         isError: false,
         timestamp: 4,

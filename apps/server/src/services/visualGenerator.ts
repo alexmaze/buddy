@@ -3,21 +3,65 @@ import path from 'node:path';
 import type {
   AvatarGenerationPreviewDTO,
   AvatarSvgDraft,
-  CanvasVisualType,
   CharacterExpression,
   CharacterLore,
 } from '@buddy/shared';
+import { estimateTextTokens } from '../agent/contextManager.js';
 import type { BuddyModelRuntime } from '../agent/modelFactory.js';
 import { parseJsonObject, runTextCompletion } from '../agent/oneShotLlm.js';
 
+export interface CanvasConversationTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface CanvasGenerationInput {
   title: string;
-  visualType: CanvasVisualType;
-  summary: string;
-  keyPoints: string[];
-  quizQuestion?: string;
-  themeColor: string;
-  accentColor: string;
+  /** One-line creative intent from the companion (may be empty). */
+  intent?: string;
+  /** Recent raw conversation turns so the model can decide what and how to draw. */
+  conversation: CanvasConversationTurn[];
+}
+
+export interface CanvasProgress {
+  phase: 'thinking' | 'drawing';
+  /** Cumulative output tokens so far (reasoning + visible code), estimated while streaming. */
+  outputTokens: number;
+}
+
+export interface CanvasGenerationOptions {
+  onPartialHtml?: (htmlContent: string) => void;
+  onProgress?: (progress: CanvasProgress) => void;
+}
+
+export interface CanvasGenerationResult {
+  htmlContent: string;
+  /** Final cumulative output token count (provider-reported when available). */
+  outputTokens: number;
+  tokensExact: boolean;
+}
+
+const EXPLICIT_DRAW_REQUEST_RE =
+  /(帮我|给我|替我|请你?|麻烦你?|想让你|想看你)?画(给我|出来|一下|一[个只张条幅朵颗台辆艘座顶间片把份群]|个|张|只|条|幅)|做个图|做张图/;
+
+/**
+ * Conservative detector for "the child explicitly asked for a drawing". Only used to nudge
+ * the companion model; it still makes the final call on whether to open the canvas.
+ */
+export function isExplicitDrawRequest(text: string): boolean {
+  return EXPLICIT_DRAW_REQUEST_RE.test(text);
+}
+
+/** Turns an utterance like "帮我画一只小猫咪" into a short canvas title ("小猫咪"). */
+export function deriveCanvasTitle(utterance: string): string {
+  const cleaned = utterance
+    .replace(/[\s，。！？,.!?~～]/g, '')
+    .replace(/^(我想让你|我想看|想让你|想看|请你|麻烦你|帮我|给我|替我|你|再|快)+/, '')
+    .replace(/^(画给我看|画出来|画一[下个只张条幅朵颗台辆艘座顶间片把份群]|画个|画张|画只|画条|画幅|画)/, '')
+    .replace(/(给我看看|给我看|看看吧|看看|好不好|好吗|吧|呗|呀|啊|哦|呢)+$/, '');
+  // Pure "draw it" requests carry no subject; the conversation tells the model what to draw.
+  if (!cleaned || /^[画做图来]/.test(cleaned)) return '画布';
+  return (cleaned || utterance).slice(0, 14) || '画布';
 }
 
 const STRICT_SANDBOX_CSP =
@@ -32,14 +76,11 @@ function escapeHtml(str: string): string {
 }
 
 /**
- * Wraps an inner HTML/SVG fragment inside a self-contained HTML5 document with a strict
- * zero-network CSP so it can safely render inside <iframe sandbox="allow-scripts">.
+ * Wraps an inner HTML fragment inside a self-contained HTML5 document with a strict
+ * zero-network CSP and only the bare minimum base styles (reset, system font, theme-aware
+ * neutral palette). Layout, colors and components are entirely up to the model.
  */
-export function wrapSandboxedHtml(
-  innerHtml: string,
-  title: string,
-  themeColor = '#3B9EFF',
-): string {
+export function wrapSandboxedHtml(innerHtml: string, title: string): string {
   // Strip external resource tags & external URLs while preserving standard SVG xmlns
   const cleaned = innerHtml
     .replace(/<(iframe|object|embed|base|link|meta)\b[^>]*>/gi, '')
@@ -51,43 +92,55 @@ export function wrapSandboxedHtml(
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <meta http-equiv="Content-Security-Policy" content="${STRICT_SANDBOX_CSP}" />
 <title>${escapeHtml(title)}</title>
 <style>
-  * { box-sizing: border-box; }
+  :root {
+    --bg: #FFFFFF;
+    --ink: #18181B;
+    --muted: #71717A;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111318;
+      --ink: #F4F4F5;
+      --muted: #A1A1AA;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #111318;
+    --ink: #F4F4F5;
+    --muted: #A1A1AA;
+    color-scheme: dark;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
   html, body {
     margin: 0;
     padding: 0;
     width: 100%;
     min-height: 100%;
-    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    background: linear-gradient(145deg, #FFFDF7 0%, #FFF7E8 100%);
-    color: #2D3748;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 15px;
+    line-height: 1.6;
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    -webkit-text-size-adjust: 100%;
     overflow-x: hidden;
   }
   .canvas-root {
-    padding: 16px 20px 20px;
+    width: 100%;
     max-width: 820px;
     margin: 0 auto;
+    padding: 8px 10px 12px;
   }
-  .canvas-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 12px;
-    border-radius: 999px;
-    background: ${themeColor}1A;
-    color: ${themeColor};
-    font-size: 13px;
-    font-weight: 700;
-    margin-bottom: 10px;
+  @media (min-width: 640px) {
+    .canvas-root { padding: 14px 18px 18px; }
   }
-  svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
-  @media print {
-    body { background: #ffffff !important; }
-    button { display: none !important; }
-  }
+  svg, canvas { max-width: 100%; height: auto; display: block; margin: 0 auto; }
 </style>
 </head>
 <body>
@@ -98,97 +151,47 @@ ${cleaned}
 </html>`;
 }
 
-function buildFallbackInteractiveCard(input: CanvasGenerationInput): string {
-  const pointsHtml = input.keyPoints
-    .slice(0, 4)
-    .map(
-      (pt, idx) => `
-      <div class="kp-card" onclick="selectPoint(${idx})" id="kp-${idx}" style="cursor:pointer;padding:12px 14px;border-radius:16px;background:#fff;border:2px solid ${idx === 0 ? input.themeColor : '#F1E8D8'};transition:all .2s ease;box-shadow:0 3px 10px rgba(0,0,0,0.04);">
-        <div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;color:#1F2937;">
-          <span style="width:24px;height:24px;border-radius:999px;background:${input.themeColor};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:13px;">${idx + 1}</span>
-          <span>${escapeHtml(pt)}</span>
-        </div>
-      </div>`,
-    )
-    .join('\n');
-
-  const quizHtml = input.quizQuestion
-    ? `<div style="margin-top:16px;padding:14px 16px;border-radius:18px;background:#FEF9E7;border:2px dashed #F5C451;">
-        <div style="font-weight:700;color:#9A6700;font-size:15px;">🌟 小小思考题</div>
-        <div style="margin-top:6px;font-size:15px;color:#374151;">${escapeHtml(input.quizQuestion)}</div>
-      </div>`
-    : '';
-
+/**
+ * Deterministic local fallback used in mock mode or when the model output is unusable.
+ * Deliberately plain: the real canvas is whatever the model designs.
+ */
+function buildFallbackCanvas(input: CanvasGenerationInput): string {
+  const lastUser = [...input.conversation].reverse().find((t) => t.role === 'user')?.content;
+  const lead = input.intent?.trim() || lastUser?.trim() || input.title;
   const inner = `
-  <div class="canvas-badge">✨ 科学探索图鉴</div>
-  <h2 style="margin:0 0 8px;font-size:22px;color:#1F2937;">${escapeHtml(input.title)}</h2>
-  <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#4B5563;">${escapeHtml(input.summary)}</p>
-  <svg viewBox="0 0 640 210" xmlns="http://www.w3.org/2000/svg" style="border-radius:20px;background:linear-gradient(180deg,#EBF5FF 0%,#FFFDF7 100%);border:2px solid #E5EEF9;margin-bottom:14px;">
-    <defs>
-      <radialGradient id="sunGlow" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stop-color="${input.accentColor}" stop-opacity="0.95"/>
-        <stop offset="100%" stop-color="${input.accentColor}" stop-opacity="0"/>
-      </radialGradient>
-    </defs>
-    <circle cx="550" cy="52" r="46" fill="url(#sunGlow)">
-      <animate attributeName="r" values="42;50;42" dur="3.5s" repeatCount="indefinite"/>
-    </circle>
-    <circle cx="550" cy="52" r="22" fill="${input.accentColor}"/>
-    <rect x="36" y="42" width="160" height="122" rx="22" fill="#FFFFFF" stroke="${input.themeColor}" stroke-width="3"/>
-    <text x="116" y="92" text-anchor="middle" font-size="34">🔍</text>
-    <text x="116" y="132" text-anchor="middle" font-size="16" font-weight="700" fill="#1F2937">观察现象</text>
-    <path d="M206 103 L246 103" stroke="${input.themeColor}" stroke-width="4" stroke-linecap="round" stroke-dasharray="6 6">
-      <animate attributeName="stroke-dashoffset" values="12;0" dur="1.2s" repeatCount="indefinite"/>
-    </path>
-    <rect x="256" y="42" width="160" height="122" rx="22" fill="#FFFFFF" stroke="${input.themeColor}" stroke-width="3"/>
-    <text x="336" y="92" text-anchor="middle" font-size="34">💡</text>
-    <text x="336" y="132" text-anchor="middle" font-size="16" font-weight="700" fill="#1F2937">科学原理</text>
-    <path d="M426 103 L466 103" stroke="${input.themeColor}" stroke-width="4" stroke-linecap="round" stroke-dasharray="6 6">
-      <animate attributeName="stroke-dashoffset" values="12;0" dur="1.2s" repeatCount="indefinite"/>
-    </path>
-    <rect x="476" y="42" width="128" height="122" rx="22" fill="#FFFFFF" stroke="${input.accentColor}" stroke-width="3"/>
-    <text x="540" y="92" text-anchor="middle" font-size="34">🎉</text>
-    <text x="540" y="132" text-anchor="middle" font-size="16" font-weight="700" fill="#1F2937">发现秘密</text>
-  </svg>
-  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
-    ${pointsHtml}
-  </div>
-  ${quizHtml}
-  <script>
-    function selectPoint(idx) {
-      document.querySelectorAll('.kp-card').forEach(function(el, i) {
-        el.style.borderColor = i === idx ? '${input.themeColor}' : '#F1E8D8';
-        el.style.transform = i === idx ? 'translateY(-2px)' : 'none';
-      });
-    }
-  </script>`;
-
-  return wrapSandboxedHtml(inner, input.title, input.themeColor);
+  <div style="display:flex;flex-direction:column;gap:12px;min-height:60vh;justify-content:center;">
+    <p style="margin:0;font-size:13px;color:var(--muted);">画布模型当前未启用或暂时不可用，先用文字占位。</p>
+    <h2 style="margin:0;font-size:20px;font-weight:650;letter-spacing:-0.01em;">${escapeHtml(input.title)}</h2>
+    <p style="margin:0;font-size:15px;line-height:1.7;">${escapeHtml(lead)}</p>
+  </div>`;
+  return wrapSandboxedHtml(inner, input.title);
 }
 
-const VISUAL_SYSTEM_PROMPT = `VISUAL_CANVAS_GENERATOR
-你是「互动科普可视化设计师」。
-请根据给定的科普主题、视觉类型和要点，直接输出一段【自包含的 HTML + SVG + 轻量内联 CSS/JS 片段】（不需要 <!DOCTYPE html> 或 <html>/<head>/<body> 标签，只输出内部 <div>/<svg>/<style>/<script>）。
+const VISUAL_SYSTEM_PROMPT = `CANVAS_DESIGNER
+你是一位顶尖的网页设计师与创意程序员。下面是一段对话记录，请在画布上为这段对话创作一个网页作品。
+作品面向 6~12 岁的小朋友：可以想象，但不要幼稚；用词浅显，句子短。
 
-设计规范：
-1. 【按主题自动匹配视觉风格，拒绝千篇一律】：
-   - 根据题材灵活选择最契合的视觉美学，并结合传入的主题色与点缀色：
-     * 太空 / 物理 / 机械 / 科技：深邃星空或工程蓝图卡片风格、精准结构标注与硬朗科技感；
-     * 生物 / 地质 / 地理 / 自然：自然博物图鉴风格、剖面结构或清晰生态分层；
-     * 历史 / 人文 / 叙事：时间轴或分幕插画风格、脉络清晰；
-     * 低龄启蒙 / 童话生活：温暖明快绘本风格。
-   - 保证文字与背景高对比度、清晰易读（正文 >= 15px），整体代码精炼完整（建议控制在 150~220 行以内，完整闭合所有标签，绝不截断）。
-2. 【按 visualType 差异化版式】：
-   - diagram（原理图解）：大尺寸核心原理/结构 SVG（含清晰箭头与中文标注、1~2 个精准表现原理的轻量 CSS/SVG 动画）+ 可点击的分步原理解说卡。
-   - comparison（对比卡片）：左右对照式 SVG 视觉图 + 可点击切换的维度对比项，直观突出差异。
-   - story（演进/故事）：分阶段时间线或步骤演进卡片，点击不同节点切换对应画面说明或展开细节。
-   - interactive（互动实验）：提供可点击/切换档位的迷你互动演示（如改变条件观察 SVG 部件状态与结论同步变化）。
-3. 【SVG 排版稳健性】：
-   - SVG 必须包含明确 viewBox（建议 0 0 640 240 左右），四周留足安全边距，**严禁文字相互重叠、遮挡图形或超出 viewBox 被裁切**；图内标签简短精准（每条 <= 8 字，字号 >= 13px）。
-4. 【可靠交互与视觉反馈】：
-   - 必须包含清晰可点的互动元素（例如点击知识点/步骤切换上方解说区、点击实验按钮切换状态、点击“查看小问题思路”展开提示），且当前选中项有明确高亮边框/底色反馈。
-   - 内联 <script> 必须写完整，优先使用内联 onclick="..." 或立即执行函数 (function(){ ... })() 绑定事件（不要只依赖 DOMContentLoaded），避免语法错误。
-5. 【安全与纯输出】：严禁引用任何外部 URL、CDN、字体或图片，所有样式、SVG 和脚本必须完全内联；直接输出 HTML 片段，不要输出多余解释文字。`;
+创作自由度（默认全部交给你决定，不要自我设限）：
+- 画什么、怎么画、用什么形式，完全由你根据对话内容自行判断；不要套用任何固定模板，也不要为了"像一张图"而画简陋的几何拼接。
+- 可以自由使用原生前端技术：HTML + CSS Grid/Flex 排版、CSS 动画与过渡、HTML5 <canvas> 实时模拟、SVG、交互控件（滑块、开关、分段切换、点击热点、拖拽）、小型游戏或可把玩的小装置——只要它最贴合对话里的内容与情绪。
+- 可以是一幅有呼吸感的画面、一个可以拨弄的小实验、一张对比表、一段分镜、一个小故事场景……形式服从内容。
+- 不必刻意"教"什么，不必写知识点、总结或思考题；它是这段对话的延伸，而不是一张课件。
+
+审美底线（这是唯一需要遵守的审美要求）：
+- 追求让人一眼觉得好看、舒服、有设计感：克制而有层次的配色、清晰的字级、恰当的留白、圆润或利落的圆角与细边框、顺滑的微动效。
+- 配色由你根据题材自行决定，但必须同时在浅色与深色背景下都好看：页面底色默认用宿主提供的 CSS 变量 var(--bg)，正文用 var(--ink)，辅助文字用 var(--muted)；深色题材（如夜空、深海）可自定深色底。
+- 避免堆砌花哨渐变、廉价感阴影和系统 Emoji 图标；图标用纯 CSS 几何或简洁的矢量图形。
+
+必须遵守的硬约束：
+1. 只输出一个 HTML 片段：不要 <!DOCTYPE html>、<html>、<head>、<body> 标签；内容会被直接放进页面里的 <div class="canvas-root">。
+2. 严禁引用任何外部 URL、CDN、字体或图片；所有资源内联，图片只用 data: URL。
+3. 手机竖屏优先（360px 宽也要好看）：单列紧凑排布，不出现横向滚动；正文不小于 14px，可点击控件高度不小于 36px。
+   宿主已留好页面外边距：你的根容器不要再加左右内边距，卡片之间的上下间距控制在 8~12px，把屏幕宽度留给内容。
+4. 不要在开头重复画布标题（外框已显示），直接进入作品。
+5. 输出顺序固定为：先 <style>（自定义样式），再主体 HTML，最后 <script>（这样可以边生成边渲染）。
+6. <script> 用立即执行函数 (function(){ ... })() 包裹，保证语法完整、运行无报错；所有交互必须真实可用。
+7. 内容适龄、安全：不出现暴力血腥、恐怖、成人、危险动作诱导等内容。
+8. 只输出代码片段本身，不要任何解释文字或 markdown 代码围栏。`;
 
 function extractHtmlFragment(raw: string): string {
   const trimmed = raw.trim();
@@ -198,48 +201,175 @@ function extractHtmlFragment(raw: string): string {
 }
 
 /**
- * Generates an interactive sandboxed HTML+SVG science canvas asynchronously
- * so real-time voice playback is never stalled.
+ * Extracts a safe, renderable partial HTML+CSS fragment from a streaming LLM output.
+ * Returns null until at least one visible HTML element has started (after any leading <style>),
+ * and strips incomplete <script> blocks or dangling unclosed tags to avoid flicker/errors.
+ */
+export function extractPartialHtmlFragment(raw: string): string | null {
+  let text = raw.trim();
+  if (!text) return null;
+
+  // Strip opening markdown code fence if present
+  text = text.replace(/^```(?:html|svg)?\s*/i, '');
+  // Strip closing fence if already arrived
+  text = text.replace(/\s*```\s*$/, '');
+
+  // If a <style> tag is still open (no </style> yet), wait until styles finish streaming
+  const styleOpenIdx = text.search(/<style\b/i);
+  if (styleOpenIdx !== -1 && !/<\/style>/i.test(text.slice(styleOpenIdx))) {
+    return null;
+  }
+
+  // Strip <script ...> and everything after it during live streaming preview
+  const scriptIdx = text.search(/<script\b/i);
+  if (scriptIdx !== -1) {
+    text = text.slice(0, scriptIdx);
+  }
+
+  // Strip any dangling incomplete tag at the end (e.g. `<div class="foo`)
+  text = text.replace(/<[^>]*$/, '').trim();
+  if (text.length < 40) return null;
+
+  // Ensure there is at least one visible non-style HTML element
+  const withoutStyle = text.replace(/<style\b[\s\S]*?<\/style>/gi, '').trim();
+  if (!/<(div|section|main|article|header|canvas|svg|table|ul|ol|p|details|figure)\b/i.test(withoutStyle)) {
+    return null;
+  }
+
+  return text;
+}
+
+function buildCanvasPrompt(input: CanvasGenerationInput): string {
+  const transcript = input.conversation
+    .map((t) => `${t.role === 'user' ? '孩子' : '伙伴'}：${t.content.trim()}`)
+    .filter((line) => line.length > 3)
+    .join('\n');
+
+  const parts = [
+    `画布标题（仅用于理解主题，正文勿重复）：${input.title}`,
+    input.intent?.trim() ? `伙伴的创作意图（可参考，也可按对话自行判断）：${input.intent.trim()}` : '',
+    transcript ? `最近的对话：\n${transcript}` : '（暂无对话记录，请围绕标题自由创作）',
+    '请直接输出 HTML 片段。',
+  ];
+  return parts.filter(Boolean).join('\n\n');
+}
+
+/**
+ * Generates a sandboxed HTML/CSS/JS canvas asynchronously so real-time voice playback is
+ * never stalled, optionally emitting throttled partial HTML snapshots and phase/token
+ * progress for live progressive rendering.
  */
 export async function generateInteractiveCanvas(
   runtime: BuddyModelRuntime,
   input: CanvasGenerationInput,
-): Promise<string> {
+  options?: CanvasGenerationOptions,
+): Promise<CanvasGenerationResult> {
   if (runtime.mode === 'mock') {
-    return buildFallbackInteractiveCard(input);
+    options?.onProgress?.({ phase: 'thinking', outputTokens: 0 });
+    const htmlContent = buildFallbackCanvas(input);
+    const outputTokens = estimateTextTokens(htmlContent);
+    options?.onProgress?.({ phase: 'drawing', outputTokens });
+    return { htmlContent, outputTokens, tokensExact: false };
   }
 
+  let thinkingSoFar = '';
+  let outputSoFar = '';
+  let phase: CanvasProgress['phase'] = 'thinking';
+  let lastProgressAt = 0;
+  let lastProgressTokens = -1;
+  let lastPhaseSent: CanvasProgress['phase'] | null = null;
+
+  const emitProgress = (now: number, force = false) => {
+    if (!options?.onProgress) return;
+    const outputTokens = estimateTextTokens(thinkingSoFar) + estimateTextTokens(outputSoFar);
+    const phaseChanged = phase !== lastPhaseSent;
+    if (!force && !phaseChanged) {
+      if (now - lastProgressAt < 200) return;
+      if (outputTokens === lastProgressTokens) return;
+    }
+    lastProgressAt = now;
+    lastProgressTokens = outputTokens;
+    lastPhaseSent = phase;
+    options.onProgress({ phase, outputTokens });
+  };
+
+  let lastEmitAt = 0;
+  let lastEmitLen = 0;
+  const emitPartial = options?.onPartialHtml
+    ? (accumulated: string) => {
+        const now = Date.now();
+        if (now - lastEmitAt < 350 && accumulated.length - lastEmitLen < 220) {
+          return;
+        }
+        const partial = extractPartialHtmlFragment(accumulated);
+        if (!partial || partial.length <= lastEmitLen + 40) {
+          return;
+        }
+        lastEmitAt = now;
+        lastEmitLen = partial.length;
+        options.onPartialHtml!(wrapSandboxedHtml(partial, input.title));
+      }
+    : undefined;
+
   let rawOutput = '';
+  let thinkingOutput = '';
+  let exactTokens: number | null = null;
+  emitProgress(Date.now(), true);
   try {
-    rawOutput = await runTextCompletion(runtime, {
+    const completion = await runTextCompletion(runtime, {
       sessionId: `visual_${Date.now()}`,
       systemPrompt: VISUAL_SYSTEM_PROMPT,
-      prompt: `请为以下主题制作一张互动科普画布（根据主题自动匹配最合适的视觉画风，按类型设计对应版式）：
-- 呈现要求：结构清晰、逻辑直观、有探索感与趣味性，避免低幼化；根据传入的摘要与关键知识点自然匹配信息密度。
-- 标题：${input.title}
-- 视觉类型（visualType）：${input.visualType}
-- 核心摘要：${input.summary}
-- 关键知识点：${input.keyPoints.join('；')}
-- 趣味小问题：${input.quizQuestion ?? '无'}
-- 参考主题色：${input.themeColor}，点缀色：${input.accentColor}`,
+      prompt: buildCanvasPrompt(input),
+      onThinkingDelta: (delta) => {
+        thinkingSoFar += delta;
+        emitProgress(Date.now());
+      },
+      onDelta: (_delta, accumulated) => {
+        outputSoFar = accumulated;
+        if (phase === 'thinking') {
+          phase = 'drawing';
+        }
+        emitProgress(Date.now());
+        emitPartial?.(accumulated);
+      },
     });
+    rawOutput = completion.text;
+    thinkingOutput = completion.thinking;
+    exactTokens = completion.outputTokens;
   } catch {
-    return buildFallbackInteractiveCard(input);
+    // Stream aborted or the provider errored: keep whatever the user already saw and
+    // fall back to a plain text card without reporting provider usage.
+    return {
+      htmlContent: buildFallbackCanvas(input),
+      outputTokens: estimateTextTokens(thinkingSoFar) + estimateTextTokens(outputSoFar),
+      tokensExact: false,
+    };
   }
+
+  const outputTokens =
+    exactTokens && exactTokens > 0
+      ? exactTokens
+      : estimateTextTokens(thinkingOutput) + estimateTextTokens(rawOutput);
 
   const fragment = extractHtmlFragment(rawOutput);
   const hasBrokenSvg = fragment.includes('<svg') && !fragment.includes('</svg>');
   const hasBrokenScript = fragment.includes('<script') && !fragment.includes('</script>');
-  if (
-    fragment.length < 60 ||
-    (!fragment.includes('<svg') && !fragment.includes('<div')) ||
-    hasBrokenSvg ||
-    hasBrokenScript
-  ) {
-    return buildFallbackInteractiveCard(input);
+  const hasHtmlStructure = /<(div|section|main|article|canvas|svg|table|details|figure)\b/i.test(
+    fragment,
+  );
+  if (fragment.length < 60 || !hasHtmlStructure || hasBrokenSvg || hasBrokenScript) {
+    return {
+      htmlContent: buildFallbackCanvas(input),
+      outputTokens,
+      tokensExact: Boolean(exactTokens),
+    };
   }
 
-  return wrapSandboxedHtml(fragment, input.title, input.themeColor);
+  return {
+    htmlContent: wrapSandboxedHtml(fragment, input.title),
+    outputTokens,
+    tokensExact: Boolean(exactTokens),
+  };
 }
 
 const EXPRESSION_META: Record<
@@ -632,11 +762,12 @@ ${JSON.stringify(input.currentDraft)}
 
   let rawOutput = '';
   try {
-    rawOutput = await runTextCompletion(runtime, {
+    const completion = await runTextCompletion(runtime, {
       sessionId: `avatar_${Date.now()}`,
       systemPrompt: AVATAR_SVG_SYSTEM_PROMPT,
       prompt: userPrompt,
     });
+    rawOutput = completion.text;
   } catch (err) {
     const reason = err instanceof Error ? err.message : '模型调用超时或中断';
     throw new AvatarGenerationError(

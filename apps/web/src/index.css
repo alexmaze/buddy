@@ -123,6 +123,19 @@
   animation: buddy-dot-bounce 1.2s ease-in-out infinite;
 }
 
+@keyframes canvas-progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(400%);
+  }
+}
+
+.canvas-progress-runner {
+  animation: canvas-progress-slide 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 ruby rt {
   font-size: 0.54em;
   line-height: 1.1;

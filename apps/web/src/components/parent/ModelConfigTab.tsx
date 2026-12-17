@@ -218,10 +218,10 @@ const SLOT_META: SlotMetaItem[] = [
   },
   {
     id: 'visual_canvas',
-    shortTitle: '科普画布',
-    title: '互动科普画布生成',
+    shortTitle: '画布',
+    title: '画布生成',
     description:
-      '异步生成互动科普 HTML + SVG 示意图，推荐配置代码/前端绘图能力较强的模型。',
+      '根据对话异步创作 HTML/CSS/JS 画布作品（画面、互动小装置、分镜等），推荐配置代码与前端设计能力较强的模型。',
     icon: Presentation,
     accentBg: 'bg-emerald-50 dark:bg-emerald-500/15',
     accentText: 'text-emerald-600 dark:text-emerald-300',

@@ -12,7 +12,7 @@ import type { BuddyDB } from '../db/client.js';
 import { getStoredMcpSettings } from './mcpConfigService.js';
 
 const MAX_MCP_TOOL_OUTPUT_CHARS = 8000;
-const RESERVED_TOOL_NAMES = new Set(['open_science_canvas']);
+const RESERVED_TOOL_NAMES = new Set(['open_canvas']);
 
 export interface McpToolExecutionCallbacks {
   onToolStart?: (statusMessage: string, meta: { serverName: string; toolName: string }) => void;

@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useChildRoster } from '@/contexts/ChildRosterContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { applyCanvasTheme } from '@/lib/canvasTheme';
 import { api } from '@/lib/api';
 
 const STAGE_LABEL: Record<string, string> = {
@@ -64,7 +65,7 @@ export function ExplorationArchivePage() {
   const { slug, cardId } = useParams<{ slug: string; cardId?: string }>();
   const navigate = useNavigate();
   const { child, characters, loading: rosterLoading } = useChildRoster();
-  const { isDark } = useTheme();
+  const { isDark, resolvedTheme } = useTheme();
 
   const [archive, setArchive] = useState<CharacterArchiveDTO | null>(null);
   const [loading, setLoading] = useState(true);
@@ -218,7 +219,7 @@ export function ExplorationArchivePage() {
 
   return (
     <div
-      className="min-h-dvh w-full max-w-full overflow-x-hidden px-4 py-4 sm:px-6 sm:py-8"
+      className="min-h-dvh w-full max-w-full overflow-x-hidden px-2 py-3 sm:px-6 sm:py-8"
       style={{
         background: isDark
           ? `radial-gradient(circle at 50% 10%, ${activeChar.lore.themeColor}22 0%, #0F1420 55%, ${activeChar.lore.themeColor}12 100%)`
@@ -254,7 +255,7 @@ export function ExplorationArchivePage() {
               )}
             </div>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              这里收藏着你们一起画过的科学探索卡片和共同小回忆（其他伙伴看不到哦）。
+              这里收藏着你们一起画过的画布作品和共同小回忆（其他伙伴看不到哦）。
             </p>
           </div>
 
@@ -297,7 +298,7 @@ export function ExplorationArchivePage() {
         )}
 
         {cardId && !cardLoading && selectedCard && (
-          <div className="space-y-3 rounded-3xl border border-white/90 bg-white/85 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_34px_rgb(0,0,0,0.4)] sm:p-5">
+          <div className="space-y-2 rounded-2xl border border-white/90 bg-white/85 p-2 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_34px_rgb(0,0,0,0.4)] sm:space-y-3 sm:rounded-3xl sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="truncate text-base font-bold text-slate-900 dark:text-slate-100 sm:text-lg">
@@ -322,12 +323,12 @@ export function ExplorationArchivePage() {
                 </Button>
               </div>
             </div>
-            <div className="overflow-hidden rounded-2xl border border-amber-200 bg-[#FFFDF7] dark:border-amber-500/30 dark:bg-slate-950">
+            <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white dark:border-slate-800 dark:bg-[#111318]">
               <iframe
                 title={selectedCard.title}
                 sandbox="allow-scripts"
-                srcDoc={selectedCard.htmlContent}
-                className="h-[62dvh] min-h-[360px] w-full border-0 bg-[#FFFDF7] transition-[filter] dark:brightness-90 dark:contrast-[0.98]"
+                srcDoc={applyCanvasTheme(selectedCard.htmlContent, resolvedTheme)}
+                className="h-[68dvh] min-h-[380px] w-full border-0 bg-white dark:bg-[#111318]"
               />
             </div>
           </div>
@@ -339,12 +340,12 @@ export function ExplorationArchivePage() {
             {/* Saved Exploration Cards */}
             <section className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_34px_rgb(0,0,0,0.35)] sm:p-6">
               <h2 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-700 dark:text-slate-200">
-                <Sparkles className="h-4 w-4 text-amber-500" />
+                <Sparkles className="h-4 w-4 text-slate-400 dark:text-slate-500" />
                 探索卡片收藏（{archive.cardsTotal}）
               </h2>
               {archive.cards.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-amber-200 bg-amber-50/40 p-6 text-center text-sm text-slate-500 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-slate-400">
-                  还没有收藏探索卡片哦～聊天时让伙伴为你画出科普图并收藏，就会出现在这里！
+                <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-400">
+                  还没有收藏画布作品哦～聊天时让伙伴画一张并点收藏，就会出现在这里！
                 </div>
               ) : (
                 <>
@@ -354,7 +355,7 @@ export function ExplorationArchivePage() {
                         key={card.id}
                         type="button"
                         onClick={() => navigate(`${archivePath}/${encodeURIComponent(card.id)}`)}
-                        className="flex w-full flex-col items-start rounded-2xl border border-amber-200 bg-amber-50/50 p-4 text-left transition-all hover:border-amber-400 hover:shadow-sm active:scale-[0.99] dark:border-amber-500/25 dark:bg-slate-800/75 dark:hover:border-amber-400/60 cursor-pointer"
+                        className="flex w-full flex-col items-start rounded-2xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:border-slate-300 hover:shadow-sm active:scale-[0.99] dark:border-slate-700/80 dark:bg-slate-800/75 dark:hover:border-slate-500 cursor-pointer"
                       >
                         <div className="flex w-full items-center justify-between gap-2">
                           <span className="truncate font-bold text-slate-800 dark:text-slate-100">{card.title}</span>
@@ -362,11 +363,13 @@ export function ExplorationArchivePage() {
                             {card.createdAt.slice(0, 10)}
                           </span>
                         </div>
-                        <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                          {card.summary}
-                        </p>
+                        {card.summary && (
+                          <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                            {card.summary}
+                          </p>
+                        )}
                         {card.quizQuestion && (
-                          <p className="mt-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+                          <p className="mt-2 text-xs font-medium text-slate-500 dark:text-slate-400">
                             思考题：{card.quizQuestion}
                           </p>
                         )}

@@ -494,21 +494,44 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
               setCanvas({
                 diagramId: event.diagramId,
                 title: event.title,
-                summary: event.summary,
-                visualType: event.visualType,
                 status: 'generating',
+                phase: 'thinking',
+                outputTokens: 0,
+                // Use the local clock so phone/server clock skew never skews the elapsed readout.
+                startedAtMs: Date.now(),
               });
               break;
+            case 'canvas.progress':
+              setCanvas((prev) =>
+                prev && prev.diagramId === event.diagramId && prev.status === 'generating'
+                  ? {
+                      ...prev,
+                      phase: event.phase,
+                      outputTokens: event.outputTokens,
+                      tokensExact: event.tokensExact ?? false,
+                    }
+                  : prev,
+              );
+              break;
+            case 'canvas.partial':
+              setCanvas((prev) =>
+                prev && prev.diagramId === event.diagramId && prev.status === 'generating'
+                  ? { ...prev, htmlContent: event.htmlContent }
+                  : prev,
+              );
+              break;
             case 'canvas.ready':
-              setCanvas({
+              setCanvas((prev) => ({
                 diagramId: event.diagramId,
                 title: event.title,
-                summary: event.summary,
-                visualType: event.visualType,
                 status: 'ready',
+                phase: 'done',
+                outputTokens: event.outputTokens,
+                tokensExact: event.tokensExact,
                 htmlContent: event.htmlContent,
-                quizQuestion: event.quizQuestion,
-              });
+                startedAtMs:
+                  prev?.diagramId === event.diagramId ? prev.startedAtMs : Date.now(),
+              }));
               break;
             case 'canvas.error':
               setCanvas((prev) =>

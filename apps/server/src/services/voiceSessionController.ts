@@ -2,15 +2,14 @@ import crypto from 'node:crypto';
 import type { AgentTool } from '@mariozechner/pi-agent-core';
 import { Type } from '@mariozechner/pi-ai';
 import type {
-  CanvasVisualType,
   CharacterLore,
   ClientCapability,
   PeerRelation,
   RelationshipStage,
   WsServerEvent,
 } from '@buddy/shared';
-import { eq } from 'drizzle-orm';
-import { CompanionAgentSession } from '../agent/companionAgent.js';
+import { desc, eq } from 'drizzle-orm';
+import { CompanionAgentSession, type StreamTurnResult } from '../agent/companionAgent.js';
 import {
   COMPANION_HISTORY_SOFT_CAP_TOKENS,
   computeHistoryTokenBudget,
@@ -48,7 +47,12 @@ import { parseCharacterModelOverride } from './modelConfigService.js';
 import { processCompletedSession } from './postSessionProcessor.js';
 import { buildCompanionSystemPrompt, type BuildPromptInput } from './promptBuilder.js';
 import { SentenceChunker } from './sentenceChunker.js';
-import { generateInteractiveCanvas } from './visualGenerator.js';
+import {
+  deriveCanvasTitle,
+  generateInteractiveCanvas,
+  isExplicitDrawRequest,
+  type CanvasConversationTurn,
+} from './visualGenerator.js';
 import { getActiveWhispersForCharacter } from './whisperService.js';
 import { emitDebugEvent, runWithDebugScope } from '../debug/telemetryBus.js';
 import type { ASRProvider, ASRStreamSession, TTSProvider } from '../voice/interfaces.js';
@@ -56,11 +60,12 @@ import type { ASRProvider, ASRStreamSession, TTSProvider } from '../voice/interf
 interface ActiveCanvasDraft {
   diagramId: string;
   title: string;
-  summary: string;
-  visualType: CanvasVisualType;
-  quizQuestion: string;
   htmlContent: string | null;
 }
+
+/** Recent conversation turns handed to the canvas model (6 turns = 3 exchanges). */
+const CANVAS_CONTEXT_TURNS = 6;
+const CANVAS_CONTEXT_CHAR_LIMIT = 400;
 
 const MAX_WRAPUP_TURNS = 2;
 const MAX_PENDING_AUDIO_CHUNKS = 50;
@@ -71,8 +76,6 @@ interface ActiveSessionState {
   characterId: string;
   characterName: string;
   voiceId: string;
-  themeColor: string;
-  accentColor: string;
   startedAtMs: number;
   lastActivityMs: number;
   singleSessionReminderMin: number;
@@ -93,6 +96,8 @@ interface ActiveSessionState {
   asrStream: ASRStreamSession | null;
   activeTurnId: number;
   activeCanvas: ActiveCanvasDraft | null;
+  /** Canvases started in this session; lets a turn detect "asked to draw but no tool call". */
+  canvasStartedCount: number;
   lastUserUtterance: string;
   lastAssistantReply: string;
   idleTimer: NodeJS.Timeout | null;
@@ -294,40 +299,29 @@ export class VoiceSessionController {
     const canvasTools: AgentTool<any>[] = canRenderCanvas
       ? [
           {
-            name: 'open_science_canvas',
-            label: '打开互动科普画布',
+            name: 'open_canvas',
+            label: '打开画布',
             description:
-              '在主画布上为孩子异步绘制一张互动科普 HTML+SVG 示意图或对比卡片。仅在科普/原理/对比问题或孩子要求画出来时调用。',
+              '在主画布上为当前对话异步创作一个网页作品（画面、互动小装置、对比图、分镜、故事场景等，形式自选）。对方明确要求“画给我看/画出来”时必须调用；其他时候只要你觉得把正在聊的内容画出来会更有趣、更直观，就可以调用。',
             parameters: Type.Object({
-              title: Type.String({ description: '简短有趣的科普标题（12字以内）' }),
-              visualType: Type.Union([
-                Type.Literal('diagram'),
-                Type.Literal('comparison'),
-                Type.Literal('story'),
-                Type.Literal('interactive'),
-              ]),
-              summary: Type.String({ description: '1~2句清晰易懂的核心结论' }),
-              keyPoints: Type.Array(Type.String(), {
-                description: '2~4个清晰易懂的简短知识点',
-              }),
-              quizQuestion: Type.Optional(
-                Type.String({ description: '1个激发好奇心的趣味小问题' }),
+              title: Type.String({ description: '简短的画布标题（12字以内）' }),
+              intent: Type.Optional(
+                Type.String({
+                  description: '一句话说明你想画什么、想呈现什么感觉（可留空，由画布自行判断）',
+                }),
               ),
             }),
             execute: async (_toolCallId, rawParams) => {
-              const params = rawParams as {
-                title: string;
-                visualType: CanvasVisualType;
-                summary: string;
-                keyPoints: string[];
-                quizQuestion?: string;
-              };
-              this.triggerAsyncCanvas(params);
+              const params = rawParams as { title: string; intent?: string };
+              this.triggerAsyncCanvas({
+                title: params.title,
+                intent: params.intent,
+              });
               return {
                 content: [
                   {
                     type: 'text',
-                    text: '画布已开始后台绘制，请立刻继续用生动自然的口语为小朋友讲解！',
+                    text: '画布已开始后台绘制，请立刻继续用自然的口语接着聊，不要念出工具名或代码。',
                   },
                 ],
                 details: { started: true, title: params.title },
@@ -353,8 +347,6 @@ export class VoiceSessionController {
       characterId: character.id,
       characterName: character.name,
       voiceId: character.voiceId,
-      themeColor: lore.themeColor || '#3B9EFF',
-      accentColor: lore.accentColor || '#FFD166',
       startedAtMs: Date.now(),
       lastActivityMs: Date.now(),
       singleSessionReminderMin: child.singleSessionReminderMin,
@@ -370,6 +362,7 @@ export class VoiceSessionController {
       asrStream: null,
       activeTurnId: 0,
       activeCanvas: null,
+      canvasStartedCount: 0,
       lastUserUtterance: '',
       lastAssistantReply: '',
       idleTimer: null,
@@ -537,27 +530,11 @@ export class VoiceSessionController {
   async handleRequestDraw(explicitTopic?: string): Promise<void> {
     const ready = await this.ensureActiveSession();
     if (!ready || !this.active || this.active.ended || this.active.locked) return;
-    const topic = explicitTopic?.trim() || this.active.lastUserUtterance || '刚才聊到的有趣科学知识';
-    const contextSummary = this.active.lastAssistantReply
-      ? `结合刚才聊到的内容：${this.active.lastAssistantReply.slice(0, 140)}`
-      : `一起来用图画看懂「${topic}」吧！`;
-    const derivedPoints = this.active.lastAssistantReply
-      ? this.active.lastAssistantReply
-          .split(/[。！？\n]/)
-          .map((s) => s.trim())
-          .filter((s) => s.length >= 4)
-          .slice(0, 3)
-      : ['观察生活中的奇妙现象', '发现背后的科学小原理', '试着和伙伴一起猜一猜'];
+    const topic = explicitTopic?.trim() || this.active.lastUserUtterance || '刚才聊到的话题';
 
     this.triggerAsyncCanvas({
       title: topic.slice(0, 14),
-      visualType: 'interactive',
-      summary: contextSummary,
-      keyPoints:
-        derivedPoints.length > 0
-          ? derivedPoints
-          : ['观察生活中的奇妙现象', '发现背后的科学小原理', '试着和伙伴一起猜一猜'],
-      quizQuestion: `关于「${topic}」，你还想发现什么新秘密呀？`,
+      intent: explicitTopic?.trim() ? `孩子想看：${explicitTopic.trim()}` : undefined,
     });
   }
 
@@ -582,8 +559,8 @@ export class VoiceSessionController {
         characterId: this.active.characterId,
         sessionId: this.active.sessionId,
         title: canvas.title,
-        summary: canvas.summary,
-        quizQuestion: canvas.quizQuestion,
+        summary: '',
+        quizQuestion: '',
         htmlContent: canvas.htmlContent,
         createdAt: new Date().toISOString(),
       })
@@ -602,23 +579,35 @@ export class VoiceSessionController {
     this.active.activeCanvas = null;
   }
 
-  private triggerAsyncCanvas(params: {
-    title: string;
-    visualType: CanvasVisualType;
-    summary: string;
-    keyPoints: string[];
-    quizQuestion?: string;
-  }): void {
+  /** Collects the most recent conversation turns (oldest → newest) for the canvas model. */
+  private collectCanvasConversation(sess: ActiveSessionState): CanvasConversationTurn[] {
+    const rows = this.deps.db
+      .select({ role: messagesTable.role, content: messagesTable.content })
+      .from(messagesTable)
+      .where(eq(messagesTable.sessionId, sess.sessionId))
+      .orderBy(desc(messagesTable.createdAt))
+      .limit(CANVAS_CONTEXT_TURNS)
+      .all();
+
+    return rows
+      .reverse()
+      .filter((r): r is CanvasConversationTurn => r.role === 'user' || r.role === 'assistant')
+      .map((r) => ({
+        role: r.role,
+        content: r.content.replace(/^\[expr:[a-z]+\]\s*/, '').slice(0, CANVAS_CONTEXT_CHAR_LIMIT),
+      }))
+      .filter((r) => r.content.trim().length > 0);
+  }
+
+  private triggerAsyncCanvas(params: { title: string; intent?: string }): void {
     const sess = this.active;
     if (!sess || sess.ended || !this.capabilities.has('svg_canvas')) return;
+    sess.canvasStartedCount += 1;
 
     const diagramId = `diag_${crypto.randomUUID()}`;
     const draft: ActiveCanvasDraft = {
       diagramId,
       title: params.title,
-      summary: params.summary,
-      visualType: params.visualType,
-      quizQuestion: params.quizQuestion ?? '',
       htmlContent: null,
     };
     sess.activeCanvas = draft;
@@ -627,34 +616,49 @@ export class VoiceSessionController {
       type: 'canvas.loading',
       diagramId,
       title: params.title,
-      summary: params.summary,
-      visualType: params.visualType,
     });
 
-    // Generate interactive HTML+SVG asynchronously so real-time voice is never stalled
+    // Generate the HTML/CSS/JS canvas asynchronously with live streaming previews
     const canvasRuntime = this.deps.modelResolver
       ? this.deps.modelResolver.resolve('visual_canvas')
       : this.deps.runtime!;
-    void generateInteractiveCanvas(canvasRuntime, {
-      title: params.title,
-      visualType: params.visualType,
-      summary: params.summary,
-      keyPoints: params.keyPoints.length > 0 ? params.keyPoints : [params.summary],
-      quizQuestion: params.quizQuestion,
-      themeColor: sess.themeColor,
-      accentColor: sess.accentColor,
-    })
-      .then((htmlContent) => {
+    void generateInteractiveCanvas(
+      canvasRuntime,
+      {
+        title: params.title,
+        intent: params.intent,
+        conversation: this.collectCanvasConversation(sess),
+      },
+      {
+        onProgress: (progress) => {
+          if (sess.ended || sess.activeCanvas?.diagramId !== diagramId) return;
+          this.deps.sendEvent({
+            type: 'canvas.progress',
+            diagramId,
+            phase: progress.phase,
+            outputTokens: progress.outputTokens,
+          });
+        },
+        onPartialHtml: (partialHtml) => {
+          if (sess.ended || sess.activeCanvas?.diagramId !== diagramId) return;
+          this.deps.sendEvent({
+            type: 'canvas.partial',
+            diagramId,
+            htmlContent: partialHtml,
+          });
+        },
+      },
+    )
+      .then((result) => {
         if (sess.ended || sess.activeCanvas?.diagramId !== diagramId) return;
-        draft.htmlContent = htmlContent;
+        draft.htmlContent = result.htmlContent;
         this.deps.sendEvent({
           type: 'canvas.ready',
           diagramId,
           title: params.title,
-          summary: params.summary,
-          visualType: params.visualType,
-          htmlContent,
-          quizQuestion: params.quizQuestion,
+          htmlContent: result.htmlContent,
+          outputTokens: result.outputTokens,
+          tokensExact: result.tokensExact,
         });
       })
       .catch((err) => {
@@ -839,6 +843,22 @@ export class VoiceSessionController {
       sess.wrapupTurnsUsed += 1;
     }
 
+    // The child explicitly asked for a drawing: force a real open_canvas call for this turn
+    // (the model otherwise sometimes just narrates "画好啦" without ever calling the tool).
+    const explicitDrawRequested =
+      this.capabilities.has('svg_canvas') && isExplicitDrawRequest(cleaned);
+    const canvasCountBeforeTurn = sess.canvasStartedCount;
+    const buildTurnPrompt = (forceCanvasDraw: boolean) =>
+      buildCompanionSystemPrompt({
+        ...sess.promptContext,
+        bedtimeWrapup: guard.bedtimeActive,
+        dailyLimitWrapup: guard.dailyLimitReached,
+        forceCanvasDraw,
+      });
+    if (explicitDrawRequested) {
+      sess.agent.updateSystemPrompt(buildTurnPrompt(true));
+    }
+
     db.insert(messagesTable)
       .values({
         id: `msg_${crypto.randomUUID()}`,
@@ -924,31 +944,55 @@ export class VoiceSessionController {
         : null;
 
     let sentSpeakingState = false;
-    const result = await sess.agent.runTurn(cleaned, {
-      onExpression: (expr) => {
-        if (!isCurrentTurn()) return;
-        sendEvent({ type: 'assistant.expression', expression: expr });
-      },
-      onTextDelta: (delta) => {
-        if (!isCurrentTurn()) return;
-        if (llmFirstTokenMs === null) {
-          llmFirstTokenMs = Date.now() - turnStartMs;
-        }
-        if (!sentSpeakingState) {
-          sentSpeakingState = true;
-          sendEvent({ type: 'assistant.state', state: 'speaking' });
-        }
-        sendEvent({ type: 'assistant.text.delta', delta });
-        const sentences = chunker.push(delta);
-        for (const s of sentences) {
-          // Stream clauses directly without mid-turn `flush`: Seed-TTS 3.0 starts
-          // synthesizing on punctuation boundaries automatically, whereas sending
-          // `flush` mid-stream followed by more text + `close` can stall/drop
-          // subsequent clauses on the TTS server.
-          ttsStream?.pushText(s, false);
-        }
-      },
-    });
+    let result: StreamTurnResult;
+    try {
+      result = await sess.agent.runTurn(cleaned, {
+        onExpression: (expr) => {
+          if (!isCurrentTurn()) return;
+          sendEvent({ type: 'assistant.expression', expression: expr });
+        },
+        onTextDelta: (delta) => {
+          if (!isCurrentTurn()) return;
+          if (llmFirstTokenMs === null) {
+            llmFirstTokenMs = Date.now() - turnStartMs;
+          }
+          if (!sentSpeakingState) {
+            sentSpeakingState = true;
+            sendEvent({ type: 'assistant.state', state: 'speaking' });
+          }
+          sendEvent({ type: 'assistant.text.delta', delta });
+          const sentences = chunker.push(delta);
+          for (const s of sentences) {
+            // Stream clauses directly without mid-turn `flush`: Seed-TTS 3.0 starts
+            // synthesizing on punctuation boundaries automatically, whereas sending
+            // `flush` mid-stream followed by more text + `close` can stall/drop
+            // subsequent clauses on the TTS server.
+            ttsStream?.pushText(s, false);
+          }
+        },
+      });
+    } finally {
+      if (explicitDrawRequested) {
+        sess.agent.updateSystemPrompt(buildTurnPrompt(false));
+      }
+    }
+
+    // Safety net: the child asked for a drawing but the turn ended without opening a canvas.
+    // Never leave them staring at "画好啦" with nothing on screen — start it server-side.
+    if (
+      explicitDrawRequested &&
+      isCurrentTurn() &&
+      sess.canvasStartedCount === canvasCountBeforeTurn
+    ) {
+      logger.warn(
+        { sessionId: sess.sessionId, utterance: cleaned },
+        'Explicit draw request without open_canvas call; starting canvas server-side',
+      );
+      this.triggerAsyncCanvas({
+        title: deriveCanvasTitle(cleaned),
+        intent: `孩子想看：${cleaned}`,
+      });
+    }
 
     if (!result.aborted && isCurrentTurn()) {
       const tail = chunker.flush();
