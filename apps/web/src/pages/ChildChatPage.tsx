@@ -394,6 +394,8 @@ export function ChildChatPage() {
       </button>
     );
 
+  const textBarVisible = showTextBar && !session.guardrailLocked;
+
   return (
     <div
       className="flex h-dvh w-full max-w-full flex-col overflow-hidden transition-colors duration-500"
@@ -419,20 +421,27 @@ export function ChildChatPage() {
         </div>
 
         {/* Center: Clear Input Mode Segmented Control + Real Toggle Switch for Voice Barge-In */}
-        <div className="flex min-w-0 items-center justify-center gap-1.5 sm:gap-2.5">
+        <div className="flex min-w-0 items-center justify-center">
           <div
             role="group"
             aria-label="说话模式"
-            className="inline-flex shrink-0 items-center rounded-full border border-slate-200/80 bg-white/80 p-0.5 shadow-xs backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-800/85"
+            className="relative inline-grid shrink-0 grid-cols-2 items-center rounded-full border border-slate-200/80 bg-white/80 p-0.5 shadow-xs backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-800/85"
           >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-slate-900 shadow-xs transition-transform duration-300 ease-out dark:bg-amber-400',
+                session.inputMode === 'hold_to_talk' ? 'translate-x-full' : 'translate-x-0',
+              )}
+            />
             <button
               type="button"
               aria-pressed={session.inputMode === 'continuous'}
               onClick={() => session.setInputMode('continuous')}
               className={cn(
-                'rounded-full px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer sm:px-3',
+                'relative z-10 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer sm:px-3',
                 session.inputMode === 'continuous'
-                  ? 'bg-slate-900 text-white shadow-xs dark:bg-amber-400 dark:text-slate-950'
+                  ? 'text-white dark:text-slate-950'
                   : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100',
               )}
             >
@@ -444,9 +453,9 @@ export function ChildChatPage() {
               aria-pressed={session.inputMode === 'hold_to_talk'}
               onClick={() => session.setInputMode('hold_to_talk')}
               className={cn(
-                'rounded-full px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer sm:px-3',
+                'relative z-10 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer sm:px-3',
                 session.inputMode === 'hold_to_talk'
-                  ? 'bg-slate-900 text-white shadow-xs dark:bg-amber-400 dark:text-slate-950'
+                  ? 'text-white dark:text-slate-950'
                   : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100',
               )}
             >
@@ -455,42 +464,57 @@ export function ChildChatPage() {
             </button>
           </div>
 
-          {session.inputMode === 'continuous' && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={session.voiceBargeIn}
-              disabled={session.guardrailLocked}
-              onClick={() => session.setVoiceBargeIn(!session.voiceBargeIn)}
-              title={
-                session.voiceBargeIn
-                  ? '语音打断已开启：AI 说话或思考时直接开口即可打断（建议安静环境或戴耳机）'
-                  : '语音打断已关闭：开启后 AI 说话或思考时可直接开口打断'
-              }
+          {/* 常驻渲染并过渡宽度，避免开关显隐时左侧分段按钮瞬移 */}
+          <div
+            className={cn(
+              'grid min-w-0 transition-[grid-template-columns] duration-300 ease-out',
+              session.inputMode === 'continuous' ? 'grid-cols-[1fr]' : 'grid-cols-[0fr]',
+            )}
+          >
+            <div
               className={cn(
-                'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold shadow-xs backdrop-blur-md transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:px-3',
-                session.voiceBargeIn
-                  ? 'border-emerald-300/90 bg-emerald-50/95 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
-                  : 'border-slate-200/80 bg-white/80 text-slate-600 hover:bg-white dark:border-slate-700/80 dark:bg-slate-800/85 dark:text-slate-300 dark:hover:bg-slate-800',
+                'flex h-8 min-w-0 items-center overflow-hidden transition-opacity duration-300',
+                session.inputMode === 'continuous' ? 'opacity-100' : 'opacity-0',
               )}
             >
-              <span>语音打断</span>
-              <span
-                aria-hidden="true"
+              <button
+                type="button"
+                role="switch"
+                aria-checked={session.voiceBargeIn}
+                aria-hidden={session.inputMode !== 'continuous'}
+                tabIndex={session.inputMode === 'continuous' ? 0 : -1}
+                disabled={session.guardrailLocked}
+                onClick={() => session.setVoiceBargeIn(!session.voiceBargeIn)}
+                title={
+                  session.voiceBargeIn
+                    ? '语音打断已开启：AI 说话或思考时直接开口即可打断（建议安静环境或戴耳机）'
+                    : '语音打断已关闭：开启后 AI 说话或思考时可直接开口打断'
+                }
                 className={cn(
-                  'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors',
-                  session.voiceBargeIn ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600',
+                  'ml-1.5 flex h-8 w-max shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold shadow-xs backdrop-blur-md transition-all active:scale-95 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 sm:ml-2.5 sm:px-3',
+                  session.voiceBargeIn
+                    ? 'border-emerald-300/90 bg-emerald-50/95 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
+                    : 'border-slate-200/80 bg-white/80 text-slate-600 hover:bg-white dark:border-slate-700/80 dark:bg-slate-800/85 dark:text-slate-300 dark:hover:bg-slate-800',
                 )}
               >
+                <span>语音打断</span>
                 <span
+                  aria-hidden="true"
                   className={cn(
-                    'inline-block h-3 w-3 rounded-full bg-white shadow-xs transition-transform',
-                    session.voiceBargeIn ? 'translate-x-3.5' : 'translate-x-0.5',
+                    'relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors',
+                    session.voiceBargeIn ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600',
                   )}
-                />
-              </span>
-            </button>
-          )}
+                >
+                  <span
+                    className={cn(
+                      'inline-block h-3 w-3 rounded-full bg-white shadow-xs transition-transform',
+                      session.voiceBargeIn ? 'translate-x-3.5' : 'translate-x-0.5',
+                    )}
+                  />
+                </span>
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Right: Circular More Menu (Subtitles + Theme + Exploration Archive) */}
@@ -849,31 +873,46 @@ export function ChildChatPage() {
 
       {/* Bottom Call Dock: Spacious Primary Voice Button + Dedicated Circular Keyboard Button */}
       <footer className="mx-auto w-full max-w-xl shrink-0 px-4 pb-4 pt-2.5 sm:px-6 sm:pb-6 sm:pt-3">
-        <div className="flex flex-col items-center gap-3">
-          {showTextBar && !session.guardrailLocked && (
-            <form
-              onSubmit={handleSendText}
-              className="flex w-full items-center gap-2 rounded-full border border-white/90 bg-white/90 p-1.5 shadow-md backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-900/90"
+        <div className="flex flex-col items-center">
+          {/* 常驻渲染并过渡行高，输入框从下方升起、上方字幕区平滑收缩 */}
+          <div
+            className={cn(
+              'grid w-full transition-[grid-template-rows] duration-300 ease-out',
+              textBarVisible ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]',
+            )}
+          >
+            <div
+              className={cn(
+                'min-h-0 overflow-hidden transition-opacity duration-300',
+                textBarVisible ? 'opacity-100' : 'opacity-0',
+              )}
             >
-              <Input
-                placeholder={`给 ${activeChar.name} 发一句话...`}
-                value={draftText}
-                onChange={(e) => setDraftText(e.target.value)}
-                disabled={!session.connected}
-                className="h-9 min-w-0 flex-1 border-0 bg-transparent px-3 shadow-none focus-visible:bg-transparent focus-visible:ring-0 dark:bg-transparent dark:focus-visible:bg-transparent"
-              />
-              <Button
-                type="submit"
-                variant="default"
-                size="sm"
-                className="h-9 shrink-0 rounded-full px-4"
-                disabled={!draftText.trim() || !session.connected}
+              <form
+                onSubmit={handleSendText}
+                inert={!textBarVisible}
+                aria-hidden={!textBarVisible}
+                className="mb-3 flex w-full items-center gap-2 rounded-full border border-white/90 bg-white/90 p-1.5 shadow-md backdrop-blur-md dark:border-slate-700/80 dark:bg-slate-900/90"
               >
-                <Send className="h-3.5 w-3.5" />
-                发送
-              </Button>
-            </form>
-          )}
+                <Input
+                  placeholder={`给 ${activeChar.name} 发一句话...`}
+                  value={draftText}
+                  onChange={(e) => setDraftText(e.target.value)}
+                  disabled={!session.connected}
+                  className="h-9 min-w-0 flex-1 border-0 bg-transparent px-3 shadow-none focus-visible:bg-transparent focus-visible:ring-0 dark:bg-transparent dark:focus-visible:bg-transparent"
+                />
+                <Button
+                  type="submit"
+                  variant="default"
+                  size="sm"
+                  className="h-9 shrink-0 rounded-full px-4"
+                  disabled={!draftText.trim() || !session.connected}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  发送
+                </Button>
+              </form>
+            </div>
+          </div>
 
           <div className="flex w-full items-center justify-center gap-4">
             {primaryVoiceButton}
