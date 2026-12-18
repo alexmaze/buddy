@@ -54,7 +54,7 @@ const CHARACTER_GENERATOR_SYSTEM_PROMPT = `CHARACTER_LORE_GENERATOR
 ${VOICE_GUIDE_LINES}
 4. 【配色贴合题材】：主题色（themeColor）与点缀色（accentColor）必须为 6 位十六进制颜色（如 #10B981），直接服务于角色自身气质与题材（可以是冷色调、机甲高对比、国风青墨、复古暖金或明快马卡龙等，不限制为柔和绘本色）。
 5. 【忠实的外貌与画风说明（appearancePrompt）】：用于后续直接交给「AI 头像工作台」生成 7 态矢量 SVG。请用 40~120 字具体描述该角色的外形轮廓、关键服饰/头饰/配饰、核心配色与**最契合人设的视觉画风**（例如日漫赛璐璐、硬朗美漫、科幻机甲、国风水墨、写实插画、复古像素、极简矢量或绘本卡通等），严格忠实于家长描述，**切勿默认改写成绘本萌系**。
-6. 【今日开场小状态（greetingHint）】：用 10~28 字写一句贴合该角色身份与格调的日常小事（例如“刚校准完星际导航仪的量子罗盘”或“刚整理完一卷古籍里的星象图”），避免强行低龄化。
+6. 【今日开场小状态（greetingHints）】：写 6~8 条互相不同、贴合该角色身份与格调的日常小事（每条 10~28 字），用于每次会话轮换，避免每次打招呼都说同一句；例如“刚校准完星际导航仪的量子罗盘”“刚整理完一卷古籍里的星象图”，避免强行低龄化。
 7. 【严格 JSON 输出】：必须只输出一个合法 JSON 对象（不要输出任何额外解释文字），格式如下：
 {
   "summary": "20字以内概括角色亮点或本次修改点",
@@ -70,7 +70,7 @@ ${VOICE_GUIDE_LINES}
     "favoriteTopics": ["擅长话题1", "擅长话题2", "擅长话题3"],
     "themeColor": "#10B981",
     "accentColor": "#FDE047",
-    "greetingHint": "贴合角色格调的今日开场小状态（10~28字）",
+    "greetingHints": ["日常小事1", "日常小事2", "日常小事3", "日常小事4", "日常小事5", "日常小事6"],
     "appearancePrompt": "外貌特征与视觉画风说明（40~120字，严格贴合角色风格，供生成 SVG 头像使用）"
   }
 }`;
@@ -154,11 +154,16 @@ export function parseCharacterDraft(
     normalizeHexColor(fallbackDraft?.lore?.accentColor, '#FDE047'),
   );
 
-  const greetingHint = (
+  const rawGreetingHint = (
     typeof rawLore.greetingHint === 'string'
       ? rawLore.greetingHint.trim()
       : fallbackDraft?.lore?.greetingHint?.trim() ?? ''
   ).slice(0, 100);
+  const greetingHints = normalizeStringList(rawLore.greetingHints, 8, 100);
+  if (rawGreetingHint && !greetingHints.includes(rawGreetingHint)) {
+    greetingHints.unshift(rawGreetingHint);
+  }
+  const greetingHint = rawGreetingHint || greetingHints[0] || '';
 
   const appearancePromptRaw =
     typeof rawLore.appearancePrompt === 'string'
@@ -187,6 +192,7 @@ export function parseCharacterDraft(
         themeColor,
         accentColor,
         greetingHint,
+        greetingHints,
         appearancePrompt,
       },
     },

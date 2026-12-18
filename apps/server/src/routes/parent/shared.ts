@@ -46,6 +46,7 @@ export const CharacterLoreInputSchema = z.object({
   themeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#3B9EFF'),
   accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#FFD166'),
   greetingHint: z.string().max(100).optional(),
+  greetingHints: z.array(z.string().min(1).max(100)).max(20).optional(),
   appearancePrompt: z.string().max(600).optional(),
 });
 
@@ -122,6 +123,7 @@ export function mapCharacterRow(
       themeColor: '#3B9EFF',
       accentColor: '#FFD166',
       greetingHint: '',
+      greetingHints: [],
     }),
     voiceProvider: ch.voiceProvider,
     voiceId: ch.voiceId,

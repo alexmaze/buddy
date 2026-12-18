@@ -26,6 +26,8 @@ export interface CharacterLore {
   themeColor: string;
   accentColor: string;
   greetingHint: string;
+  /** Multiple candidate "today status" lines; one is picked per session so greetings vary. */
+  greetingHints?: string[];
   appearancePrompt?: string;
 }
 

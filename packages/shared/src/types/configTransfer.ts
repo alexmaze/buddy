@@ -17,6 +17,7 @@ export const ExportedCharacterLoreSchema = z.object({
   themeColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#3B9EFF'),
   accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#FFD166'),
   greetingHint: z.string().max(100).default(''),
+  greetingHints: z.array(z.string().max(100)).max(20).optional(),
   appearancePrompt: z.string().max(600).optional(),
 });
 

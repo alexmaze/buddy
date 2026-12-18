@@ -94,6 +94,10 @@ export class CompanionAgentSession {
     this.agent.state.systemPrompt = nextPrompt;
   }
 
+  get currentSystemPrompt(): string {
+    return this.agent.state.systemPrompt;
+  }
+
   abort(): void {
     this.agent.abort();
   }

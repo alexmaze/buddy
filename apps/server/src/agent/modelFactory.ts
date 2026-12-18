@@ -202,7 +202,7 @@ function buildMockReply(systemPrompt: string, lastUserText: string): string {
   if (isMike) {
     return `[expr:happy] 记在探案笔记本上啦！关于「${lastUserText.slice(0, 16)}」，我闻到了有趣谜题的味道。要不要跟我说说，今天还有什么新鲜发现吗？`;
   }
-  return `[expr:happy] 呼呼，听你这么说真有意思！关于「${lastUserText.slice(0, 16)}」，要是能从四维口袋掏出一个小道具，你最想要什么呀？`;
+  return `[expr:happy] 听你这么说真有意思！关于「${lastUserText.slice(0, 16)}」，我今天倒是碰到一件新鲜事，想不想听？`;
 }
 
 export function createMockStreamFn(delayMs = 12): StreamFn {

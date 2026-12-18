@@ -87,6 +87,7 @@ export function registerParentCharacterRoutes(ctx: ParentRouteContext): void {
       themeColor: z.string().max(20).optional(),
       accentColor: z.string().max(20).optional(),
       greetingHint: z.string().max(100).optional(),
+      greetingHints: z.array(z.string().max(100)).max(20).optional(),
       appearancePrompt: z.string().max(600).optional(),
     });
 

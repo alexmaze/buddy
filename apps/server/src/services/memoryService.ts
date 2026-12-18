@@ -35,11 +35,83 @@ export function parseMemory(raw: string | null | undefined): CharacterMemory {
   }
 }
 
+/**
+ * Merges the legacy single `greetingHint` with the newer `greetingHints` pool into a
+ * de-duplicated, ordered list of candidate "today status" lines.
+ */
+export function collectGreetingHints(lore: {
+  greetingHint?: string;
+  greetingHints?: string[];
+}): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of [lore.greetingHint, ...(lore.greetingHints ?? [])]) {
+    const cleaned = typeof raw === 'string' ? raw.trim() : '';
+    if (cleaned && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      out.push(cleaned);
+    }
+  }
+  return out;
+}
+
+/**
+ * Deterministically picks one greeting hint for a session so the companion does not
+ * repeat the same "today status" line every time the child says hello.
+ *
+ * The index is derived from (characterId, localDate, sessionSeed) so that:
+ * - re-opening the same session (e.g. auto-resume with the same seed) stays stable
+ * - different sessions on the same day pick different lines when the pool has variety
+ * - no new table or column is required; existing single-hint lore keeps working
+ */
+export function pickGreetingHint(
+  hints: string[],
+  characterId: string,
+  localDate: string,
+  sessionSeed: string,
+): string | null {
+  if (hints.length === 0) return null;
+  if (hints.length === 1) return hints[0]!;
+  let hash = 0x811c9dc5;
+  for (const ch of `${characterId}|${localDate}|${sessionSeed}`) {
+    hash ^= ch.codePointAt(0) ?? 0;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  // Final avalanche (murmur3-style) so short session ids spread evenly across the pool.
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x85ebca6b) >>> 0;
+  hash ^= hash >>> 13;
+  hash = Math.imul(hash, 0xc2b2ae35) >>> 0;
+  hash = (hash ^ (hash >>> 16)) >>> 0;
+  return hints[hash % hints.length]!;
+}
+
+/**
+ * Picks a hint while guaranteeing it differs from `previous`, so two consecutive
+ * sessions never open with the same line even when the hash lands on the same slot.
+ */
+export function pickGreetingHintAvoidingPrevious(
+  hints: string[],
+  characterId: string,
+  localDate: string,
+  sessionSeed: string,
+  previous: string | null | undefined,
+): string | null {
+  if (hints.length === 0) return null;
+  if (hints.length === 1) return hints[0]!;
+  const hashed = pickGreetingHint(hints, characterId, localDate, sessionSeed);
+  if (hashed !== previous) return hashed;
+  const previousIndex = hints.indexOf(previous ?? '');
+  const nextIndex = (previousIndex + 1) % hints.length;
+  return hints[nextIndex]!;
+}
+
 export function getOrCreateRelation(
   db: BuddyDB,
   childId: string,
   characterId: string,
   defaultDailyStatus?: string,
+  greetingHintPool?: string[],
 ) {
   const existing = db
     .select()
@@ -52,23 +124,35 @@ export function getOrCreateRelation(
     )
     .get();
 
+  const effectivePool = collectGreetingHints({
+    greetingHint: defaultDailyStatus,
+    greetingHints: greetingHintPool,
+  });
   const today = formatDateInTimeZone(new Date(), getFamilyTimeZone(db));
   if (existing) {
-    if (existing.todayStatusDate !== today && defaultDailyStatus) {
+    if (existing.todayStatusDate !== today && effectivePool.length > 0) {
+      const rotated = pickGreetingHintAvoidingPrevious(
+        effectivePool,
+        characterId,
+        today,
+        `${existing.sessionCount}`,
+        existing.todayStatus,
+      );
       db.update(childCharacterRelationsTable)
         .set({
-          todayStatus: defaultDailyStatus,
+          todayStatus: rotated,
           todayStatusDate: today,
           updatedAt: new Date().toISOString(),
         })
         .where(eq(childCharacterRelationsTable.id, existing.id))
         .run();
-      return { ...existing, todayStatus: defaultDailyStatus, todayStatusDate: today };
+      return { ...existing, todayStatus: rotated, todayStatusDate: today };
     }
     return existing;
   }
 
   const now = new Date().toISOString();
+  const initialStatus = pickGreetingHint(effectivePool, characterId, today, '0');
   const created = {
     id: `rel_${crypto.randomUUID()}`,
     childId,
@@ -79,7 +163,7 @@ export function getOrCreateRelation(
     sessionCount: 0,
     childPreferredName: null,
     memoryJson: JSON.stringify(EMPTY_MEMORY),
-    todayStatus: defaultDailyStatus ?? null,
+    todayStatus: initialStatus ?? defaultDailyStatus ?? null,
     todayStatusDate: today,
     updatedAt: now,
   };
@@ -103,6 +187,43 @@ export function getOrCreateRelation(
     if (concurrent) return concurrent;
   }
   return created;
+}
+
+/**
+ * Rotates the stored `todayStatus` for a brand-new session. The hub card shows the
+ * last stored value, so rotating per session (rather than per day) is what actually
+ * stops the companion from opening with the identical line on every visit.
+ */
+export function rotateTodayStatusForSession(
+  db: BuddyDB,
+  childId: string,
+  characterId: string,
+  greetingHintPool: string[],
+  sessionSeed: string,
+): string | null {
+  const pool = greetingHintPool.filter((hint) => hint.trim().length > 0);
+  if (pool.length === 0) return null;
+  const row = getOrCreateRelation(db, childId, characterId);
+
+  const today = formatDateInTimeZone(new Date(), getFamilyTimeZone(db));
+  const rotated = pickGreetingHintAvoidingPrevious(
+    pool,
+    characterId,
+    today,
+    sessionSeed,
+    row.todayStatus,
+  );
+  if (rotated && rotated !== row.todayStatus) {
+    db.update(childCharacterRelationsTable)
+      .set({
+        todayStatus: rotated,
+        todayStatusDate: today,
+        updatedAt: new Date().toISOString(),
+      })
+      .where(eq(childCharacterRelationsTable.id, row.id))
+      .run();
+  }
+  return rotated;
 }
 
 /**

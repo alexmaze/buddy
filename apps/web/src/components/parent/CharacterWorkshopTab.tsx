@@ -78,6 +78,19 @@ function splitList(raw: string, pattern = /[、,，]/): string[] {
     .filter(Boolean);
 }
 
+function mergeGreetingHints(legacy?: string, pool?: string[]): string[] {
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const raw of [legacy ?? '', ...(pool ?? [])]) {
+    const cleaned = raw.trim();
+    if (cleaned && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      merged.push(cleaned);
+    }
+  }
+  return merged;
+}
+
 export function CharacterWorkshopTab({
   pinToken,
   characters,
@@ -110,7 +123,7 @@ export function CharacterWorkshopTab({
   const [catchphrases, setCatchphrases] = useState('');
   const [speakingStyle, setSpeakingStyle] = useState('');
   const [favoriteTopics, setFavoriteTopics] = useState('');
-  const [greetingHint, setGreetingHint] = useState('');
+  const [greetingHints, setGreetingHints] = useState('');
   const [appearancePrompt, setAppearancePrompt] = useState('');
   const [voiceId, setVoiceId] = useState(CHARACTER_VOICE_PRESETS[0]!.id);
   const [themeColor, setThemeColor] = useState('#3B9EFF');
@@ -300,7 +313,7 @@ export function CharacterWorkshopTab({
     setCatchphrases('有意思，我们一步步拆开看');
     setSpeakingStyle('平等自然、口语化表达，善于用清晰类比与提问启发思考');
     setFavoriteTopics('日常生活、趣味科普');
-    setGreetingHint('');
+    setGreetingHints('');
     setAppearancePrompt('');
     setVoiceId(CHARACTER_VOICE_PRESETS[0]!.id);
     setThemeColor('#10B981');
@@ -320,7 +333,7 @@ export function CharacterWorkshopTab({
     setCatchphrases(ch.lore.catchphrases.join(' / '));
     setSpeakingStyle(ch.lore.speakingStyle);
     setFavoriteTopics(ch.lore.favoriteTopics.join('、'));
-    setGreetingHint(ch.lore.greetingHint ?? '');
+    setGreetingHints(mergeGreetingHints(ch.lore.greetingHint, ch.lore.greetingHints).join('\n'));
     setAppearancePrompt(ch.lore.appearancePrompt ?? '');
     setVoiceId(ch.voiceId);
     setThemeColor(ch.lore.themeColor);
@@ -343,7 +356,8 @@ export function CharacterWorkshopTab({
       favoriteTopics: splitList(favoriteTopics),
       themeColor,
       accentColor,
-      greetingHint: greetingHint.trim(),
+      greetingHint: splitList(greetingHints, /\n/)[0]?.slice(0, 100) ?? '',
+      greetingHints: splitList(greetingHints, /\n/).slice(0, 20).map((s) => s.slice(0, 100)),
       appearancePrompt: appearancePrompt.trim() || undefined,
     },
   });
@@ -358,7 +372,7 @@ export function CharacterWorkshopTab({
     setCatchphrases(draft.lore.catchphrases.join(' / '));
     setSpeakingStyle(draft.lore.speakingStyle);
     setFavoriteTopics(draft.lore.favoriteTopics.join('、'));
-    setGreetingHint(draft.lore.greetingHint ?? '');
+    setGreetingHints(mergeGreetingHints(draft.lore.greetingHint, draft.lore.greetingHints).join('\n'));
     setAppearancePrompt(draft.lore.appearancePrompt ?? '');
     setThemeColor(draft.lore.themeColor);
     setAccentColor(draft.lore.accentColor);
@@ -412,7 +426,8 @@ export function CharacterWorkshopTab({
         favoriteTopics: favoriteTopicsList.length > 0 ? favoriteTopicsList : ['日常生活', '趣味科普'],
         themeColor,
         accentColor,
-        greetingHint: greetingHint.trim(),
+        greetingHint: splitList(greetingHints, /\n/)[0]?.slice(0, 100) ?? '',
+        greetingHints: splitList(greetingHints, /\n/).slice(0, 20).map((s) => s.slice(0, 100)),
         appearancePrompt: appearancePrompt.trim() || undefined,
       };
 
@@ -1040,13 +1055,15 @@ export function CharacterWorkshopTab({
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                今日开场小状态（增强活人感，可选）
+                开场小状态池（每行一条，会话间轮换，可选）
               </label>
-              <Input
+              <textarea
+                rows={4}
                 disabled={isEditorBusy}
-                placeholder="例如：刚在博物馆擦亮了一颗亮晶晶的三角龙化石"
-                value={greetingHint}
-                onChange={(e) => setGreetingHint(e.target.value)}
+                placeholder={"例如：\n刚在博物馆擦亮了一颗亮晶晶的三角龙化石\n正在给放大镜换一块新镜片"}
+                value={greetingHints}
+                onChange={(e) => setGreetingHints(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100 dark:placeholder:text-slate-500"
               />
             </div>
 

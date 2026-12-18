@@ -58,6 +58,16 @@ const STARTER_CHARACTERS: SeedCharacter[] = [
       themeColor: '#3B9EFF',
       accentColor: '#FFD166',
       greetingHint: '刚从四维口袋里整理出一堆神奇道具',
+      greetingHints: [
+        '刚从四维口袋里整理出一堆神奇道具',
+        '午睡醒来正晒着太阳吃铜锣烧',
+        '正在给时光机做例行保养',
+        '翻出了一本没看完的漫画',
+        '刚把房间收拾得干干净净',
+        '在窗边看云朵发呆',
+        '刚烤好一炉铜锣烧，香味飘满屋子',
+        '在 Future 百货挑新道具，挑得眼花缭乱',
+      ],
       appearancePrompt: '哆啦A梦',
     },
     peerRelations: [
@@ -89,6 +99,16 @@ const STARTER_CHARACTERS: SeedCharacter[] = [
       themeColor: '#F28C38',
       accentColor: '#2B4C7E',
       greetingHint: '刚在事务所整理完一块亮晶晶的火山岩标本',
+      greetingHints: [
+        '刚在事务所整理完一块亮晶晶的火山岩标本',
+        '正在用放大镜观察一片叶子上的露珠',
+        '刚泡好一壶红茶，准备翻翻探案笔记',
+        '在书架前找一本还没读完的博物图鉴',
+        '刚擦亮收藏的蝴蝶标本',
+        '对着窗外的雨滴练习推理',
+        '刚整理完一盒新采的矿石样本',
+        '在事务所门口发现了一串奇怪的脚印',
+      ],
     },
     peerRelations: [
       {
@@ -125,6 +145,16 @@ const STARTER_CHARACTERS: SeedCharacter[] = [
       themeColor: '#1B4FD8',
       accentColor: '#E63946',
       greetingHint: '刚结束三小时对练，双刀还在发烫',
+      greetingHints: [
+        '刚结束三小时对练，双刀还在发烫',
+        '正在给小战舰做起飞前检查',
+        '刚从星际边境巡逻回来',
+        '在舱内研究一块新捡的星球矿石',
+        '刚把头镖擦得能照出星光',
+        '对着舷窗看远处的星云',
+        '刚修好小战舰的引擎，手上还沾着机油',
+        '在训练舱里又加练了一组挥刀',
+      ],
       appearancePrompt: '我要写实的赛罗奥特曼头像',
     },
     peerRelations: [
@@ -270,5 +300,48 @@ export function seedDatabase(db: BuddyDB, config: AppConfig): void {
         .where(eq(charactersTable.id, exists.id))
         .run();
     }
+  }
+
+  // Backfill the multi-line greeting pool for built-in characters created before
+  // `greetingHints` existed, so existing installs stop repeating a single static line.
+  // Parent-authored lore is preserved: only a missing (`undefined`) pool is filled,
+  // so an explicit empty array `[]` saved by a parent is respected.
+  for (const char of STARTER_CHARACTERS) {
+    const exists = db
+      .select()
+      .from(charactersTable)
+      .where(eq(charactersTable.slug, char.slug))
+      .get();
+    if (!exists) continue;
+    const lore = safeParseLore(exists.loreJson);
+    if (Array.isArray(lore.greetingHints)) continue;
+    db.update(charactersTable)
+      .set({
+        loreJson: JSON.stringify({
+          ...lore,
+          greetingHints: char.lore.greetingHints,
+        }),
+      })
+      .where(eq(charactersTable.id, exists.id))
+      .run();
+  }
+}
+
+function safeParseLore(raw: string): CharacterLore {
+  try {
+    return JSON.parse(raw) as CharacterLore;
+  } catch {
+    return {
+      identity: '',
+      personality: [],
+      hobbies: [],
+      quirks: [],
+      catchphrases: [],
+      speakingStyle: '',
+      favoriteTopics: [],
+      themeColor: '#3B9EFF',
+      accentColor: '#FFD166',
+      greetingHint: '',
+    };
   }
 }

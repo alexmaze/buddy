@@ -39,9 +39,11 @@ import {
 } from './guardrailService.js';
 import { buildCompanionMcpTools } from './mcpClientService.js';
 import {
+  collectGreetingHints,
   getOrCreateRelation,
   getRecentIsolatedHistory,
   parseMemory,
+  rotateTodayStatusForSession,
 } from './memoryService.js';
 import { parseCharacterModelOverride } from './modelConfigService.js';
 import { processCompletedSession } from './postSessionProcessor.js';
@@ -83,6 +85,8 @@ interface ActiveSessionState {
   promptContext: Omit<BuildPromptInput, 'bedtimeWrapup' | 'dailyLimitWrapup'>;
   bedtimePromptApplied: boolean;
   dailyLimitPromptApplied: boolean;
+  /** Cleared after the first assistant reply so "today status" is never repeated later. */
+  todayStatusConsumed: boolean;
   wrapupTurnsUsed: number;
   locked: boolean;
   agent: CompanionAgentSession;
@@ -197,13 +201,24 @@ export class VoiceSessionController {
 
     const lore = JSON.parse(character.loreJson) as CharacterLore;
     const peerRelations = JSON.parse(character.peerRelationsJson) as PeerRelation[];
-    const relation = getOrCreateRelation(db, child.id, character.id, lore.greetingHint);
+    const greetingHintPool = collectGreetingHints(lore);
+    const relation = getOrCreateRelation(db, child.id, character.id, lore.greetingHint, greetingHintPool);
     const memory = parseMemory(relation.memoryJson);
     const guard = getGuardrailStatus(db, child.id);
     const activeWhispers = getActiveWhispersForCharacter(db, child.id, character.id);
     const canRenderCanvas = this.capabilities.has('svg_canvas');
 
     const sessionId = `sess_${crypto.randomUUID()}`;
+    // Every new session rotates to a different "today status" line (when the character
+    // has a pool), so the companion stops opening with the identical sentence each visit.
+    const rotatedStatus = rotateTodayStatusForSession(
+      db,
+      child.id,
+      character.id,
+      greetingHintPool,
+      sessionId,
+    );
+    const todayStatus = rotatedStatus ?? relation.todayStatus;
     const sessionStartedAt = new Date();
     const nowIso = sessionStartedAt.toISOString();
     const familyTimeZone = getFamilyTimeZone(db);
@@ -246,7 +261,7 @@ export class VoiceSessionController {
       relationshipStage: relation.relationshipStage as RelationshipStage,
       childPreferredName: relation.childPreferredName,
       memory,
-      todayStatus: relation.todayStatus,
+      todayStatus,
       activeWhispers,
       enableCanvasTool: canRenderCanvas,
       enableExternalTools: mcpTools.length > 0,
@@ -354,6 +369,7 @@ export class VoiceSessionController {
       promptContext,
       bedtimePromptApplied: guard.bedtimeActive,
       dailyLimitPromptApplied: guard.dailyLimitReached,
+      todayStatusConsumed: false,
       wrapupTurnsUsed: 0,
       locked: false,
       agent,
@@ -371,13 +387,16 @@ export class VoiceSessionController {
 
     this.resetIdleTimer(this.active);
 
+    // The server-side greeting stays short: the "today status" line and the opening
+    // question are left to the model's first turn, otherwise the child hears the same
+    // status + question pair twice (once as the subtitle, once from the companion).
     const greeting = guard.bedtimeActive
       ? `夜深了，我是${character.name}。今天先早点休息补充能量，我们明天再接着聊。`
       : !relation.hasMet
-        ? `你好，我是${character.name}，很高兴第一次见面。我该怎么称呼你？`
+        ? `你好，我是${character.name}，很高兴第一次见面。`
         : relation.childPreferredName
-          ? `嗨，${relation.childPreferredName}，我是${character.name}${relation.todayStatus ? `，我${relation.todayStatus}` : ''}。今天想聊点什么？`
-          : `嗨，又见面了，我是${character.name}。今天有什么新发现或想聊的话题？`;
+          ? `嗨，${relation.childPreferredName}，我是${character.name}。`
+          : `嗨，又见面了，我是${character.name}。`;
 
     sendEvent({
       type: 'session.ready',
@@ -452,6 +471,11 @@ export class VoiceSessionController {
     }
 
     this.pushPcmToAsr(this.active, pcmBuf);
+  }
+
+  /** Read-only accessor for tests and diagnostics. */
+  get debugSystemPrompt(): string {
+    return this.active?.agent.currentSystemPrompt ?? '';
   }
 
   async handleAudioCommit(fallbackText?: string): Promise<void> {
@@ -1022,6 +1046,23 @@ export class VoiceSessionController {
           createdAt: new Date().toISOString(),
         })
         .run();
+
+      // The "today status" is first-reply-only material. Once the companion has actually
+      // produced a reply in this session, drop it from the system prompt so later turns
+      // cannot repeat it (bedtime/limit prompt rebuilds also read from promptContext).
+      if (!sess.todayStatusConsumed && sess.promptContext.todayStatus) {
+        sess.todayStatusConsumed = true;
+        sess.promptContext = { ...sess.promptContext, todayStatus: null };
+        if (!sess.ended) {
+          sess.agent.updateSystemPrompt(
+            buildCompanionSystemPrompt({
+              ...sess.promptContext,
+              bedtimeWrapup: guard.bedtimeActive,
+              dailyLimitWrapup: guard.dailyLimitReached,
+            }),
+          );
+        }
+      }
     }
 
     if (!isCurrentTurn()) {

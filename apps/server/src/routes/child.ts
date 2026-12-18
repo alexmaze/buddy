@@ -19,7 +19,7 @@ import { charactersTable, childrenTable, explorationCardsTable } from '../db/sch
 import { verifySecret } from '../db/seed.js';
 import { requireFamilyAuth } from '../services/authService.js';
 import { getGuardrailStatus } from '../services/guardrailService.js';
-import { getOrCreateRelation, parseMemory } from '../services/memoryService.js';
+import { collectGreetingHints, getOrCreateRelation, parseMemory } from '../services/memoryService.js';
 import { decodeCursor, encodeCursor, parseLimit } from './pagination.js';
 
 function parseHiddenCharacterIds(raw: string | null | undefined): string[] {
@@ -115,7 +115,13 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
     const result: CharacterPublicDTO[] = chars.map((ch) => {
       const lore = JSON.parse(ch.loreJson) as CharacterLore;
       const expressions = JSON.parse(ch.expressionsJson) as Record<CharacterExpression, string>;
-      const rel = getOrCreateRelation(db, childId, ch.id, lore.greetingHint);
+      const rel = getOrCreateRelation(
+        db,
+        childId,
+        ch.id,
+        lore.greetingHint,
+        collectGreetingHints(lore),
+      );
       const mem = parseMemory(rel.memoryJson);
 
       return {
@@ -151,7 +157,13 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
     if (!ch) return reply.status(404).send({ error: 'CHARACTER_NOT_FOUND' });
 
     const lore = JSON.parse(ch.loreJson) as CharacterLore;
-    const rel = getOrCreateRelation(db, childId, characterId, lore.greetingHint);
+    const rel = getOrCreateRelation(
+      db,
+      childId,
+      characterId,
+      lore.greetingHint,
+      collectGreetingHints(lore),
+    );
     const mem = parseMemory(rel.memoryJson);
 
     const baseCond = and(
