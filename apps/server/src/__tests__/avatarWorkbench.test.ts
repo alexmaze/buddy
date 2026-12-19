@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { BUILTIN_CHARACTER_SLUGS, CharacterExpressionSchema } from '@buddy/shared';
 import type {
   AvatarGenerationPreviewDTO,
   ModelSettingsPublicDTO,
@@ -8,6 +9,7 @@ import type {
 } from '@buddy/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp, type BuddyAppContext } from '../app.js';
+import { seedDatabase } from '../db/seed.js';
 import type { AppConfig } from '../config.js';
 import {
   buildFallbackAvatarDraft,
@@ -78,6 +80,56 @@ describe('AI Avatar Workbench & avatar_generator slot', () => {
     const { pinToken } = pinRes.json<{ pinToken: string }>();
     return { ctx, headers: { cookie, 'x-parent-pin-token': pinToken }, uploadsDir };
   }
+
+  it('seeds all four illustrated partners and restores each set of seven packaged SVGs', async () => {
+    const { ctx, headers } = await bootApp();
+    const list = await ctx.app.inject({ url: '/api/parent/characters', headers });
+    const { characters } = list.json<{ characters: ParentCharacterDTO[] }>();
+    expect(characters.map((ch) => ch.slug).sort()).toEqual([
+      'doraemon', 'ha-xiao-lang', 'mike-fox', 'ultraman',
+    ]);
+    expect(new Set(characters.map((ch) => ch.slug))).toEqual(BUILTIN_CHARACTER_SLUGS);
+    for (const ch of characters) {
+      expect(ch.lore.appearancePrompt).toBeTruthy();
+      expect(ch.lore.greetingHints).toHaveLength(8);
+      const images = new Set<string>();
+      for (const key of CharacterExpressionSchema.options) {
+        const url = ch.expressions[key];
+        expect(url).toBe(`/avatars/${ch.slug}/${key}.svg`);
+        const svg = fs.readFileSync(new URL(`../../../web/public${url}`, import.meta.url), 'utf8');
+        expect(svg).toContain('viewBox="0 0 240 240"');
+        expect(svg).not.toMatch(/<(script|foreignObject|image)\b/i);
+        images.add(svg);
+      }
+      expect(images.size).toBe(7);
+      const res = await ctx.app.inject({
+        method: 'POST', url: `/api/parent/characters/${ch.id}/avatars/reset-builtin`, headers,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().character.expressions).toEqual(ch.expressions);
+    }
+  });
+
+  it('keeps a pre-existing 哈小浪 and his uploads until a parent restores the built-in art', async () => {
+    const { ctx, headers, uploadsDir } = await bootApp();
+    const { db, sqlite } = ctx.dbHandle;
+    const custom = { idle: '/uploads/avatars/ha-xiao-lang/idle.svg?v=1' };
+    sqlite.prepare("UPDATE characters SET id=?, voice_id=?, expressions_json=? WHERE slug='ha-xiao-lang'")
+      .run('char_existing', 'zh_male_custom', JSON.stringify(custom));
+    seedDatabase(db, makeTestConfig(uploadsDir));
+    const list = await ctx.app.inject({ url: '/api/parent/characters', headers });
+    const { characters } = list.json<{ characters: ParentCharacterDTO[] }>();
+    const matching = characters.filter((ch) => ch.slug === 'ha-xiao-lang');
+    expect(matching).toHaveLength(1);
+    expect(matching[0]).toMatchObject({
+      id: 'char_existing', voiceId: 'zh_male_custom', expressions: custom,
+    });
+    const res = await ctx.app.inject({
+      method: 'POST', url: '/api/parent/characters/char_existing/avatars/reset-builtin', headers,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().character.expressions.idle).toBe('/avatars/ha-xiao-lang/idle.svg');
+  });
 
   it('sanitizes unsafe SVG content and composes all 7 expressions consistently', () => {
     const dirty =

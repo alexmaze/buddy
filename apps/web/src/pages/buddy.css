@@ -178,6 +178,17 @@
   min-width: 0;
   position: relative;
 }
+/* Keep a fourth partner beside the others, or in a balanced pair on tablets. */
+@media (min-width: 701px) {
+  .partner-grid:has(> :nth-child(4):last-child) > .partner-card {
+    flex-basis: 45%;
+  }
+}
+@media (min-width: 960px) {
+  .partner-grid:has(> :nth-child(4):last-child) > .partner-card {
+    flex-basis: 22%;
+  }
+}
 .scene {
   width: 100%;
   position: relative;

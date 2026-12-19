@@ -1,6 +1,7 @@
 import { OpeningLibrary } from './OpeningLibrary';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BUILTIN_CHARACTER_SLUGS,
   CHARACTER_VOICE_PRESETS,
   type CharacterDraftDTO,
   type CharacterExpression,
@@ -634,7 +635,7 @@ export function CharacterWorkshopTab({
                     7 态表情图集
                   </span>
                   <div className="flex items-center gap-1.5">
-                    {['doraemon', 'mike-fox', 'ultraman'].includes(ch.slug) &&
+                    {BUILTIN_CHARACTER_SLUGS.has(ch.slug) &&
                       Object.values(ch.expressions).some((u) => u?.startsWith('/uploads/')) && (
                         <Button
                           size="sm"

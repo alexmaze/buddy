@@ -55,7 +55,7 @@ it('updates only unchanged starter fields, keeps family edits and never revives 
     const updated = read().loreJson;
     seedDatabase(db, config);
     expect(read().loreJson).toBe(updated);
-    expect(db.select().from(charactersTable).all()).toHaveLength(2);
+    expect(db.select().from(charactersTable).where(eq(charactersTable.id, 'char_ultraman')).get()).toBeUndefined();
   } finally {
     handle.close();
   }

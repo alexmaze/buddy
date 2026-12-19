@@ -1,340 +1,173 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="赛罗 - happy">
-  <defs>
-<!-- Deep Cosmic Starfield Backdrop -->
-  <radialGradient id="bgSpace" cx="50%" cy="42%" r="65%">
-    <stop offset="0%" stop-color="#192D6B"/>
-    <stop offset="56%" stop-color="#0B1536"/>
-    <stop offset="100%" stop-color="#040814"/>
-  </radialGradient>
-  <radialGradient id="bgBlueAura" cx="28%" cy="30%" r="48%">
-    <stop offset="0%" stop-color="#1B4FD8" stop-opacity="0.55"/>
-    <stop offset="100%" stop-color="#1B4FD8" stop-opacity="0"/>
-  </radialGradient>
-  <radialGradient id="bgRedAura" cx="76%" cy="76%" r="45%">
-    <stop offset="0%" stop-color="#E63946" stop-opacity="0.42"/>
-    <stop offset="100%" stop-color="#E63946" stop-opacity="0"/>
-  </radialGradient>
-
-  <!-- Primary Theme Blue (#1B4FD8) & Accent Crimson (#E63946) -->
-  <linearGradient id="armorBlue" x1="0%" y1="0%" x2="100%" y2="100%">
-    <stop offset="0%" stop-color="#3B72F6"/>
-    <stop offset="48%" stop-color="#1B4FD8"/>
-    <stop offset="100%" stop-color="#0D287A"/>
-  </linearGradient>
-  <linearGradient id="armorBlueDark" x1="0%" y1="0%" x2="0%" y2="100%">
-    <stop offset="0%" stop-color="#1439A3"/>
-    <stop offset="100%" stop-color="#081A52"/>
-  </linearGradient>
-  <linearGradient id="armorRed" x1="0%" y1="0%" x2="100%" y2="100%">
-    <stop offset="0%" stop-color="#FF5460"/>
-    <stop offset="50%" stop-color="#E63946"/>
-    <stop offset="100%" stop-color="#9A1824"/>
-  </linearGradient>
-
-  <!-- Sculpted Metallic Silver Head & Twin Sluggers -->
-  <linearGradient id="silverHead" x1="15%" y1="0%" x2="85%" y2="100%">
-    <stop offset="0%" stop-color="#FFFFFF"/>
-    <stop offset="28%" stop-color="#E8EEF5"/>
-    <stop offset="68%" stop-color="#BCC9D9"/>
-    <stop offset="100%" stop-color="#7E90A8"/>
-  </linearGradient>
-  <linearGradient id="silverFace" x1="20%" y1="0%" x2="80%" y2="100%">
-    <stop offset="0%" stop-color="#F8FAFC"/>
-    <stop offset="45%" stop-color="#DFE7F0"/>
-    <stop offset="85%" stop-color="#B0BFCF"/>
-    <stop offset="100%" stop-color="#7D8FA6"/>
-  </linearGradient>
-  <linearGradient id="silverSluggerL" x1="0%" y1="0%" x2="100%" y2="100%">
-    <stop offset="0%" stop-color="#FFFFFF"/>
-    <stop offset="35%" stop-color="#E2E8F0"/>
-    <stop offset="72%" stop-color="#94A3B8"/>
-    <stop offset="100%" stop-color="#64748B"/>
-  </linearGradient>
-  <linearGradient id="silverSluggerR" x1="100%" y1="0%" x2="0%" y2="100%">
-    <stop offset="0%" stop-color="#FFFFFF"/>
-    <stop offset="35%" stop-color="#E2E8F0"/>
-    <stop offset="72%" stop-color="#94A3B8"/>
-    <stop offset="100%" stop-color="#64748B"/>
-  </linearGradient>
-  <linearGradient id="silverProtector" x1="0%" y1="0%" x2="0%" y2="100%">
-    <stop offset="0%" stop-color="#F8FAFC"/>
-    <stop offset="50%" stop-color="#CBD5E1"/>
-    <stop offset="100%" stop-color="#64748B"/>
-  </linearGradient>
-  <linearGradient id="neckSilver" x1="0%" y1="0%" x2="100%" y2="0%">
-    <stop offset="0%" stop-color="#64748B"/>
-    <stop offset="32%" stop-color="#CBD5E1"/>
-    <stop offset="68%" stop-color="#E2E8F0"/>
-    <stop offset="100%" stop-color="#475569"/>
-  </linearGradient>
-
-  <!-- Luminous Faceted Golden Hero Eyes -->
-  <linearGradient id="eyeGold" x1="0%" y1="0%" x2="0%" y2="100%">
-    <stop offset="0%" stop-color="#FFFDE7"/>
-    <stop offset="30%" stop-color="#FDE047"/>
-    <stop offset="78%" stop-color="#F59E0B"/>
-    <stop offset="100%" stop-color="#D97706"/>
-  </linearGradient>
-  <linearGradient id="eyeWarm" x1="0%" y1="0%" x2="0%" y2="100%">
-    <stop offset="0%" stop-color="#FEF3C7"/>
-    <stop offset="50%" stop-color="#FBBF24"/>
-    <stop offset="100%" stop-color="#D97706"/>
-  </linearGradient>
-  <linearGradient id="eyeDim" x1="0%" y1="0%" x2="0%" y2="100%">
-    <stop offset="0%" stop-color="#FDE68A" stop-opacity="0.78"/>
-    <stop offset="100%" stop-color="#B45309" stop-opacity="0.72"/>
-  </linearGradient>
-
-  <!-- Emerald Forehead Beam Lamp & Blue Chest Color Timer -->
-  <radialGradient id="beamEmerald" cx="45%" cy="38%" r="60%">
-    <stop offset="0%" stop-color="#ECFDF5"/>
-    <stop offset="38%" stop-color="#34D399"/>
-    <stop offset="82%" stop-color="#059669"/>
-    <stop offset="100%" stop-color="#065F46"/>
-  </radialGradient>
-  <radialGradient id="beamCyan" cx="45%" cy="38%" r="60%">
-    <stop offset="0%" stop-color="#F0F9FF"/>
-    <stop offset="40%" stop-color="#38BDF8"/>
-    <stop offset="85%" stop-color="#0284C7"/>
-    <stop offset="100%" stop-color="#075985"/>
-  </radialGradient>
-  <radialGradient id="colorTimer" cx="46%" cy="40%" r="58%">
-    <stop offset="0%" stop-color="#FFFFFF"/>
-    <stop offset="32%" stop-color="#38BDF8"/>
-    <stop offset="76%" stop-color="#1B4FD8"/>
-    <stop offset="100%" stop-color="#0D287A"/>
-  </radialGradient>
-
-  <!-- Crisp Glow Filters -->
-  <filter id="glowGold" x="-30%" y="-30%" width="160%" height="160%">
-    <feGaussianBlur stdDeviation="2.2" result="blur"/>
-    <feMerge>
-      <feMergeNode in="blur"/>
-      <feMergeNode in="SourceGraphic"/>
-    </feMerge>
-  </filter>
-  <filter id="glowEmerald" x="-40%" y="-40%" width="180%" height="180%">
-    <feGaussianBlur stdDeviation="2.4" result="blur"/>
-    <feMerge>
-      <feMergeNode in="blur"/>
-      <feMergeNode in="SourceGraphic"/>
-    </feMerge>
-  </filter>
-  <filter id="glowSoft" x="-35%" y="-35%" width="170%" height="170%">
-    <feGaussianBlur stdDeviation="3.4" result="blur"/>
-    <feMerge>
-      <feMergeNode in="blur"/>
-      <feMergeNode in="SourceGraphic"/>
-    </feMerge>
-  </filter>
-  </defs>
-  <g id="base-behind">
-<!-- Cosmic Starfield Background -->
-  <rect x="0" y="0" width="240" height="240" fill="url(#bgSpace)"/>
-  <rect x="0" y="0" width="240" height="240" fill="url(#bgBlueAura)"/>
-  <rect x="0" y="0" width="240" height="240" fill="url(#bgRedAura)"/>
-
-  <!-- Subtle Starship HUD Reticle & Distant Stars -->
-  <g opacity="0.26" fill="none" stroke="#60A5FA" stroke-width="1">
-    <circle cx="120" cy="120" r="98" stroke-dasharray="20 10 4 10"/>
-    <circle cx="120" cy="120" r="88" stroke="#E63946" stroke-opacity="0.42" stroke-dasharray="24 18 6 18"/>
-  </g>
-  <g fill="#E0F2FE" opacity="0.72">
-    <circle cx="40" cy="70" r="1.3"/>
-    <circle cx="198" cy="64" r="1.4"/>
-    <circle cx="34" cy="146" r="1.1"/>
-    <circle cx="204" cy="138" r="1.2"/>
-    <circle cx="52" cy="44" r="1.0"/>
-    <circle cx="188" cy="46" r="1.0"/>
-    <path d="M 46 98 L 48 102 L 52 104 L 48 106 L 46 110 L 44 106 L 40 104 L 44 102 Z" opacity="0.6"/>
-    <path d="M 194 100 L 195.5 103 L 198.5 104.5 L 195.5 106 L 194 109 L 192.5 106 L 189.5 104.5 L 192.5 103 Z" opacity="0.6"/>
-  </g>
-
-  <!-- ===== SHOULDERS, CRIMSON/COBALT SUIT & SILVER PROTECTOR ARMOR ===== -->
-  <g id="body-armor">
-    <!-- Base Royal Blue Upper Body Silhouette -->
-    <path d="M 36 240 L 46 202 Q 55 182 84 176 L 105 172 L 135 172 L 156 176 Q 185 182 194 202 L 204 240 Z"
-          fill="url(#armorBlue)" stroke="#081640" stroke-width="1.6"/>
-
-    <!-- Bold Crimson Upper-Chest & Collar Zone (#E63946) -->
-    <path d="M 60 185 Q 72 178 96 174 L 120 198 L 144 174 Q 168 178 180 185 L 164 218 L 120 232 L 76 218 Z"
-          fill="url(#armorRed)"/>
-
-    <!-- Lower Cobalt V-Splicing Stripes -->
-    <path d="M 46 216 Q 60 202 82 208 L 104 238 L 40 238 Z" fill="url(#armorBlueDark)" opacity="0.88"/>
-    <path d="M 194 216 Q 180 202 158 208 L 136 238 L 200 238 Z" fill="url(#armorBlueDark)" opacity="0.88"/>
-
-    <!-- Iconic Sculpted Silver Chest & Shoulder Protector Ribs (Zero Armor Signature) -->
-    <!-- Left Protector Wing -->
-    <path d="M 64 185 L 98 175 L 114 196 L 108 208 L 80 198 L 58 196 Z"
-          fill="url(#silverProtector)" stroke="#334155" stroke-width="1.3" stroke-linejoin="round"/>
-    <path d="M 68 187 L 96 179 L 107 195 L 82 192 Z" fill="#FFFFFF" opacity="0.5"/>
-    <!-- Left Protector Accent Vents -->
-    <path d="M 73 190 L 92 184 L 94 188 L 75 194 Z" fill="#1B4FD8"/>
-    <path d="M 86 196 L 103 191 L 105 195 L 88 200 Z" fill="#1B4FD8"/>
-
-    <!-- Right Protector Wing -->
-    <path d="M 176 185 L 142 175 L 126 196 L 132 208 L 160 198 L 182 196 Z"
-          fill="url(#silverProtector)" stroke="#334155" stroke-width="1.3" stroke-linejoin="round"/>
-    <path d="M 172 187 L 144 179 L 133 195 L 158 192 Z" fill="#FFFFFF" opacity="0.5"/>
-    <!-- Right Protector Accent Vents -->
-    <path d="M 167 190 L 148 184 L 146 188 L 165 194 Z" fill="#1B4FD8"/>
-    <path d="M 154 196 L 137 191 L 135 195 L 152 200 Z" fill="#1B4FD8"/>
-
-    <!-- Sculpted Silver Neck -->
-    <path d="M 105 162 L 135 162 L 138 182 L 120 191 L 102 182 Z"
-          fill="url(#neckSilver)" stroke="#1E293B" stroke-width="1.3"/>
-    <path d="M 107 170 Q 120 175 133 170" fill="none" stroke="#64748B" stroke-width="1.1"/>
-    <path d="M 106 177 Q 120 182 134 177" fill="none" stroke="#64748B" stroke-width="1.1"/>
-
-    <!-- Iconic Center Chest Color Timer (彩色计时器) at (120, 200), dist=80 <= 96 -->
-    <polygon points="120,190 129,196 126,207 114,207 111,196"
-             fill="#1E293B" stroke="#E2E8F0" stroke-width="1.5" stroke-linejoin="round"/>
-    <circle cx="120" cy="199" r="6.8" fill="url(#colorTimer)" filter="url(#glowEmerald)"/>
-    <ellipse cx="118.2" cy="196.8" rx="2.2" ry="1.4" transform="rotate(-25 118.2 196.8)" fill="#FFFFFF" opacity="0.92"/>
-  </g>
-
-  <!-- ===== ICONIC TWIN SILVER HEAD SLUGGERS (修长银色双头镖) ===== -->
-  <!-- Mounted tightly on upper crown, sweeping smoothly up & back in pure metallic silver.
-       Outer tips at (72, 38) & (168, 38): dist from (120, 120) = 95.0 <= 96! -->
-  <g id="twin-sluggers">
-    <!-- Left Silver Slugger Blade -->
-    <path d="M 109 64
-             C 103 48 91 37 72 38
-             C 76 47 82 57 86 73
-             L 94 82
-             L 106 72 Z"
-          fill="url(#silverSluggerL)" stroke="#1E293B" stroke-width="1.5" stroke-linejoin="round"/>
-    <!-- Sharp metallic bevel ridge (outer bright facet vs inner steel shadow) -->
-    <path d="M 107 63 C 101 49 90 40 74 40 C 83 47 90 56 96 71 Z"
-          fill="#FFFFFF" opacity="0.65"/>
-    <path d="M 74 40 C 80 49 85 59 88 73 L 94 79 L 96 71 C 90 56 83 47 74 40 Z"
-          fill="#64748B" opacity="0.42"/>
-    <!-- Subtle mechanical notch at blade base -->
-    <path d="M 92 67 L 103 63" stroke="#334155" stroke-width="1.1"/>
-
-    <!-- Right Silver Slugger Blade -->
-    <path d="M 131 64
-             C 137 48 149 37 168 38
-             C 164 47 158 57 154 73
-             L 146 82
-             L 134 72 Z"
-          fill="url(#silverSluggerR)" stroke="#1E293B" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M 133 63 C 139 49 150 40 166 40 C 157 47 150 56 144 71 Z"
-          fill="#FFFFFF" opacity="0.65"/>
-    <path d="M 166 40 C 160 49 155 59 152 73 L 146 79 L 144 71 C 150 56 157 47 166 40 Z"
-          fill="#64748B" opacity="0.42"/>
-    <path d="M 148 67 L 137 63" stroke="#334155" stroke-width="1.1"/>
-
-    <!-- Sleek Silver Central Crown Crest Fin (tip at 120, 35, dist=85 <= 96) -->
-    <path d="M 114 60 L 120 35 L 126 60 L 120 67 Z"
-          fill="url(#silverHead)" stroke="#1E293B" stroke-width="1.35" stroke-linejoin="round"/>
-    <path d="M 120 37 L 124.5 58 L 120 65 Z" fill="#94A3B8" opacity="0.55"/>
-    <path d="M 120 37 L 115.5 58 L 120 65 Z" fill="#FFFFFF" opacity="0.55"/>
-  </g>
-
-  <!-- ===== SCULPTED SILVER EAR-BLOCKS (奥特战士棱角银耳甲) ===== -->
-  <g id="ear-blocks">
-    <!-- Left Ear Block -->
-    <path d="M 78 103 L 68 109 L 68 134 L 79 141 L 83 135 L 83 108 Z"
-          fill="url(#silverProtector)" stroke="#1E293B" stroke-width="1.4" stroke-linejoin="round"/>
-    <path d="M 71 113 L 76 111 L 76 132 L 71 130 Z" fill="#475569"/>
-    <path d="M 72.5 116 L 74.5 116 L 74.5 127 L 72.5 127 Z" fill="#94A3B8"/>
-
-    <!-- Right Ear Block -->
-    <path d="M 162 103 L 172 109 L 172 134 L 161 141 L 157 135 L 157 108 Z"
-          fill="url(#silverProtector)" stroke="#1E293B" stroke-width="1.4" stroke-linejoin="round"/>
-    <path d="M 169 113 L 164 111 L 164 132 L 169 130 Z" fill="#475569"/>
-    <path d="M 167.5 116 L 165.5 116 L 165.5 127 L 167.5 127 Z" fill="#94A3B8"/>
-  </g>
-
-  <!-- ===== FULL METALLIC SILVER SCULPTED HEAD & FACEPLATE ===== -->
-  <g id="silver-head">
-    <!-- Main Sculpted Silver Cranium & Sharp V-Tapered Jawline -->
-    <path d="M 78 104
-             C 77 74 92 55 120 53
-             C 148 55 163 74 162 104
-             L 159 130
-             L 151 150
-             L 134 166
-             L 120 172
-             L 106 166
-             L 89 150
-             L 81 130 Z"
-          fill="url(#silverHead)" stroke="#1E293B" stroke-width="1.65" stroke-linejoin="round"/>
-
-    <!-- Subtle Iconic Crown Armor Seam Lines & Red/Blue Forehead Accent Trim -->
-    <path d="M 86 78 Q 100 66 112 66" fill="none" stroke="#64748B" stroke-width="1.1" opacity="0.75"/>
-    <path d="M 154 78 Q 140 66 128 66" fill="none" stroke="#64748B" stroke-width="1.1" opacity="0.75"/>
-    <!-- Sleek subtle royal-blue temple armor inlay (keeps head unmistakably silver!) -->
-    <path d="M 79 94 L 88 86 L 86 98 L 78 103 Z" fill="url(#armorBlue)" opacity="0.9"/>
-    <path d="M 161 94 L 152 86 L 154 98 L 162 103 Z" fill="url(#armorBlue)" opacity="0.9"/>
-    <!-- Subtle crimson side-crest micro-accent -->
-    <path d="M 84 82 L 93 74 L 94 78 L 85 85 Z" fill="url(#armorRed)"/>
-    <path d="M 156 82 L 147 74 L 146 78 L 155 85 Z" fill="url(#armorRed)"/>
-
-    <!-- 3D Sculpted Metallic Cheek & Jaw Cel-Shading Facets -->
-    <path d="M 78 104 L 87 114 L 89 136 L 99 158 L 120 172 L 106 166 L 89 150 L 81 130 Z"
-          fill="#94A3B8" opacity="0.48"/>
-    <path d="M 162 104 L 153 114 L 151 136 L 141 158 L 120 172 L 134 166 L 151 150 L 159 130 Z"
-          fill="#64748B" opacity="0.42"/>
-    <!-- Iconic Ultra-mask cheek sculpture lines -->
-    <path d="M 82 126 L 94 133 L 100 148" fill="none" stroke="#64748B" stroke-width="1.15" opacity="0.75"/>
-    <path d="M 158 126 L 146 133 L 140 148" fill="none" stroke="#64748B" stroke-width="1.15" opacity="0.75"/>
-    <!-- Recessed eye-socket shadow basin (makes glowing golden eyes pop with dramatic depth) -->
-    <path d="M 82 104 L 112 108 L 110 124 L 86 123 Z" fill="#475569" opacity="0.32"/>
-    <path d="M 158 104 L 128 108 L 130 124 L 154 123 Z" fill="#475569" opacity="0.32"/>
-
-    <!-- Sharp Sculpted Metallic Nose Bridge -->
-    <path d="M 120 98 L 116 132 L 120 136 L 120 98 Z" fill="#94A3B8" opacity="0.72"/>
-    <path d="M 120 98 L 124 132 L 120 136 L 120 98 Z" fill="#FFFFFF" opacity="0.72"/>
-    <path d="M 116 132 L 120 136 L 124 132" fill="none" stroke="#475569" stroke-width="1.2"/>
-
-    <!-- Sculpted Silver Chin Guard -->
-    <path d="M 111 163 L 120 169 L 129 163 L 125 159 L 115 159 Z" fill="#94A3B8" opacity="0.65"/>
-
-    <!-- Forehead Emerald Beam Lamp Bezel (centered at 120, 74) -->
-    <polygon points="120,63 127,74 120,85 113,74"
-             fill="#0F172A" stroke="#E2E8F0" stroke-width="1.35" stroke-linejoin="round"/>
-  </g>
-  </g>
-  <g id="expression-happy">
-<!-- Emerald Forehead Beam Lamp: bright star flare -->
-  <polygon points="120,66 124.5,74 120,82 115.5,74" fill="url(#beamEmerald)" filter="url(#glowEmerald)"/>
-  <path d="M 120 62 L 121.4 72.6 L 130 74 L 121.4 75.4 L 120 86 L 118.6 75.4 L 110 74 L 118.6 72.6 Z"
-        fill="#FFFFFF" opacity="0.8"/>
-
-  <!-- Radiant Sharp Angular Upturned Crescent Golden Eyes (heroic joy, pure light lenses) -->
-  <g filter="url(#glowGold)">
-    <path d="M 83 116 L 96 105 L 111 114 L 107 119 L 96 112 L 86 120 Z"
-          fill="url(#eyeGold)" stroke="#1E293B" stroke-width="1.6" stroke-linejoin="round"/>
-    <path d="M 157 116 L 144 105 L 129 114 L 133 119 L 144 112 L 154 120 Z"
-          fill="url(#eyeGold)" stroke="#1E293B" stroke-width="1.6" stroke-linejoin="round"/>
-  </g>
-  <path d="M 88 113 L 96 108 L 104 113" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" opacity="0.92"/>
-  <path d="M 152 113 L 144 108 L 136 113" fill="none" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" opacity="0.92"/>
-
-  <!-- Confident Heroic Sculpted Smile Ridge (no cartoon teeth, stays metallic mask) -->
-  <path d="M 106 146 Q 120 155 134 146" fill="none" stroke="#334155" stroke-width="2.1" stroke-linecap="round"/>
-  <path d="M 111 151.5 Q 120 155.5 129 151.5" fill="none" stroke="#FFFFFF" stroke-width="1.0" opacity="0.7"/>
-
-  <!-- Dynamic Gold & Crimson Light-of-Land-of-Light Sparks (inside r=90) -->
-  <g filter="url(#glowGold)">
-    <path d="M 52 80 L 54.5 85.5 L 60 88 L 54.5 90.5 L 52 96 L 49.5 90.5 L 44 88 L 49.5 85.5 Z" fill="#FDE047"/>
-    <path d="M 188 78 L 190 82.5 L 194.5 84.5 L 190 86.5 L 188 91 L 186 86.5 L 181.5 84.5 L 186 82.5 Z" fill="#FDE047"/>
-  </g>
-  <polygon points="186,102 189,106 186,110 183,106" fill="#E63946"/>
-  <polygon points="54,104 56.5,107.5 54,111 51.5,107.5" fill="#E63946"/>
-  </g>
-  <g id="base-front">
-<!-- Sculpted Metallic Silver Brow-Ridge Overhang (recesses the eyes heroically) -->
-  <path d="M 79 101 L 95 95 L 120 101 L 145 95 L 161 101 L 158 95 L 144 90 L 120 95 L 96 90 L 82 95 Z"
-        fill="url(#silverFace)" stroke="#475569" stroke-width="1.0" stroke-linejoin="round"/>
-  <path d="M 85 95 L 96 92 L 120 97 L 144 92 L 155 95" fill="none" stroke="#FFFFFF" stroke-width="1.2" opacity="0.88"/>
-
-  <!-- Sharp Specular Edge Glints on Twin Silver Sluggers -->
-  <path d="M 76 40 Q 91 40 103 54" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity="0.85"/>
-  <path d="M 164 40 Q 149 40 137 54" fill="none" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity="0.85"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" stroke-linecap="round" stroke-linejoin="round">
+<defs>
+<linearGradient id="sky" x2="25%" y2="100%">
+<stop offset="0%" stop-color="#77D5FF"/>
+<stop offset="50%" stop-color="#B9EEFF"/>
+<stop offset="100%" stop-color="#FFF7C4"/>
+</linearGradient>
+<linearGradient id="warm" x2="18%" y2="100%">
+<stop offset="0%" stop-color="#FFD468"/>
+<stop offset="50%" stop-color="#FFF3CA"/>
+<stop offset="100%" stop-color="#FFA578"/>
+</linearGradient>
+<linearGradient id="dream" x2="15%" y2="100%">
+<stop offset="0%" stop-color="#494C9A"/>
+<stop offset="50%" stop-color="#8D9EE0"/>
+<stop offset="100%" stop-color="#CBE6FF"/>
+</linearGradient>
+<linearGradient id="aqua" x2="18%" y2="100%">
+<stop offset="0%" stop-color="#5ADACE"/>
+<stop offset="50%" stop-color="#BEF7ED"/>
+<stop offset="100%" stop-color="#FFE6AC"/>
+</linearGradient>
+<linearGradient id="space" x2="45%" y2="100%">
+<stop offset="0%" stop-color="#152965"/>
+<stop offset="50%" stop-color="#2B65BE"/>
+<stop offset="100%" stop-color="#66CBFF"/>
+</linearGradient>
+<linearGradient id="nova" x2="32%" y2="100%">
+<stop offset="0%" stop-color="#4B3DA3"/>
+<stop offset="50%" stop-color="#8670E0"/>
+<stop offset="100%" stop-color="#FFBA86"/>
+</linearGradient>
+<linearGradient id="metal" x2="35%" y2="100%">
+<stop offset="0%" stop-color="#FFFFFF"/>
+<stop offset="33%" stop-color="#ECF7FF"/>
+<stop offset="67%" stop-color="#B5C8E3"/>
+<stop offset="100%" stop-color="#879EC3"/>
+</linearGradient>
+<linearGradient id="fin" x2="65%" y2="100%">
+<stop offset="0%" stop-color="#FDFEFF"/>
+<stop offset="33%" stop-color="#C9E0FF"/>
+<stop offset="67%" stop-color="#7992BA"/>
+<stop offset="100%" stop-color="#D3EAFF"/>
+</linearGradient>
+<linearGradient id="visor" x2="10%" y2="100%">
+<stop offset="0%" stop-color="#AF3A00"/>
+<stop offset="50%" stop-color="#FFC016"/>
+<stop offset="100%" stop-color="#FFF89B"/>
+</linearGradient>
+<linearGradient id="emerald" x2="18%" y2="100%">
+<stop offset="0%" stop-color="#D1FFEF"/>
+<stop offset="50%" stop-color="#12FFCB"/>
+<stop offset="100%" stop-color="#009C93"/>
+</linearGradient>
+<linearGradient id="red" x2="18%" y2="100%">
+<stop offset="0%" stop-color="#FF5565"/>
+<stop offset="50%" stop-color="#DC1938"/>
+<stop offset="100%" stop-color="#991935"/>
+</linearGradient>
+<linearGradient id="armor" x2="35%" y2="100%">
+<stop offset="0%" stop-color="#2085F2"/>
+<stop offset="50%" stop-color="#1855C9"/>
+<stop offset="100%" stop-color="#0E227B"/>
+</linearGradient>
+<linearGradient id="timer" x2="35%" y2="100%">
+<stop offset="0%" stop-color="#FFFFFF"/>
+<stop offset="50%" stop-color="#36E8FF"/>
+<stop offset="100%" stop-color="#007BFF"/>
+</linearGradient>
+<clipPath id="circle">
+<circle cx="120" cy="120" r="120"/>
+</clipPath>
+</defs>
+<g clip-path="url(#circle)">
+<ellipse cx="120" cy="120" rx="120" ry="120" fill="url(#nova)" stroke="none"/>
+<g transform="translate(29 91) rotate(0) scale(0.6)">
+<path d="M0 -12Q1 -1 10 0Q1 1 0 12Q-1 1 -10 0Q-1 -1 0 -12Z" fill="#FFFFFF" stroke="none"/>
+</g>
+<g transform="translate(211 83) rotate(0) scale(0.6)">
+<path d="M0 -12Q1 -1 10 0Q1 1 0 12Q-1 1 -10 0Q-1 -1 0 -12Z" fill="#FFFFFF" stroke="none"/>
+</g>
+<ellipse cx="90" cy="20" rx="3" ry="3" fill="#FFFFFF" stroke="none"/>
+<ellipse cx="208" cy="161" rx="2.6" ry="2.6" fill="#FFFFFF" stroke="none"/>
+<g transform="translate(28 148) rotate(0) scale(0.5)">
+<path d="M0 -12Q1 -1 10 0Q1 1 0 12Q-1 1 -10 0Q-1 -1 0 -12Z" fill="#FFFFFF" stroke="none"/>
+</g>
+<ellipse cx="32" cy="79" rx="2" ry="2" fill="#FFFFFF" stroke="none"/>
+<g transform="translate(93 24) rotate(0) scale(0.4)">
+<path d="M0 -12Q1 -1 10 0Q1 1 0 12Q-1 1 -10 0Q-1 -1 0 -12Z" fill="#FFFFFF" stroke="none"/>
+</g>
+<ellipse cx="16" cy="102" rx="2" ry="2" fill="#FFFFFF" stroke="none"/>
+<g transform="translate(240 0) scale(-1 1)">
+<g transform="translate(28 148) rotate(0) scale(0.5)">
+<path d="M0 -12Q1 -1 10 0Q1 1 0 12Q-1 1 -10 0Q-1 -1 0 -12Z" fill="#FFFFFF" stroke="none"/>
+</g>
+<ellipse cx="32" cy="79" rx="2" ry="2" fill="#FFFFFF" stroke="none"/>
+<g transform="translate(93 24) rotate(0) scale(0.4)">
+<path d="M0 -12Q1 -1 10 0Q1 1 0 12Q-1 1 -10 0Q-1 -1 0 -12Z" fill="#FFFFFF" stroke="none"/>
+</g>
+<ellipse cx="16" cy="102" rx="2" ry="2" fill="#FFFFFF" stroke="none"/>
+</g>
+<path d="M21 245Q32 183 84 177L120 174L156 177Q208 183 219 245Z" fill="url(#armor)" stroke="#15244B" stroke-width="2.7"/>
+<path d="M43 202L120 216L197 202L194 214L120 247L46 214Z" fill="url(#red)" stroke="#15244B" stroke-width="2.7"/>
+<path d="M89 156H151L153 199L120 218L87 199Z" fill="url(#fin)" stroke="#15244B" stroke-width="2.7"/>
+<path d="M30 211L48 189L87 176L114 204L110 220L81 212L77 217Z" fill="url(#metal)" stroke="#15244B" stroke-width="2.7"/>
+<path d="M50 201L84 188L90 193L58 205ZM74 207L93 199L99 205L83 211Z" fill="#2C65D2" stroke="none"/>
+<path d="M54 191L83 181" fill="none" stroke="#FFFFFF" stroke-width="3"/>
+<g transform="translate(240 0) scale(-1 1)">
+<path d="M30 211L48 189L87 176L114 204L110 220L81 212L77 217Z" fill="url(#metal)" stroke="#15244B" stroke-width="2.7"/>
+<path d="M50 201L84 188L90 193L58 205ZM74 207L93 199L99 205L83 211Z" fill="#2C65D2" stroke="none"/>
+<path d="M54 191L83 181" fill="none" stroke="#FFFFFF" stroke-width="3"/>
+</g>
+<path d="M120 196L134 206L129 221L111 221L106 206Z" fill="url(#metal)" stroke="#15244B" stroke-width="2.7"/>
+<ellipse cx="120" cy="210" rx="9" ry="10" fill="url(#timer)" stroke="#15244B" stroke-width="1.8"/>
+<ellipse cx="117" cy="206" rx="3" ry="3" fill="#FFFFFF" stroke="none"/>
+<g transform="rotate(-5 120 125)">
+<path d="M94 74L62 99Q62 65 40 34L58 42L56 19Q88 41 94 74Z" fill="url(#fin)" stroke="#15244B" stroke-width="2.7"/>
+<path d="M62 28L65 54L51 46L69 80L82 67Z" fill="#6582B2" stroke="none"/>
+<path d="M64 31Q77 46 82 58" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>
+<g transform="translate(240 0) scale(-1 1)">
+<path d="M94 74L62 99Q62 65 40 34L58 42L56 19Q88 41 94 74Z" fill="url(#fin)" stroke="#15244B" stroke-width="2.7"/>
+<path d="M62 28L65 54L51 46L69 80L82 67Z" fill="#6582B2" stroke="none"/>
+<path d="M64 31Q77 46 82 58" fill="none" stroke="#FFFFFF" stroke-width="2.5"/>
+</g>
+<path d="M54 90L34 99L40 151L66 169Z" fill="url(#fin)" stroke="#15244B" stroke-width="2.7"/>
+<path d="M42 110L46 144L53 150L50 105Z" fill="#456293" stroke="none"/>
+<g transform="translate(240 0) scale(-1 1)">
+<path d="M54 90L34 99L40 151L66 169Z" fill="url(#fin)" stroke="#15244B" stroke-width="2.7"/>
+<path d="M42 110L46 144L53 150L50 105Z" fill="#456293" stroke="none"/>
+</g>
+<path d="M120 34Q180 34 192 90L187 145L158 178L134 191H106L82 178L53 145L48 90Q60 34 120 34Z" fill="url(#metal)" stroke="#15244B" stroke-width="2.7"/>
+<path d="M49 92Q55 57 88 44L81 72L90 85L120 101L100 118L60 123Z" fill="#305DB0" stroke="none"/>
+<path d="M50 86L86 59L107 96L68 78L51 102Z" fill="url(#fin)" stroke="#15244B" stroke-width="2"/>
+<path d="M60 83L77 70L80 74L60 89Z" fill="#FFF" stroke="none"/>
+<path d="M51 104L119 117L104 143L79 147L65 139L82 167L56 144Z" fill="url(#fin)" stroke="#15244B" stroke-width="1.7"/>
+<path d="M58 135L79 144L93 145L90 153L104 180L78 158Z" fill="#7891B8" stroke="none"/>
+<path d="M66 142L81 152L92 173" fill="none" stroke="#FAFDFF" stroke-width="2.6"/>
+<g transform="translate(240 0) scale(-1 1)">
+<path d="M49 92Q55 57 88 44L81 72L90 85L120 101L100 118L60 123Z" fill="#305DB0" stroke="none"/>
+<path d="M50 86L86 59L107 96L68 78L51 102Z" fill="url(#fin)" stroke="#15244B" stroke-width="2"/>
+<path d="M60 83L77 70L80 74L60 89Z" fill="#FFF" stroke="none"/>
+<path d="M51 104L119 117L104 143L79 147L65 139L82 167L56 144Z" fill="url(#fin)" stroke="#15244B" stroke-width="1.7"/>
+<path d="M58 135L79 144L93 145L90 153L104 180L78 158Z" fill="#7891B8" stroke="none"/>
+<path d="M66 142L81 152L92 173" fill="none" stroke="#FAFDFF" stroke-width="2.6"/>
+</g>
+<path d="M120 19L103 39L110 64H130L137 39Z" fill="url(#fin)" stroke="#15244B" stroke-width="2"/>
+<path d="M120 22L120 57L109 41Z" fill="#FFFFFF" stroke="none"/>
+<path d="M120 47L105 64L120 84L135 64Z" fill="#677D9E" stroke="#15244B" stroke-width="2"/>
+<ellipse cx="120" cy="65" rx="10" ry="12" fill="url(#emerald)" stroke="#15244B" stroke-width="2"/>
+<ellipse cx="117" cy="61" rx="3" ry="3" fill="#FFFFFF" stroke="none"/>
+<path d="M120 94L110 140L120 149L130 140Z" fill="url(#fin)" stroke="#15244B" stroke-width="1.8"/>
+<path d="M120 105V144L113 139Z" fill="#FFFFFF" stroke="none"/>
+<path d="M83 163L105 182H135L157 163L133 189H107Z" fill="#768FB2" stroke="none"/>
+<path d="M58 122Q76 88 107 122L104 130Q78 109 61 132Z" fill="url(#visor)" stroke="#15244B" stroke-width="3.4"/>
+<g transform="translate(240 0) scale(-1 1)">
+<path d="M58 122Q76 88 107 122L104 130Q78 109 61 132Z" fill="url(#visor)" stroke="#15244B" stroke-width="3.4"/>
+</g>
+<path d="M97 151Q120 172 143 151Q120 184 97 151Z" fill="#EBF9FF" stroke="#15244B" stroke-width="3"/>
+</g>
+<g transform="translate(34 106) rotate(0) scale(1)">
+<path d="M0 -12Q1 -1 10 0Q1 1 0 12Q-1 1 -10 0Q-1 -1 0 -12Z" fill="#FFAE14" stroke="none"/>
+</g>
+<g transform="translate(22 119) rotate(0) scale(0.5)">
+<path d="M0 -12Q1 -1 10 0Q1 1 0 12Q-1 1 -10 0Q-1 -1 0 -12Z" fill="#FFFFFF" stroke="none"/>
+</g>
+<g transform="translate(201 149) rotate(0) scale(1.1)">
+<path d="M0 -12Q1 -1 10 0Q1 1 0 12Q-1 1 -10 0Q-1 -1 0 -12Z" fill="#FFB513" stroke="none"/>
+</g>
+<g transform="translate(211 135) rotate(0) scale(0.6)">
+<path d="M0 -12Q1 -1 10 0Q1 1 0 12Q-1 1 -10 0Q-1 -1 0 -12Z" fill="#FFFFFF" stroke="none"/>
+</g>
+</g>
 </svg>

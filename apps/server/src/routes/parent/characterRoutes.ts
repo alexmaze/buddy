@@ -10,6 +10,8 @@ import type {
   WhisperProgressEntry,
 } from '@buddy/shared';
 import {
+  BUILTIN_CHARACTER_SLUGS,
+  builtinExpressions,
   CharacterExpressionSchema,
   CharacterModelOverrideSchema,
 } from '@buddy/shared';
@@ -41,7 +43,6 @@ import {
 } from '../../services/visualGenerator.js';
 import {
   AvatarSvgDraftSchema,
-  BUILTIN_CHARACTER_SLUGS,
   CharacterLoreInputSchema,
   type ParentRouteContext,
   mapCharacterRow,
@@ -663,15 +664,7 @@ export function registerParentCharacterRoutes(ctx: ParentRouteContext): void {
       });
     }
 
-    const expressions: Record<CharacterExpression, string> = {
-      idle: `/avatars/${existing.slug}/idle.svg`,
-      listening: `/avatars/${existing.slug}/listening.svg`,
-      thinking: `/avatars/${existing.slug}/thinking.svg`,
-      happy: `/avatars/${existing.slug}/happy.svg`,
-      surprised: `/avatars/${existing.slug}/surprised.svg`,
-      comforting: `/avatars/${existing.slug}/comforting.svg`,
-      sleepy: `/avatars/${existing.slug}/sleepy.svg`,
-    };
+    const expressions = builtinExpressions(existing.slug);
 
     db.update(charactersTable)
       .set({ expressionsJson: JSON.stringify(expressions) })

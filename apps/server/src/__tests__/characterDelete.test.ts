@@ -304,6 +304,11 @@ describe('Character Deletion', () => {
       url: '/api/parent/characters/char_ultraman',
       headers,
     });
+    await ctx.app.inject({
+      method: 'DELETE',
+      url: '/api/parent/characters/char_ha_xiao_lang',
+      headers,
+    });
     expect(db.select().from(charactersTable).all()).toHaveLength(0);
 
     // Simulate server restart by calling seedDatabase again

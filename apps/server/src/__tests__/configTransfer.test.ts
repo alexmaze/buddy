@@ -182,7 +182,7 @@ describe('Full System Config Export & Import', () => {
     expect(result.ok).toBe(true);
     expect(result.importedModelSettings).toBe(true);
     expect(result.charactersCreated).toBe(1); // dino-prof
-    expect(result.charactersUpdated).toBe(3); // 3 built-in characters
+    expect(result.charactersUpdated).toBe(4); // All four built-in characters
     expect(result.childrenUpdated).toBe(1);
 
     // Verify target model & voice keys hot-reloaded
@@ -199,6 +199,7 @@ describe('Full System Config Export & Import', () => {
       headers: { cookie: dstAuth.cookie, 'x-parent-pin-token': dstAuth.pinToken },
     });
     const { characters } = charsRes.json() as { characters: ParentCharacterDTO[] };
+    expect(characters.filter((ch) => ch.slug === 'ha-xiao-lang')).toHaveLength(1);
     const dino = characters.find((c) => c.slug === 'dino-prof');
     expect(dino).toBeDefined();
     expect(dino?.modelOverride?.modelId).toBe('doubao-dino-custom');

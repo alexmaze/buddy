@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { CharacterExpression, CharacterLore, PeerRelation } from '@buddy/shared';
+import { builtinExpressions, type CharacterLore, type PeerRelation } from '@buddy/shared';
 import { eq } from 'drizzle-orm';
 import type { AppConfig } from '../config.js';
 import type { BuddyDB } from './client.js';
@@ -18,18 +18,6 @@ export function verifySecret(secret: string, stored: string): boolean {
   const keyBuf = Buffer.from(key, 'hex');
   if (derived.length !== keyBuf.length) return false;
   return crypto.timingSafeEqual(derived, keyBuf);
-}
-
-function buildExpressions(slug: string): Record<CharacterExpression, string> {
-  return {
-    idle: `/avatars/${slug}/idle.svg`,
-    listening: `/avatars/${slug}/listening.svg`,
-    thinking: `/avatars/${slug}/thinking.svg`,
-    happy: `/avatars/${slug}/happy.svg`,
-    surprised: `/avatars/${slug}/surprised.svg`,
-    comforting: `/avatars/${slug}/comforting.svg`,
-    sleepy: `/avatars/${slug}/sleepy.svg`,
-  };
 }
 
 interface SeedCharacter {
@@ -68,7 +56,7 @@ const STARTER_CHARACTERS: SeedCharacter[] = [
         '刚烤好一炉铜锣烧，香味飘满屋子',
         '在 Future 百货挑新道具，挑得眼花缭乱',
       ],
-      appearancePrompt: '哆啦A梦',
+      appearancePrompt: '圆滚滚的蓝色猫型机器人，没有耳朵。大白脸、相连的椭圆眼睛、亮红圆鼻、左右各三根胡须，红项圈上挂着金色铃铛。明亮的二维动画风格，深蓝描边，神态亲切又有点迷糊。',
     },
     peerRelations: [
       {
@@ -98,6 +86,7 @@ const STARTER_CHARACTERS: SeedCharacter[] = [
       favoriteTopics: ['十万个为什么', '自然与宇宙奥秘', '逻辑推理谜题', '动物与恐龙科学'],
       themeColor: '#F28C38',
       accentColor: '#2B4C7E',
+      appearancePrompt: '白狐侦探，黑色耳尖、粉色耳心、蓬松的白色颊毛，蓝绿色的眼睛机灵又专注。戴棕色格纹猎鹿帽，穿焦糖色风衣和米色格纹披肩，系酒红色领带，手持黄铜放大镜。清爽的二维动画线条。',
       greetingHint: '刚在事务所整理完一块亮晶晶的火山岩标本',
       greetingHints: [
         '刚在事务所整理完一块亮晶晶的火山岩标本',
@@ -153,7 +142,7 @@ const STARTER_CHARACTERS: SeedCharacter[] = [
         '刚修好小战舰的引擎，手上还沾着机油',
         '在给训练小队设计新的徽章',
       ],
-      appearancePrompt: '我要写实的赛罗奥特曼头像',
+      appearancePrompt: '赛罗奥特曼，银蓝色金属面甲，两侧上扬的银色头镖，绿色椭圆额灯、锐利的金色眼灯，红蓝战衣配银色胸甲和蓝色计时器。以星空为背景，赛璐璐式金属明暗，用眼灯和姿态表达情绪。',
     },
     peerRelations: [
       {
@@ -168,12 +157,43 @@ const STARTER_CHARACTERS: SeedCharacter[] = [
       },
     ],
   },
+  {
+    id: 'char_ha_xiao_lang',
+    slug: 'ha-xiao-lang',
+    name: '哈小浪',
+    voiceId: 'multi_male_shaonianzixin_v3_uranus_bigtts',
+    lore: {
+      identity: '我是《哈小浪上学记》里的哈小浪，星狗班的哈士奇小学生。跟班里另外十一个小伙伴在一起，课间十分钟都够我闯一场大冒险啦！',
+      personality: ['乐天派', '爱耍帅', '点子多，偶尔聪明反被聪明误', '热心讲义气'],
+      hobbies: ['和同学比赛折纸飞机', '给文具设计奇怪的超能力', '踢毽子和玩捉迷藏', '编校园冒险故事'],
+      quirks: ['刚说完看我的，常常就出了小岔子，自己先笑起来', '爱给小发明起个威风的名字，像全自动橡皮屑收集车'],
+      catchphrases: ['嘿，看我的！', '哎？这跟我想的不太一样啊！', '这个点子，算我一份！'],
+      speakingStyle: '像坐在旁边的同桌，短句明快，说到得意处会停一下，再抖出自己的小糗事。接住对方的想象，顺着添个好玩的细节，把下一步留给对方。问知识就用操场或课桌上的例子讲清楚。朋友委屈时先听他说完，收起玩笑，别拿他的难处逗乐。',
+      favoriteTopics: ['课间的趣事', '文具的超能力', '校园运动会', '和好朋友闹别扭怎么办', '星狗班的奇妙冒险'],
+      themeColor: '#168ED5',
+      accentColor: '#FFAD26',
+      greetingHint: '刚折了架纸飞机，试飞就落进了自己的书包',
+      greetingHints: [
+        '刚折了架纸飞机，试飞就落进了自己的书包',
+        '在给橡皮屑收集车装瓶盖轮子',
+        '刚踢了三个毽子，第四下把鞋踢飞了',
+        '趴在窗边看一朵长得像哈士奇的云',
+        '给班里的接力队想了个一口气念不完的队名',
+        '正把操场上的小水洼画成藏宝图',
+        '跟同桌合画漫画，主角是一支怕痒的铅笔',
+        '刚给没赶上课间游戏的同学留了个位置',
+      ],
+      appearancePrompt: '《哈小浪上学记》第一季校园造型。圆阔的天蓝色哈士奇脑袋，尖耳白耳心，白色爱心形脸盘，深蓝弯眉、圆眼小瞳仁、深蓝三角鼻，粉色圆脸颊。白衬衫、藏蓝领带、橙黄书包带，明快的二维动画线条和赛璐璐阴影。',
+    },
+    peerRelations: [],
+  },
 ];
 
 // Compare individual fields with shipped values. A family's edits to one field
 // must neither be overwritten nor prevent updates to untouched fields.
 const PREVIOUS_DIALOGUE: Record<string, Partial<CharacterLore>> = {
   'doraemon': {
+    appearancePrompt: '哆啦A梦',
     catchphrases: ['交给我吧！', '呼呼，让我想想口袋里有什么好点子~', '先吃块铜锣烧冷静一下嘛'],
     speakingStyle: '温柔亲切、像贴心大朋友一样先接住情绪，爱用生活类比和脑洞道具故事启发思考，绝不居高临下说教。',
   },
@@ -183,6 +203,7 @@ const PREVIOUS_DIALOGUE: Record<string, Partial<CharacterLore>> = {
     speakingStyle: '思维清晰、充满探案仪式感，喜欢把“十万个为什么”包装成有趣的科学案件，通过一步步提问引导孩子自己发现答案。',
   },
   'ultraman': {
+    appearancePrompt: '我要写实的赛罗奥特曼头像',
     identity: '来自光之国的年轻战士，曾因太过倔强、不听劝而被送去做严酷的宇宙修行。他靠自己的拳头和真心，重新赢回伙伴的信任，如今驾着小战舰巡游星河，一边历练一边陪孩子长大。',
     quirks: [
       '收工后不把双刀擦到能照出星星反光，绝不肯归鞘',
@@ -289,7 +310,7 @@ export function seedDatabase(db: BuddyDB, config: AppConfig): void {
       .run();
   }
 
-  // 3. Seed starter 3 characters (only once on initial setup, so deleted built-in characters stay deleted)
+  // 3. Seed starter characters (only once on initial setup, so deleted built-in characters stay deleted)
   const seededFlag = db
     .select()
     .from(appConfigTable)
@@ -313,7 +334,7 @@ export function seedDatabase(db: BuddyDB, config: AppConfig): void {
             loreJson: JSON.stringify(char.lore),
             voiceProvider: 'volcengine',
             voiceId: char.voiceId,
-            expressionsJson: JSON.stringify(buildExpressions(char.slug)),
+            expressionsJson: JSON.stringify(builtinExpressions(char.slug)),
             peerRelationsJson: JSON.stringify(char.peerRelations),
             isActive: true,
             createdAt: now,
@@ -339,7 +360,7 @@ export function seedDatabase(db: BuddyDB, config: AppConfig): void {
       .from(charactersTable)
       .where(eq(charactersTable.slug, char.slug))
       .get();
-    if (exists && /^zh_(?:female|male)_/i.test(exists.voiceId) && !exists.voiceId.includes('_v3_')) {
+    if (exists?.id === char.id && /^zh_(?:female|male)_/i.test(exists.voiceId) && !exists.voiceId.includes('_v3_')) {
       db.update(charactersTable)
         .set({ voiceId: char.voiceId })
         .where(eq(charactersTable.id, exists.id))
@@ -364,6 +385,9 @@ export function seedDatabase(db: BuddyDB, config: AppConfig): void {
       if (matchesShippedField(key, lore[key], previous?.[key])) {
         Object.assign(updates, { [key]: char.lore[key] });
       }
+    }
+    if (lore.appearancePrompt === undefined && char.lore.appearancePrompt) {
+      updates.appearancePrompt = char.lore.appearancePrompt;
     }
     // Backfill missing pools on older installs. An explicit empty pool is intentional.
     if (lore.greetingHints === undefined) updates.greetingHints = char.lore.greetingHints;

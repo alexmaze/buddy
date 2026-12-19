@@ -12,6 +12,23 @@ export const CharacterExpressionSchema = z.enum([
 ]);
 export type CharacterExpression = z.infer<typeof CharacterExpressionSchema>;
 
+export const BUILTIN_CHARACTER_SLUGS: ReadonlySet<string> = new Set([
+  'doraemon',
+  'mike-fox',
+  'ultraman',
+  'ha-xiao-lang',
+]);
+
+export function builtinAvatarUrl(slug: string, expression: CharacterExpression): string {
+  return `/avatars/${slug}/${expression}.svg`;
+}
+
+export function builtinExpressions(slug: string): Record<CharacterExpression, string> {
+  return Object.fromEntries(
+    CharacterExpressionSchema.options.map((key) => [key, builtinAvatarUrl(slug, key)]),
+  ) as Record<CharacterExpression, string>;
+}
+
 export const RelationshipStageSchema = z.enum(['first_meet', 'familiar', 'best_friend']);
 export type RelationshipStage = z.infer<typeof RelationshipStageSchema>;
 

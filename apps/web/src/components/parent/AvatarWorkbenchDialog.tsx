@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import type {
-  AvatarGenerationPreviewDTO,
-  CharacterExpression,
-  ParentCharacterDTO,
+import {
+  BUILTIN_CHARACTER_SLUGS,
+  type AvatarGenerationPreviewDTO,
+  type CharacterExpression,
+  type ParentCharacterDTO,
 } from '@buddy/shared';
 import {
   AlertCircle,
@@ -61,8 +62,6 @@ const QUICK_TWEAKS = [
   '配色对比度更高更有视觉冲击力',
 ];
 
-const BUILTIN_SLUGS = new Set(['doraemon', 'mike-fox', 'ultraman']);
-
 function svgToDataUrl(svg: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
@@ -109,7 +108,7 @@ export function AvatarWorkbenchDialog({
 
   if (!character) return null;
 
-  const isBuiltin = BUILTIN_SLUGS.has(character.slug);
+  const isBuiltin = BUILTIN_CHARACTER_SLUGS.has(character.slug);
   const hasCustomUploads = Object.values(character.expressions).some((u) =>
     u?.startsWith('/uploads/'),
   );

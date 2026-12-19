@@ -194,16 +194,19 @@ describe('greeting variety', () => {
     const zero = read('ultraman');
     save('doraemon', {
       ...dora,
+      appearancePrompt: '哆啦A梦',
       catchphrases: ['交给我吧！', '呼呼', '让我想想口袋里有什么好点子~', '先吃块铜锣烧冷静一下嘛'],
       speakingStyle: '保留家庭自定义风格',
     });
     save('mike-fox', {
       ...mike,
+      appearancePrompt: undefined,
       personality: ['机智冷静', '风度翩翩', '好奇心极强', '善于苏格拉底式启发追问'],
       catchphrases: ['真相只有一个', '科学会告诉我们答案！', '自定义的下一句'],
     });
     save('ultraman', {
       ...zero,
+      appearancePrompt: '自定义的宇宙战士',
       quirks: ['收工后不把双刀擦到能照出星星反光', '绝不肯归鞘', '嘴上总说“这点事我一个人就行”',
         '其实每次都偷偷放慢脚步等同伴跟上', '想事情时会用指尖敲头镖', '敲出“叮叮”的节奏'],
       catchphrases: ['哼', '交给我吧！', '别低头', '抬头看星星！', '再来一次——这次一定行！'],
@@ -215,7 +218,7 @@ describe('greeting variety', () => {
       expect(read('mike-fox')).toEqual({
         ...mike, catchphrases: ['真相只有一个', '科学会告诉我们答案！', '自定义的下一句'],
       });
-      expect(read('ultraman')).toEqual(zero);
+      expect(read('ultraman')).toEqual({ ...zero, appearancePrompt: '自定义的宇宙战士' });
     }
   });
 

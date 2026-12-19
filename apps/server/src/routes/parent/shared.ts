@@ -35,8 +35,6 @@ export interface ParentRouteContext {
   pinGuard: { preHandler: preHandlerHookHandler };
 }
 
-export const BUILTIN_CHARACTER_SLUGS = new Set(['doraemon', 'mike-fox', 'ultraman']);
-
 export const CharacterLoreInputSchema = z.object({
   identity: z.string().min(2).max(300),
   personality: z.array(z.string().min(1)).default([]),

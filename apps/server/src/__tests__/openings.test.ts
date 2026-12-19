@@ -44,7 +44,7 @@ function init(character = 'char_doraemon') {
   return { db, sqlite, ctx, start };
 }
 
-it.each(['char_doraemon', 'char_mike_fox', 'char_ultraman'])(
+it.each(['char_doraemon', 'char_mike_fox', 'char_ultraman', 'char_ha_xiao_lang'])(
   'rotates across 30 days × 3 visits for %s without a provider',
   (id) => {
     const { db, ctx, start } = init(id);
