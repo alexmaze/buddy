@@ -9,6 +9,7 @@ import type {
   WsServerEvent,
 } from '@buddy/shared';
 import { openingHint } from './companionInvitations.js';
+import { asrHints, rememberAsrTurn } from './asrHints.js';
 import { selectOpening, markShown, feedback } from './openings/selection.js';
 import type {Offer} from './openings/catalog.js';
 import {storyContext} from './openings/threads.js';
@@ -62,7 +63,7 @@ import { SentenceChunker } from './sentenceChunker.js';
 import { deriveCanvasTitle } from './visualGenerator.js';
 import { getActiveWhispersForCharacter } from './whisperService.js';
 import { emitDebugEvent, runWithDebugScope } from '../debug/telemetryBus.js';
-import type { ASRProvider, ASRStreamSession, TTSProvider } from '../voice/interfaces.js';
+import { TtsNoAudioError, type ASRProvider, type ASRStreamSession, type TTSProvider } from '../voice/interfaces.js';
 
 const MAX_PENDING_AUDIO_CHUNKS = 50;
 
@@ -104,6 +105,7 @@ interface ActiveSessionState {
   };
   turnAbortController: AbortController | null;
   asrStream: ASRStreamSession | null;
+  asrContext: string[];
   activeTurnId: number;
   canvas: CanvasCoordinator;
   finishingAsr: ASRStreamSession | null;
@@ -450,6 +452,7 @@ export class VoiceSessionController {
       voiceRuntime,
       turnAbortController: null,
       asrStream: null,
+      asrContext: [],
       activeTurnId: 0,
       canvas,
       finishingAsr: null,
@@ -546,6 +549,12 @@ export class VoiceSessionController {
       this.resetIdleTimer(sess);
       let openedStream: ASRStreamSession | null = null;
       openedStream = sess.voiceRuntime.asr.openStream({
+        ...(!sess.safetyPending && asrHints(
+          sess.characterName,
+          sess.asrContext,
+          sess.promptContext.openingTopic,
+          sess.invitation?.title,
+        )),
         onPartial: (text) => {
           if (this.active !== sess || sess.ended || sess.asrStream !== openedStream) return;
           const cleaned = text.trim();
@@ -629,6 +638,9 @@ export class VoiceSessionController {
       await this.runUserTurn(sess, transcript.trim(), asrMs);
     } else {
       this.deps.sendEvent({ type: 'assistant.state', state: 'idle' });
+      if (stream || sess.voiceRuntime.asr.mode === 'mock') {
+        this.deps.sendEvent({ type: 'asr.empty' });
+      }
     }
   }
 
@@ -702,7 +714,7 @@ export class VoiceSessionController {
       });
       return;
     }
-    await this.runUserTurn(this.active, text, 0, suggested);
+    await this.runUserTurn(this.active, text, undefined, suggested);
   }
 
   /**
@@ -810,7 +822,7 @@ export class VoiceSessionController {
   private async runUserTurn(
     sess: ActiveSessionState,
     userText: string,
-    asrMs = 0,
+    asrMs?: number,
     suggested = false,
   ): Promise<void> {
     const cleaned = userText.trim();
@@ -831,9 +843,9 @@ export class VoiceSessionController {
           sessionId: sess.sessionId,
           characterName: sess.characterName,
           userInputPreview: cleaned,
-          asrMs: asrMs > 0 ? asrMs : undefined,
-          asrMode: asrMs > 0 ? sess.voiceRuntime.asr.mode : undefined,
-          asrText: asrMs > 0 ? cleaned : undefined,
+          asrMs,
+          asrMode: asrMs !== undefined ? sess.voiceRuntime.asr.mode : undefined,
+          asrText: asrMs !== undefined ? cleaned : undefined,
           startedAt: Date.now(),
         });
         await this.executeUserTurn(sess, cleaned, asrMs, turnTraceId, suggested);
@@ -844,7 +856,7 @@ export class VoiceSessionController {
   private async executeUserTurn(
     sess: ActiveSessionState,
     cleaned: string,
-    asrMs: number,
+    asrMs: number | undefined,
     turnTraceId: string,
     suggested: boolean,
   ): Promise<void> {
@@ -894,6 +906,7 @@ export class VoiceSessionController {
     }
 
     const urgent = decision.state === 'pending';
+    if (decision.state) sess.asrContext = [];
     const guard = restWindow(db, sess.childId, new Date(), !urgent);
     const elapsedMin = liveElapsedSec / 60;
 
@@ -959,6 +972,7 @@ export class VoiceSessionController {
       ...guard,
       urgent,
       text: cleaned,
+      spoken: asrMs !== undefined,
       conversation: sess.conversation,
       continuing: pending && !decision.signal,
       resumed: sess.safetyResumed,
@@ -1002,42 +1016,41 @@ export class VoiceSessionController {
 
     const isCurrentTurn = () => !turnController.signal.aborted && !sess.ended && sess.activeTurnId === turnId;
 
-    // Open a single persistent Seed-TTS 3.0 bidirectional WS stream for the entire turn.
     // Read the admin-configured audio format from the in-memory model config cache so
     // toggling MP3/PCM in the parent console takes effect on the very next turn with zero
     // extra DB latency. When MP3 is configured but the client doesn't support streaming MP3,
     // automatically fall back to raw 24kHz PCM.
     const configuredFormat = this.deps.modelResolver?.getConfiguredTtsAudioFormat() ?? 'mp3';
     const ttsFormat = configuredFormat === 'mp3' && this.capabilities.has('audio_mp3') ? 'mp3' : 'pcm';
-    const ttsStream =
-      sess.voiceRuntime.tts.mode === 'volcengine'
-        ? sess.voiceRuntime.tts.openStream(
-            {
-              voiceId: sess.voiceId,
-              format: ttsFormat,
-              speedRatio: guard.bedtimeActive
-                ? Math.max(0.7, sess.voiceRuntime.defaultSpeedRatio * 0.92)
-                : sess.voiceRuntime.defaultSpeedRatio,
-              volumeRatio: guard.bedtimeActive
-                ? Math.max(0.5, sess.voiceRuntime.defaultVolumeRatio * 0.85)
-                : sess.voiceRuntime.defaultVolumeRatio,
-              signal: turnController.signal,
-            },
-            (chunk) => {
-              if (!isCurrentTurn()) return;
-              if (ttsFirstAudioMs === null) {
-                ttsFirstAudioMs = Date.now() - turnStartMs;
-              }
-              sendEvent({
-                type: 'assistant.audio.chunk',
-                seq: ttsSeq++,
-                data: chunk.data.toString('base64'),
-                mimeType: chunk.mimeType,
-                sentenceText: chunk.sentenceText ?? '',
-              });
-            },
-          )
-        : null;
+    const openTts = () =>
+      sess.voiceRuntime.tts.openStream(
+        {
+          voiceId: sess.voiceId,
+          firstAudioTimeoutMs: 4_000,
+          format: ttsFormat,
+          speedRatio: guard.bedtimeActive
+            ? Math.max(0.7, sess.voiceRuntime.defaultSpeedRatio * 0.92)
+            : sess.voiceRuntime.defaultSpeedRatio,
+          volumeRatio: guard.bedtimeActive
+            ? Math.max(0.5, sess.voiceRuntime.defaultVolumeRatio * 0.85)
+            : sess.voiceRuntime.defaultVolumeRatio,
+          signal: turnController.signal,
+        },
+        (chunk) => {
+          if (!isCurrentTurn()) return;
+          if (ttsFirstAudioMs === null) {
+            ttsFirstAudioMs = Date.now() - turnStartMs;
+          }
+          sendEvent({
+            type: 'assistant.audio.chunk',
+            seq: ttsSeq++,
+            data: chunk.data.toString('base64'),
+            mimeType: chunk.mimeType,
+            sentenceText: chunk.sentenceText ?? '',
+          });
+        },
+      );
+    const ttsStream = sess.voiceRuntime.tts.mode === 'volcengine' ? openTts() : null;
 
     let sentSpeakingState = false;
     let result: StreamTurnResult;
@@ -1111,8 +1124,18 @@ export class VoiceSessionController {
         try {
           await waitForTurn(ttsStream.finish(), turnController.signal);
         } catch (err) {
-          if (isCurrentTurn()) {
-            logger.warn({ err }, 'TTS 3.0 WS stream failed');
+          if (isCurrentTurn() && ttsSeq === 0 && err instanceof TtsNoAudioError && result.fullText) {
+            // Replay synthesis only. Never re-run the agent, its tools or text deltas.
+            logger.warn({ reason: err.reason, turnTraceId }, 'No TTS audio, retrying once');
+            try {
+              const retry = openTts();
+              retry.pushText(result.fullText);
+              await waitForTurn(retry.finish(), turnController.signal);
+            } catch (retryError) {
+              if (isCurrentTurn()) logger.warn({ err: retryError, turnTraceId }, 'TTS retry failed');
+            }
+          } else if (isCurrentTurn()) {
+            logger.warn({ err, turnTraceId }, 'TTS 3.0 WS stream failed');
           }
         }
       }
@@ -1133,6 +1156,9 @@ export class VoiceSessionController {
         .run();
 
       result.commit();
+      if (!decision.state && !plan.fixedReply && plan.mode !== 'wrapup') {
+        sess.asrContext = rememberAsrTurn(sess.asrContext, cleaned, result.fullText);
+      }
       sess.conversation = {
         listeningOnly: plan.listeningOnly,
         lastReplyAskedQuestion: /[?？]/u.test(result.fullText),
@@ -1196,6 +1222,9 @@ export class VoiceSessionController {
       expression: result.expression,
     });
     sendEvent({ type: 'assistant.state', state: 'idle' });
+    if (ttsStream && ttsSeq === 0 && result.fullText) {
+      sendEvent({ type: 'error', code: 'TTS_EMPTY', message: '这次声音没出来，回答已经显示在屏幕上了。' });
+    }
 
     if ((guard.bedtimeActive || guard.dailyLimitReached) && guard.turns >= MAX_WRAPUP_TURNS) {
       sendEvent({

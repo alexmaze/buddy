@@ -233,6 +233,63 @@ describe('TTS finish idle timeout & text input turn interruption', () => {
     expect(chunks).toEqual([{ len: 5, mimeType: 'audio/mpeg' }]);
   });
 
+  it('recovers a silent second turn once without repeating text or replaying partial audio', async () => {
+    const ctx = await createApp({ config: makeTestConfig(), forceMockAi: true });
+    contexts.push(ctx);
+    ctx.dbHandle.db.update(childrenTable).set({ bedtimeStart: '00:00', bedtimeEnd: '00:00' }).run();
+    const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    wssServers.push(server);
+    await new Promise<void>((resolve) => server.once('listening', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('No test listener');
+
+    const requests: string[] = [];
+    server.on('connection', (socket) => {
+      const attempt = requests.push('') - 1;
+      socket.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString());
+        if (msg.event === 'init') socket.send(JSON.stringify({ event: 'ready' }));
+        if (msg.event === 'text') requests[attempt] += msg.content;
+        if (msg.event !== 'close' || attempt === 1) return; // no audio, no final
+        if (attempt < 4) socket.send(JSON.stringify({ event: 'audio', audio: 'AQIDBA==' }));
+        if (attempt === 3) return socket.close(); // disconnected after audio
+        socket.send(JSON.stringify({ event: 'final', reason: 'TTS_STREAM_FINAL_REASON_CLOSED' }));
+      });
+    });
+    const tts = new VolcengineBigTtsProvider({
+      apiKey: 'test',
+      baseUrl: `http://127.0.0.1:${address.port}`,
+      modelId: 'test',
+      finishTimeoutMs: 250,
+    });
+    const events: WsServerEvent[] = [];
+    const controller = new VoiceSessionController({
+      db: ctx.dbHandle.db,
+      runtime: ctx.aiRuntime,
+      voiceProviders: { asr: new MockAsrProvider(), tts },
+      sendEvent: (event) => events.push(event),
+      logger: { info() {}, warn() {}, error() {} },
+    });
+    try {
+      await controller.startSession('child_dabao', 'char_doraemon');
+      await controller.handleTextInput('你好');
+      await controller.handleTextInput('再聊一句');
+      const replies = events.filter((event) => event.type === 'assistant.done');
+      expect(replies).toHaveLength(2);
+      expect(events.filter((event) => event.type === 'assistant.audio.chunk')).toHaveLength(2);
+      expect(requests).toHaveLength(3);
+      expect(requests[2]).toBe(replies[1]!.fullText);
+      await controller.handleTextInput('继续吧');
+      expect(requests).toHaveLength(4);
+      await controller.handleTextInput('再试试');
+      expect(requests).toHaveLength(6);
+      expect(events.filter((event) => event.type === 'assistant.done')).toHaveLength(4);
+      expect(events.filter((event) => event.type === 'error' && event.code === 'TTS_EMPTY')).toHaveLength(1);
+    } finally {
+      await controller.finalize();
+    }
+  });
+
   it('interruptActiveTurn immediately aborts a stuck TTS finish so the next text turn can run', async () => {
     const ctx = await createApp({ config: makeTestConfig(), forceMockAi: true });
     contexts.push(ctx);

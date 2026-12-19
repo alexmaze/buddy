@@ -14,7 +14,7 @@ import { getRecentIsolatedHistory } from '../services/memoryService.js';
 import { routeSafety, urgentSignal } from '../services/safetyRouting.js';
 import { VoiceSessionController } from '../services/voiceSessionController.js';
 import { createWhisper, listWhispersForChild, updateWhisper } from '../services/whisperService.js';
-import type { ASRProvider, TTSProvider } from '../voice/interfaces.js';
+import type { ASRProvider, AsrStreamSessionOptions, TTSProvider } from '../voice/interfaces.js';
 import { MockAsrProvider, MockTtsProvider } from '../voice/mock/mockVoiceProviders.js';
 
 const config = loadConfig();
@@ -83,6 +83,48 @@ function toolBatch(name: string, requests: Record<string, unknown>[]) {
   stream.end(msg);
   return stream;
 }
+
+it('shares only completed session dialogue with ASR and keeps safety routing on the original text', async () => {
+  const streams: AsrStreamSessionOptions[] = [];
+  let text = '';
+  const { voice, events, calls, db } = session(mock, {
+    mode: 'volcengine',
+    openStream(options) {
+      streams.push(options!);
+      return { pushPcm16() {}, finish: async () => text, abort() {} };
+    },
+  });
+  const speak = async (transcript: string) => {
+    text = transcript;
+    voice.handleAudioChunk('AQIDBA==');
+    await voice.handleAudioCommit();
+    return streams.at(-1)!;
+  };
+  await voice.startSession(child, character, { explore: true });
+  const ready = events.find((event) => event.type === 'session.ready')!;
+  const first = await speak('');
+  expect(first.context).toEqual([ready.greeting]);
+  expect(first.hotwords).toContain('迈克狐');
+  expect(events.at(-1)?.type).toBe('asr.empty');
+  expect(calls).toHaveLength(0);
+  expect(db.select().from(messagesTable).all()).toHaveLength(0);
+  await voice.handleTextInput('我们聊恐龙吧');
+  expect(calls[0]!.prompt).not.toContain('【语音理解】');
+  const reply = events.find((event) => event.type === 'assistant.done')!;
+  expect((await speak('爸爸龙')).context).toEqual([reply.fullText, '我们聊恐龙吧']);
+  expect(calls[1]!.prompt).toContain('【语音理解】');
+  expect(calls[1]!.prompt).toContain('不要求整句重说');
+  expect(calls[1]!.messages).toContain('爸爸龙');
+  await speak('我现在有危险');
+  expect(calls.at(-1)!.prompt).not.toContain('【语音理解】');
+  expect(calls.at(-1)!.prompt).toContain('人身安全');
+  const protectedTurn = await speak('我现在安全了');
+  expect(protectedTurn.context).toBeUndefined();
+  expect(protectedTurn.hotwords).toBeUndefined();
+  expect((await speak('换个话题')).context).toEqual([]);
+  await voice.startSession(child, 'char_doraemon');
+  expect((await speak('')).context).toEqual([]);
+});
 
 it('consumes the invitation only on success, including when the first request failed', async () => {
   let fail = true;

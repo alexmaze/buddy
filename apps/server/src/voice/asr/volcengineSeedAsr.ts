@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import WebSocket from 'ws';
-import type { VoiceModelStoredConfig } from '@buddy/shared';
+import { DEFAULT_ASR_ENDPOINT, type VoiceModelStoredConfig } from '@buddy/shared';
 import type { AppConfig } from '../../config.js';
 import type { ASRProvider, ASRStreamSession, AsrStreamSessionOptions } from '../interfaces.js';
 
@@ -15,7 +15,7 @@ function normalizeAsrConfig(input: AppConfig | VoiceModelStoredConfig | VolcAsrC
   if ('volcSpeechApiKey' in input) {
     return {
       apiKey: input.volcSpeechApiKey,
-      endpoint: 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel',
+      endpoint: DEFAULT_ASR_ENDPOINT,
       resourceId: input.volcAsrResourceId,
     };
   }
@@ -58,7 +58,18 @@ function buildFrame(
   return Buffer.concat([header, size, body]);
 }
 
-function buildInitPayload(): Buffer {
+function buildInitPayload(endpoint: string, options?: AsrStreamSessionOptions): Buffer {
+  const twoPass = endpoint === DEFAULT_ASR_ENDPOINT;
+  const { hotwords, context } = options ?? {};
+  const corpus = twoPass && (hotwords?.length || context?.length)
+    ? {
+        context: JSON.stringify({
+          hotwords: hotwords?.length ? hotwords.map((word) => ({ word })) : undefined,
+          context_type: context?.length ? 'dialog_ctx' : undefined,
+          context_data: context?.length ? context.map((text) => ({ text })) : undefined,
+        }),
+      }
+    : undefined;
   return Buffer.from(
     JSON.stringify({
       user: { uid: 'buddy-child' },
@@ -72,6 +83,8 @@ function buildInitPayload(): Buffer {
         model_name: 'bigmodel',
         enable_itn: true,
         enable_punc: true,
+        enable_nonstream: twoPass || undefined,
+        corpus,
       },
     }),
     'utf-8',
@@ -80,8 +93,8 @@ function buildInitPayload(): Buffer {
 
 /**
  * Real-time streaming Seed-ASR 2.0 WebSocket session.
- * Streams 16kHz 16-bit mono PCM chunks while the child is still speaking,
- * so finish() returns the final transcript in ~200ms instead of re-uploading after speech ends.
+ * Streams 16kHz 16-bit mono PCM chunks while the child is still speaking.
+ * The optimized endpoint revises partial text in a second pass before the terminal frame.
  */
 class VolcengineSeedAsrStreamSession implements ASRStreamSession {
   private readonly ws: WebSocket;
@@ -128,7 +141,7 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
           0b0000,
           SERIALIZATION_JSON,
           COMPRESSION_GZIP,
-          buildInitPayload(),
+          buildInitPayload(config.endpoint, options),
         ),
       );
       this.drainPending();
@@ -163,7 +176,11 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
             result?: { text?: string };
           };
           const nextText = parsed.result?.text?.trim();
-          if (nextText && nextText !== this.latestText) {
+          // A second pass can explicitly retract a noisy partial. A frame
+          // without a text field, in contrast, carries no transcript update.
+          if (nextText === '' && (flags & 0b0010) && config.endpoint === DEFAULT_ASR_ENDPOINT) {
+            this.latestText = '';
+          } else if (nextText && nextText !== this.latestText) {
             this.latestText = nextText;
             if (!this.finishRequested && !this.settled) {
               this.onPartial?.(nextText);

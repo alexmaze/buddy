@@ -1,6 +1,7 @@
 import {
   CharacterModelOverrideSchema,
   CustomVoicePresetSchema,
+  DEFAULT_ASR_ENDPOINT,
   ModelSlotConfigSchema,
   TtsAudioFormatSchema,
   type CharacterModelOverrideConfig,
@@ -22,6 +23,13 @@ import { appConfigTable } from '../db/schema.js';
 
 export const MODEL_CONFIG_DB_KEY = 'model_config_v1';
 export const DEFAULT_VOLC_PROVIDER_ID = 'volcengine-ark';
+
+// Only migrate the previous built-in URL. Never redirect a custom provider's credentials.
+function resolveAsrEndpoint(endpoint: string) {
+  return endpoint === 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel'
+    ? DEFAULT_ASR_ENDPOINT
+    : endpoint;
+}
 
 const storedModelSettingsCache = new WeakMap<object, StoredModelSettings>();
 
@@ -144,7 +152,7 @@ export function buildDefaultStoredModelSettings(config: AppConfig): StoredModelS
       enabled: true,
       provider: 'volcengine',
       apiKey: config.volcSpeechApiKey,
-      asrEndpoint: 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel',
+      asrEndpoint: DEFAULT_ASR_ENDPOINT,
       asrResourceId: config.volcAsrResourceId,
       ttsBaseUrl: config.volcTtsBaseUrl,
       ttsModelId: config.volcTtsModelId,
@@ -234,7 +242,7 @@ export function getStoredModelSettings(db: BuddyDB, config: AppConfig): StoredMo
           enabled: rawVoice.enabled !== false,
           provider: 'volcengine',
           apiKey: typeof rawVoice.apiKey === 'string' ? rawVoice.apiKey : defaults.voice.apiKey,
-          asrEndpoint: rawVoice.asrEndpoint || defaults.voice.asrEndpoint,
+          asrEndpoint: resolveAsrEndpoint(rawVoice.asrEndpoint || defaults.voice.asrEndpoint),
           asrResourceId: rawVoice.asrResourceId || defaults.voice.asrResourceId,
           ttsBaseUrl: rawVoice.ttsBaseUrl || defaults.voice.ttsBaseUrl,
           ttsModelId: rawVoice.ttsModelId || defaults.voice.ttsModelId,
@@ -305,7 +313,8 @@ export function saveModelSettings(
     };
   });
 
-  let voiceApiKey = input.voice.asrEndpoint === existing.voice.asrEndpoint &&
+  const asrEndpoint = resolveAsrEndpoint(input.voice.asrEndpoint.trim());
+  let voiceApiKey = asrEndpoint === existing.voice.asrEndpoint &&
     input.voice.ttsBaseUrl === existing.voice.ttsBaseUrl ? existing.voice.apiKey : '';
   if (input.voice.clearApiKey) {
     voiceApiKey = '';
@@ -327,7 +336,7 @@ export function saveModelSettings(
       enabled: input.voice.enabled,
       provider: 'volcengine',
       apiKey: voiceApiKey,
-      asrEndpoint: input.voice.asrEndpoint.trim(),
+      asrEndpoint,
       asrResourceId: input.voice.asrResourceId.trim(),
       ttsBaseUrl: input.voice.ttsBaseUrl.trim(),
       ttsModelId: input.voice.ttsModelId.trim(),

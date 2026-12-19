@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import WebSocket from 'ws';
 import type { VoiceModelStoredConfig } from '@buddy/shared';
 import type { AppConfig } from '../../config.js';
+import { TtsNoAudioError } from '../interfaces.js';
 import type {
   TtsAudioChunk,
   TTSProvider,
@@ -81,6 +82,7 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
   private readonly donePromise: Promise<void>;
   private readonly abortSignal?: AbortSignal;
   private readonly onAbortHandler?: () => void;
+  private readonly firstAudioTimeoutMs?: number;
   private readonly finishTimeoutMs: number;
   private readonly finishAudioIdleMs: number;
   private finishTimer: NodeJS.Timeout | null = null;
@@ -91,6 +93,7 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
     options: TtsStreamSessionOptions,
     private readonly onChunk: (chunk: TtsAudioChunk) => void | Promise<void>,
   ) {
+    this.firstAudioTimeoutMs = options.firstAudioTimeoutMs;
     this.finishTimeoutMs = config.finishTimeoutMs ?? DEFAULT_FINISH_TIMEOUT_MS;
     this.finishAudioIdleMs = config.finishAudioIdleMs ?? DEFAULT_FINISH_AUDIO_IDLE_MS;
     this.outputFormat = options.format ?? 'pcm';
@@ -163,10 +166,6 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
       }
 
       if (parsed.event === 'audio' && parsed.audio) {
-        this.hasReceivedAudio = true;
-        if (this.finishRequested) {
-          this.armAudioIdleTimer();
-        }
         const rawBytes = Buffer.from(parsed.audio, 'base64');
         let emitData: Buffer;
         let mimeType: string;
@@ -183,6 +182,8 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
           emitData = merged.subarray(0, evenLen);
           mimeType = 'audio/pcm;rate=24000';
         }
+        this.hasReceivedAudio = true;
+        if (this.finishRequested) this.armAudioIdleTimer();
         this.emitChain = this.emitChain
           .then(async () => {
             if (this.isAborted) return;
@@ -256,8 +257,9 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
 
   pushText(text: string, flush = false): void {
     const cleaned = text.trim();
-    if (!cleaned || this.isAborted || this.isClosed || this.finishRequested) return;
+    if (!cleaned || this.isAborted || this.finishRequested) return;
     this.hasSentText = true;
+    if (this.isClosed) return;
     this.sendOrQueue({ event: 'text', content: cleaned });
     if (flush) {
       this.sendOrQueue({ event: 'flush' });
@@ -269,15 +271,28 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
       await this.emitChain;
       return;
     }
-    if (this.isClosed) {
-      await this.donePromise;
-      await this.emitChain;
-      return;
+    if (!this.isClosed && !this.finishRequested) this.requestFinish();
+    await this.donePromise;
+    await this.emitChain;
+    if (!this.isAborted && this.hasSentText && !this.hasReceivedAudio && this.firstAudioTimeoutMs != null) {
+      throw new TtsNoAudioError('empty_close');
     }
+  }
+
+  private requestFinish(): void {
     this.finishRequested = true;
     if (!this.hasSentText) {
       this.completeNormally();
       return;
+    }
+    // Start only after all text is available. Model or tool latency must not
+    // consume the first-audio budget. The first usable chunk replaces this timer.
+    if (this.hasReceivedAudio) {
+      this.armAudioIdleTimer();
+    } else if (this.firstAudioTimeoutMs != null) {
+      this.audioIdleTimer = setTimeout(() => {
+        this.failWithError(new TtsNoAudioError(this.isReady ? 'first_audio_timeout' : 'not_ready'));
+      }, Math.min(this.firstAudioTimeoutMs, this.finishTimeoutMs));
     }
     this.finishTimer = setTimeout(() => {
       console.warn(
@@ -285,12 +300,7 @@ class VolcengineSeedTts3WsSession implements TTSStreamSession {
       );
       this.completeNormally();
     }, this.finishTimeoutMs);
-    if (this.hasReceivedAudio) {
-      this.armAudioIdleTimer();
-    }
     this.sendOrQueue({ event: 'close' });
-    await this.donePromise;
-    await this.emitChain;
   }
 
   private armAudioIdleTimer(): void {

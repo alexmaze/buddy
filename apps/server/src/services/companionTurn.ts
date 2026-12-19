@@ -18,6 +18,7 @@ interface TurnInput {
   resumed?: boolean;
   cleared?: boolean;
   text?: string;
+  spoken?: boolean;
   conversation?: ConversationState;
 }
 
@@ -102,13 +103,17 @@ export function planCompanionTurn(context: CompanionContext, input: TurnInput) {
     skipIntroduction:
       !allowExtras || !!context.openingTopic || style?.kind !== 'chat' || draw || context.skipIntroduction,
   });
-  const systemPrompt =
+  let systemPrompt =
     mode === 'urgent'
       ? prompt +
         '\n当前表达可能涉及人身安全，尚未确认安全。只围绕眼前的安全回应，简短安抚，确认当下是否安全，鼓励立即找身边可信赖的大人陪伴。不能替对方联系任何人。不要询问姓名、位置、联系方式或事件细节，不要提及画图，不要扮演冒险剧情或转移话题。若信息不足，温和确认，不猜测发生了什么。'
       : style?.instruction
         ? prompt + '\n【本轮表达】' + style.instruction
         : prompt;
+  if (ordinary && input.spoken) {
+    systemPrompt += '\n【语音理解】这句话来自语音转写，可能有近音字、漏字或断句错误。结合刚才的话题和孩子最新的纠正理解。意思明确就自然接话，不复述错词、不点评发音。尊重孩子的新话题、自创名字和否定，不硬套上文。涉及受伤、欺负或求助时保留原意，优先确认安全。';
+    systemPrompt += '\n只有歧义影响回应时才澄清。先接住听懂的部分，允许提问时用角色口吻只确认一个关键词。孩子说你听错了就简短认错，按纠正接着聊。不要求整句重说，不连续追问，不把猜测当事实。';
+  }
   const review =
     mode === 'urgent'
       ? {

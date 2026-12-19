@@ -107,13 +107,15 @@ export type CustomVoicePreset = z.infer<typeof CustomVoicePresetSchema>;
 export const TtsAudioFormatSchema = z.enum(['mp3', 'pcm']);
 export type TtsAudioFormat = z.infer<typeof TtsAudioFormatSchema>;
 
+export const DEFAULT_ASR_ENDPOINT = 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async';
+
 export const VoiceModelConfigInputSchema = z.object({
   enabled: z.boolean().default(true),
   provider: z.literal('volcengine').default('volcengine'),
   /** Empty string or undefined on update preserves the stored secret. */
   apiKey: z.string().max(2000).optional(),
   clearApiKey: z.boolean().optional(),
-  asrEndpoint: z.string().max(500).default('wss://openspeech.bytedance.com/api/v3/sauc/bigmodel'),
+  asrEndpoint: z.string().max(500).default(DEFAULT_ASR_ENDPOINT),
   asrResourceId: z.string().max(200).default('volc.seedasr.sauc.duration'),
   ttsBaseUrl: z.string().max(500).default('https://voice.cn-beijing.volces.com/api/v3'),
   ttsModelId: z.string().max(200).default('doubao-seed-tts-3.0'),

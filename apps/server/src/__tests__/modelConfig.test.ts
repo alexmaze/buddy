@@ -11,7 +11,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildPiModel } from '../agent/modelFactory.js';
 import { createApp, type BuddyAppContext } from '../app.js';
 import type { AppConfig } from '../config.js';
-import { getStoredModelSettings } from '../services/modelConfigService.js';
+import { appConfigTable } from '../db/schema.js';
+import { getStoredModelSettings, invalidateModelSettingsCache, MODEL_CONFIG_DB_KEY } from '../services/modelConfigService.js';
 
 function makeTestConfig(uploadsDir: string, overrides?: Partial<AppConfig>): AppConfig {
   return {
@@ -106,6 +107,25 @@ describe('Model & Voice Configuration Center', () => {
     expect(dto.effectiveModes.slots.companion).toBe('live');
     expect(dto.effectiveModes.asrMode).toBe('volcengine');
     expect(dto.effectiveModes.ttsMode).toBe('volcengine');
+  });
+
+  it('upgrades only the old built-in ASR address when loading saved settings', async () => {
+    const config = makeTestConfig(createTempUploads());
+    const ctx = await createApp({ config, forceMockAi: true });
+    contexts.push(ctx);
+    const db = ctx.dbHandle.db;
+    const old = 'wss://openspeech.bytedance.com/api/v3/sauc/bigmodel';
+    const custom = 'wss://example.test/api/v3/sauc/bigmodel';
+    for (const asrEndpoint of [old, custom]) {
+      const value = JSON.stringify({ voice: { asrEndpoint, apiKey: 'saved' } });
+      db.insert(appConfigTable).values({ key: MODEL_CONFIG_DB_KEY, value, updatedAt: new Date().toISOString() })
+        .onConflictDoUpdate({ target: appConfigTable.key, set: { value } }).run();
+      invalidateModelSettingsCache(db);
+      expect(getStoredModelSettings(db, config).voice).toMatchObject({
+        asrEndpoint: asrEndpoint === old ? old + '_async' : custom,
+        apiKey: 'saved',
+      });
+    }
   });
 
   it('hot-reloads multi-provider slot configs, preserves secrets, and resolves inheritance chain', async () => {
@@ -233,6 +253,7 @@ describe('Model & Voice Configuration Center', () => {
       'ark-secret-1234567890',
     );
     expect(stored.voice.apiKey).toBe('speech-secret-9876543210');
+    expect(stored.voice.asrEndpoint).toBe('wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async');
 
     // Verify hot-reloaded runtime resolution for every slot
     const compRt = ctx.modelResolver.resolve('companion');

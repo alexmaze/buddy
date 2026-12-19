@@ -458,6 +458,17 @@ export function useVoiceSession({ childId, characterId, cardId, invitationId, pr
               setPartialUserText('');
               setLastUserText(event.text);
               break;
+            case 'asr.empty':
+              if (guardrailLockedRef.current || recorderRef.current?.isActive()) break;
+              setPartialUserText('');
+              if (inputModeRef.current === 'continuous') {
+                if (!continuousEnabled.current) break;
+                setSubtitleText('我在听，慢慢说。');
+                void startMicCapture(true);
+              } else {
+                setSubtitleText('刚刚我没听清，按住说几个字就好。');
+              }
+              break;
             case 'assistant.state':
               if (event.state === 'thinking') {
                 setToolStatus(null);
