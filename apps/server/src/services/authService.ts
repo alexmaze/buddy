@@ -1,3 +1,6 @@
+import { eq, lte } from 'drizzle-orm';
+import type { BuddyDB } from '../db/client.js';
+import { appConfigTable, familySessionsTable } from '../db/schema.js';
 import crypto from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AppConfig } from '../config.js';
@@ -26,24 +29,59 @@ function verifySignedToken(token: string | undefined, secret: string): string | 
   return payload;
 }
 
-export function issueFamilyToken(secret: string): string {
-  const exp = Date.now() + 1000 * 60 * 60 * 24 * 90; // 90 days persistent on iPad
-  const payload = Buffer.from(JSON.stringify({ scope: 'family', exp })).toString('base64url');
-  return signPayload(payload, secret);
+export const FAMILY_TTL = 90 * 86400;
+export const CHILD_TTL_MS = 30 * 60_000;
+
+function sessionId(config: AppConfig, token: string): string {
+  return crypto.createHmac('sha256', config.sessionSecret).update(token).digest('hex');
 }
 
-export function verifyFamilyToken(token: string | undefined, secret: string): boolean {
-  const payload = verifySignedToken(token, secret);
-  if (!payload) return false;
-  try {
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf-8')) as {
-      scope?: string;
-      exp?: number;
-    };
-    return parsed.scope === 'family' && typeof parsed.exp === 'number' && parsed.exp > Date.now();
-  } catch {
-    return false;
-  }
+export function issueFamilyToken(db: BuddyDB, config: AppConfig): string {
+  const token = crypto.randomBytes(32).toString('base64url');
+  db.delete(familySessionsTable).where(lte(familySessionsTable.expiresAt, Date.now())).run();
+  db.insert(familySessionsTable)
+    .values({
+      id: sessionId(config, token),
+      expiresAt: Date.now() + FAMILY_TTL * 1000,
+    })
+    .run();
+  return token;
+}
+
+export function familySession(db: BuddyDB, config: AppConfig, request: FastifyRequest) {
+  const token = request.cookies?.[FAMILY_COOKIE_NAME];
+  if (!token) return null;
+  const row = db
+    .select()
+    .from(familySessionsTable)
+    .where(eq(familySessionsTable.id, sessionId(config, token)))
+    .get();
+  return row && row.expiresAt > Date.now() ? row : null;
+}
+
+// Bind the PIN grant to both the current device login and the current PIN revision.
+export function parentSecret(db: BuddyDB, config: AppConfig, id: string): string {
+  const pin = db
+    .select()
+    .from(appConfigTable)
+    .where(eq(appConfigTable.key, 'parent_pin_hash'))
+    .get();
+  if (!pin) throw new Error('缺少家长凭据');
+  return crypto
+    .createHmac('sha256', config.sessionSecret)
+    .update(id)
+    .update(pin.value)
+    .digest('hex');
+}
+
+export function hasParentGrant(db: BuddyDB, config: AppConfig, request: FastifyRequest): boolean {
+  const session = familySession(db, config, request);
+  const token = request.headers[PARENT_PIN_HEADER];
+  return (
+    !!session &&
+    typeof token === 'string' &&
+    verifyParentPinToken(token, parentSecret(db, config, session.id))
+  );
 }
 
 export function issueParentPinToken(secret: string, ttlMs = PARENT_PIN_TTL_MS): string {
@@ -68,26 +106,44 @@ export function verifyParentPinToken(token: string | undefined, secret: string):
   }
 }
 
-export function requireFamilyAuth(config: AppConfig) {
+export function requireFamilyAuth(db: BuddyDB, config: AppConfig) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    const token = request.cookies?.[FAMILY_COOKIE_NAME];
-    if (!verifyFamilyToken(token, config.sessionSecret)) {
+    if (!familySession(db, config, request)) {
       return reply.status(401).send({ error: 'FAMILY_AUTH_REQUIRED' });
     }
   };
 }
 
-export function requireParentPin(config: AppConfig) {
+export function requireParentPin(db: BuddyDB, config: AppConfig, refresh = true) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    const familyToken = request.cookies?.[FAMILY_COOKIE_NAME];
-    if (!verifyFamilyToken(familyToken, config.sessionSecret)) {
-      return reply.status(401).send({ error: 'FAMILY_AUTH_REQUIRED' });
-    }
-    const pinToken = request.headers[PARENT_PIN_HEADER] as string | undefined;
-    if (!verifyParentPinToken(pinToken, config.sessionSecret)) {
+    const session = familySession(db, config, request);
+    if (!session) return reply.status(401).send({ error: 'FAMILY_AUTH_REQUIRED' });
+    const pinToken = request.headers[PARENT_PIN_HEADER];
+    const secret = parentSecret(db, config, session.id);
+    if (typeof pinToken !== 'string' || !verifyParentPinToken(pinToken, secret)) {
       return reply.status(403).send({ error: 'PARENT_PIN_REQUIRED' });
     }
-    // Sliding expiration: refresh PIN token on every authenticated parent request
-    reply.header(PARENT_PIN_REFRESH_HEADER, issueParentPinToken(config.sessionSecret));
+    if (refresh) reply.header(PARENT_PIN_REFRESH_HEADER, issueParentPinToken(secret));
+  };
+}
+
+// Bound the work performed by synchronous password verification on this single server.
+export function attemptLimit(maxAttempts: number) {
+  const windows = new Map<string, { count: number; until: number }>();
+  return async (request: FastifyRequest, reply: FastifyReply) => {
+    const now = Date.now();
+    const key = request.ip;
+    let entry = windows.get(key);
+    if (!entry || entry.until <= now) {
+      if (windows.size >= 1024) windows.delete(windows.keys().next().value!);
+      entry = { count: 0, until: now + 60_000 };
+      windows.set(key, entry);
+    }
+    if (++entry.count > maxAttempts) {
+      return reply
+        .header('Retry-After', Math.ceil((entry.until - now) / 1000))
+        .status(429)
+        .send({ error: 'TOO_MANY_ATTEMPTS', message: '尝试次数较多，请稍后再试' });
+    }
   };
 }

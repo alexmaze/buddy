@@ -164,6 +164,7 @@ export function registerParentChildRoutes(ctx: ParentRouteContext): void {
     }
 
     db.delete(childrenTable).where(eq(childrenTable.id, childId)).run();
+    ctx.debugController?.setEnabled(false);
     return { ok: true, deletedId: childId };
   });
 

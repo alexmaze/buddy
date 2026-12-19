@@ -5,6 +5,12 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    # Keep production state on the bind mount even with a development .env.
+    # For existing containers read DEPLOYMENT.md before recreating.
+    environment:
+      NODE_ENV: production
+      DATABASE_PATH: /app/data/buddy.db
+      UPLOADS_DIR: /app/data/uploads
     ports:
       - "3001:3001"
     volumes:

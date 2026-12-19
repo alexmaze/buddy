@@ -1,10 +1,5 @@
-import { eq } from 'drizzle-orm';
-import type { BuddyDB } from '../db/client.js';
-import { appConfigTable } from '../db/schema.js';
 import { DebugTraceStore } from './debugStore.js';
 import { setDebugSink } from './telemetryBus.js';
-
-const DEBUG_PANEL_CONFIG_KEY = 'debug_panel_enabled';
 
 export interface DebugRuntimeController {
   isEnabled(): boolean;
@@ -13,78 +8,29 @@ export interface DebugRuntimeController {
   dispose(): void;
 }
 
-function readStoredDebugEnabled(db: BuddyDB): boolean {
-  const row = db
-    .select()
-    .from(appConfigTable)
-    .where(eq(appConfigTable.key, DEBUG_PANEL_CONFIG_KEY))
-    .get();
-  return row?.value === 'true';
-}
-
-function persistDebugEnabled(db: BuddyDB, enabled: boolean): void {
-  const now = new Date().toISOString();
-  const value = enabled ? 'true' : 'false';
-  const existing = db
-    .select()
-    .from(appConfigTable)
-    .where(eq(appConfigTable.key, DEBUG_PANEL_CONFIG_KEY))
-    .get();
-
-  if (existing) {
-    db.update(appConfigTable)
-      .set({ value, updatedAt: now })
-      .where(eq(appConfigTable.key, DEBUG_PANEL_CONFIG_KEY))
-      .run();
-  } else {
-    db.insert(appConfigTable)
-      .values({ key: DEBUG_PANEL_CONFIG_KEY, value, updatedAt: now })
-      .run();
-  }
-}
-
-export function createDebugController(db: BuddyDB, capacity = 200): DebugRuntimeController {
-  let enabled = readStoredDebugEnabled(db);
+// Debug capture is intentionally temporary and never survives process restarts.
+export function createDebugController(capacity = 200): DebugRuntimeController {
   let store: DebugTraceStore | null = null;
-
-  const activate = () => {
-    if (!store) {
-      store = new DebugTraceStore(capacity);
-    }
-    setDebugSink(store.handleEvent);
-  };
-
-  const deactivate = () => {
+  let timer: NodeJS.Timeout | undefined;
+  function dispose() {
+    clearTimeout(timer);
     setDebugSink(null);
-    if (store) {
-      store.dispose();
-      store = null;
-    }
-  };
-
-  if (enabled) {
-    activate();
+    store?.dispose();
+    store = null;
   }
-
   return {
-    isEnabled() {
-      return enabled;
-    },
-    getStore() {
-      return enabled ? store : null;
-    },
-    setEnabled(next: boolean) {
-      enabled = Boolean(next);
-      persistDebugEnabled(db, enabled);
+    isEnabled: () => store !== null,
+    getStore: () => store,
+    setEnabled(enabled) {
+      dispose();
       if (enabled) {
-        activate();
-      } else {
-        deactivate();
+        store = new DebugTraceStore(capacity);
+        setDebugSink(store.handleEvent);
+        timer = setTimeout(dispose, 15 * 60_000);
+        timer.unref();
       }
       return enabled;
     },
-    dispose() {
-      deactivate();
-    },
+    dispose,
   };
 }

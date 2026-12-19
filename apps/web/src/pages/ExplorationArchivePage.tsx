@@ -44,7 +44,7 @@ function buildSafePrintHtml(rawHtml: string): string {
     .map((s) => s.outerHTML)
     .join('\n');
   const cspMeta =
-    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data: https: http:; font-src data: https: http:;">';
+    '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; form-action \'none\'; base-uri \'none\';">';
   return `<!DOCTYPE html><html><head><meta charset="UTF-8">${cspMeta}${styles}</head><body>${doc.body.innerHTML}</body></html>`;
 }
 

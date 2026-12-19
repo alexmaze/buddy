@@ -226,6 +226,7 @@ describe('Model & Voice Configuration Center', () => {
     expect(updated.effectiveModes.asrMode).toBe('mock');
     expect(updated.effectiveModes.ttsMode).toBe('mock');
 
+    expect(updated.providers.find((p) => 'X-Custom' in p.headers)?.headers['X-Custom']).toBe('********');
     // Verify stored secret preservation
     const stored = getStoredModelSettings(ctx.dbHandle.db, config);
     expect(stored.providers.find((p) => p.id === 'volcengine-ark')?.apiKey).toBe(

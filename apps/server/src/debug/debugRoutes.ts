@@ -1,17 +1,19 @@
 import type { FastifyInstance } from 'fastify';
 import type { DebugSseEvent } from '@buddy/shared';
 import type { AppConfig } from '../config.js';
-import { requireFamilyAuth } from '../services/authService.js';
+import type { BuddyDB } from '../db/client.js';
+import { hasParentGrant, requireParentPin } from '../services/authService.js';
 import type { DebugRuntimeController } from './debugController.js';
 
 export function registerDebugRoutes(
   app: FastifyInstance,
+  db: BuddyDB,
   config: AppConfig,
   debugController: DebugRuntimeController,
 ): void {
   app.get(
     '/api/debug/traces',
-    { preHandler: requireFamilyAuth(config) },
+    { preHandler: requireParentPin(db, config, false) },
     async (request, reply) => {
       const store = debugController.getStore();
       if (!store) {
@@ -27,7 +29,7 @@ export function registerDebugRoutes(
 
   app.delete(
     '/api/debug/traces',
-    { preHandler: requireFamilyAuth(config) },
+    { preHandler: requireParentPin(db, config, false) },
     async (_request, reply) => {
       const store = debugController.getStore();
       if (!store) {
@@ -40,7 +42,7 @@ export function registerDebugRoutes(
 
   app.get(
     '/api/debug/stream',
-    { preHandler: requireFamilyAuth(config) },
+    { preHandler: requireParentPin(db, config, false) },
     async (request, reply) => {
       const store = debugController.getStore();
       if (!store) {
@@ -75,7 +77,10 @@ export function registerDebugRoutes(
       const writeRaw = (chunk: string) => {
         if (cleaned || res.writableEnded || res.destroyed) return;
         try {
-          res.write(chunk);
+          if (!hasParentGrant(db, config, request) || !res.write(chunk)) {
+            cleanup();
+            res.end();
+          }
         } catch {
           cleanup();
         }
@@ -107,7 +112,7 @@ export function registerDebugRoutes(
         writeRaw(': keepalive\n\n');
       }, 25_000);
 
-      request.raw.on('close', cleanup);
+      res.on('close', cleanup);
       request.raw.on('aborted', cleanup);
       res.on('error', cleanup);
     },

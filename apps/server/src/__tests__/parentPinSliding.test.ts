@@ -3,7 +3,7 @@ import { createApp, type BuddyAppContext } from '../app.js';
 import type { AppConfig } from '../config.js';
 import {
   FAMILY_COOKIE_NAME,
-  issueFamilyToken,
+  issueFamilyToken, parentSecret,
   issueParentPinToken,
   PARENT_PIN_HEADER,
   PARENT_PIN_REFRESH_HEADER,
@@ -53,9 +53,11 @@ describe('Parent PIN Sliding Expiration', () => {
     const ctx = await createApp({ config, forceMockAi: true });
     contexts.push(ctx);
 
-    const familyToken = issueFamilyToken(config.sessionSecret);
+    const familyToken = issueFamilyToken(ctx.dbHandle.db, config);
+    const id = (ctx.dbHandle.sqlite.prepare('SELECT id FROM family_sessions').get() as { id: string }).id;
+    const secret = parentSecret(ctx.dbHandle.db, config, id);
     // Issue a short-lived token (5 seconds remaining)
-    const nearlyExpiringToken = issueParentPinToken(config.sessionSecret, 5_000);
+    const nearlyExpiringToken = issueParentPinToken(secret, 5_000);
 
     const res = await ctx.app.inject({
       method: 'GET',
@@ -69,7 +71,7 @@ describe('Parent PIN Sliding Expiration', () => {
     expect(res.statusCode).toBe(200);
     const refreshedToken = res.headers[PARENT_PIN_REFRESH_HEADER] as string | undefined;
     expect(refreshedToken).toBeTruthy();
-    expect(verifyParentPinToken(refreshedToken, config.sessionSecret)).toBe(true);
+    expect(verifyParentPinToken(refreshedToken, secret)).toBe(true);
     expect(decodeExp(refreshedToken!)).toBeGreaterThan(decodeExp(nearlyExpiringToken));
 
     // The refreshed token should work for subsequent requests
@@ -89,8 +91,10 @@ describe('Parent PIN Sliding Expiration', () => {
     const ctx = await createApp({ config, forceMockAi: true });
     contexts.push(ctx);
 
-    const familyToken = issueFamilyToken(config.sessionSecret);
-    const expiredToken = issueParentPinToken(config.sessionSecret, -1_000);
+    const familyToken = issueFamilyToken(ctx.dbHandle.db, config);
+    const id = (ctx.dbHandle.sqlite.prepare('SELECT id FROM family_sessions').get() as { id: string }).id;
+    const secret = parentSecret(ctx.dbHandle.db, config, id);
+    const expiredToken = issueParentPinToken(secret, -1_000);
 
     const res = await ctx.app.inject({
       method: 'GET',

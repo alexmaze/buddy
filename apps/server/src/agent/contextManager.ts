@@ -3,7 +3,7 @@ import type { AgentMessage } from '@mariozechner/pi-agent-core';
 import type { ManagerMessageDTO } from '@buddy/shared';
 import { eq } from 'drizzle-orm';
 import type { BuddyDB } from '../db/client.js';
-import { appConfigTable } from '../db/schema.js';
+import { managerCheckpointsTable } from '../db/schema.js';
 import { emitDebugEvent, getCurrentDebugScope } from '../debug/telemetryBus.js';
 import type { BuddyModelRuntime } from './modelFactory.js';
 import { runTextCompletion } from './oneShotLlm.js';
@@ -244,9 +244,6 @@ export interface ManagerCompactionCheckpoint {
   updatedAt: string;
 }
 
-function managerCompactionDbKey(childId: string): string {
-  return `manager_compaction_${childId}`;
-}
 
 export function getManagerCompactionCheckpoint(
   db: BuddyDB,
@@ -254,8 +251,8 @@ export function getManagerCompactionCheckpoint(
 ): ManagerCompactionCheckpoint | null {
   const row = db
     .select()
-    .from(appConfigTable)
-    .where(eq(appConfigTable.key, managerCompactionDbKey(childId)))
+    .from(managerCheckpointsTable)
+    .where(eq(managerCheckpointsTable.childId, childId))
     .get();
   if (!row) return null;
   try {
@@ -283,15 +280,14 @@ export function saveManagerCompactionCheckpoint(
   childId: string,
   checkpoint: ManagerCompactionCheckpoint,
 ): void {
-  const key = managerCompactionDbKey(childId);
-  db.insert(appConfigTable)
+  db.insert(managerCheckpointsTable)
     .values({
-      key,
+      childId,
       value: JSON.stringify(checkpoint),
       updatedAt: checkpoint.updatedAt,
     })
     .onConflictDoUpdate({
-      target: appConfigTable.key,
+      target: managerCheckpointsTable.childId,
       set: {
         value: JSON.stringify(checkpoint),
         updatedAt: checkpoint.updatedAt,
@@ -301,8 +297,8 @@ export function saveManagerCompactionCheckpoint(
 }
 
 export function clearManagerCompactionCheckpoint(db: BuddyDB, childId: string): void {
-  db.delete(appConfigTable)
-    .where(eq(appConfigTable.key, managerCompactionDbKey(childId)))
+  db.delete(managerCheckpointsTable)
+    .where(eq(managerCheckpointsTable.childId, childId))
     .run();
 }
 
@@ -408,7 +404,8 @@ export async function prepareManagerContext(options: {
       incremental = allPriorMessages.slice(boundaryIdx + 1);
     } else {
       incremental = allPriorMessages.filter(
-        (m) => m.createdAt > checkpoint.compactedThroughCreatedAt,
+        (m) => m.createdAt > checkpoint.compactedThroughCreatedAt ||
+          (m.createdAt === checkpoint.compactedThroughCreatedAt && m.id > checkpoint.compactedThroughMessageId),
       );
     }
   }

@@ -343,6 +343,13 @@ export function buildCompanionMcpTools(
               rawParams && typeof rawParams === 'object' && !Array.isArray(rawParams)
                 ? (rawParams as Record<string, unknown>)
                 : {};
+            const current = getStoredMcpSettings(db).servers.find((s) => s.id === server.id);
+            if (!current?.enabled || current.disabledTools.includes(tool.name) ||
+                current.url !== server.url || current.transport !== server.transport ||
+                JSON.stringify(current.headers) !== JSON.stringify(server.headers) ||
+                !current.cachedTools.some((t) => JSON.stringify(t) === JSON.stringify(tool))) {
+              throw new Error('工具已停用或配置已变更，请重新开始会话。');
+            }
             const result = await callMcpServerTool(server, tool.name, args, signal);
             return {
               content: [{ type: 'text', text: result.text }],
@@ -366,6 +373,7 @@ export function buildCompanionMcpTools(
                 serverId: server.id,
                 serverName: server.name,
                 remoteToolName: tool.name,
+                isError: true,
                 error: msg,
               },
             };

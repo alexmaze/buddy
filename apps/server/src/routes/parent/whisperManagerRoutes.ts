@@ -1,4 +1,6 @@
 import { WhisperScopeSchema, WhisperStatusSchema } from '@buddy/shared';
+import { eq } from 'drizzle-orm';
+import { charactersTable } from '../../db/schema.js';
 import { z } from 'zod';
 import {
   clearManagerMessages,
@@ -84,6 +86,10 @@ export function registerParentWhisperAndManagerRoutes(ctx: ParentRouteContext): 
       .safeParse(request.body);
     if (!body.success) return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
 
+    if (body.data.scope === 'character' && (!body.data.characterId ||
+      !db.select().from(charactersTable).where(eq(charactersTable.id, body.data.characterId)).get())) {
+      return reply.status(400).send({ error: 'CHARACTER_REQUIRED' });
+    }
     const whisper = createWhisper(db, {
       ...body.data,
       childId: resolveChildIdOrDefault(db, body.data.childId),

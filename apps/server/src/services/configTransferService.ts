@@ -69,7 +69,7 @@ function areExpressionsUsableOnDisk(
   return true;
 }
 
-export function exportFullConfigBundle(db: BuddyDB, config: AppConfig): BuddyConfigBundle {
+export function exportFullConfigBundle(db: BuddyDB, config: AppConfig, includeSecrets = false): BuddyConfigBundle {
   const storedModels = getStoredModelSettings(db, config);
   const storedMcp = getStoredMcpSettings(db);
 
@@ -131,7 +131,7 @@ export function exportFullConfigBundle(db: BuddyDB, config: AppConfig): BuddyCon
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
     familyTimezone: getFamilyTimeZone(db),
-    modelSettings: {
+    modelSettings: !includeSecrets ? undefined : {
       providers: storedModels.providers.map((p) => ({
         id: p.id,
         name: p.name,
@@ -157,7 +157,7 @@ export function exportFullConfigBundle(db: BuddyDB, config: AppConfig): BuddyCon
         customVoices: storedModels.voice.customVoices,
       },
     },
-    mcpSettings: {
+    mcpSettings: !includeSecrets ? undefined : {
       servers: storedMcp.servers.map((s) => ({
         id: s.id,
         name: s.name,
@@ -227,7 +227,7 @@ export function importFullConfigBundle(
           url: s.url.trim(),
           headers: s.headers ?? {},
           timeoutMs: s.timeoutMs,
-          disabledTools: s.disabledTools ?? [],
+          disabledTools: [...new Set([...(s.disabledTools ?? []), ...(s.cachedTools ?? []).map((t) => t.name)])],
           cachedTools: s.cachedTools ?? [],
           lastSyncedAt: null,
           lastError: null,

@@ -18,6 +18,7 @@ export function registerParentRoutes(
   modelResolver: ModelRuntimeResolver,
   forceMockAi = false,
   debugController?: DebugRuntimeController,
+  wakeReviews?: () => void,
 ): void {
   const ctx: ParentRouteContext = {
     app,
@@ -26,7 +27,8 @@ export function registerParentRoutes(
     modelResolver,
     forceMockAi,
     debugController,
-    pinGuard: { preHandler: requireParentPin(config) },
+    wakeReviews,
+    pinGuard: { preHandler: requireParentPin(db, config) },
   };
 
   registerParentDashboardRoutes(ctx);

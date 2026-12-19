@@ -63,6 +63,10 @@ export function setActiveParentPinToken(token: string | null): void {
   activeParentPinToken = token;
 }
 
+export function debugHeaders(): Record<string, string> {
+  return activeParentPinToken ? { [PARENT_PIN_HEADER]: activeParentPinToken } : {};
+}
+
 export function registerParentPinHandlers(handlers: {
   onRefreshed: (token: string) => void;
   onReauthRequired: () => Promise<string | null>;
@@ -204,6 +208,9 @@ export const api = {
         remainingSeconds: number;
       };
     }>(`/api/children/${enc(childId)}/characters`),
+
+  retryReviews: (pinToken: string, childId: string) =>
+    requestParentJson<{ queued: number }>(pinToken, `/api/parent/children/${enc(childId)}/retry-reviews`, { method: 'POST' }),
 
   getParentDashboard: (pinToken: string, childId?: string) =>
     requestParentJson<ParentDashboardDTO>(
@@ -679,8 +686,8 @@ export const api = {
     ),
 
   // Full System Config Export / Import
-  exportFullConfig: (pinToken: string) =>
-    requestParentJson<BuddyConfigBundle>(pinToken, '/api/parent/config/export'),
+  exportFullConfig: (pinToken: string, includeSecrets = false) =>
+    requestParentJson<BuddyConfigBundle>(pinToken, `/api/parent/config/export?includeSecrets=${includeSecrets}`),
 
   importFullConfig: (
     pinToken: string,

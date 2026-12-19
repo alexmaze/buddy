@@ -267,7 +267,14 @@ export class MicVadRecorder {
 
       if (opts.streamPcm) {
         const pcm16 = downsampleToPcm16(input, ctx.sampleRate);
-        opts.onPcmChunk(int16ToBase64(pcm16));
+        if (opts.continuousVad && !this.speechDetected) {
+          this.pushPreRollChunk(pcm16);
+          if (rms <= VAD_SPEECH_RMS_THRESHOLD) return;
+          for (const chunk of this.preRollChunks) opts.onPcmChunk(int16ToBase64(chunk));
+          this.clearPreRoll();
+        } else {
+          opts.onPcmChunk(int16ToBase64(pcm16));
+        }
       }
 
       if (opts.continuousVad) {

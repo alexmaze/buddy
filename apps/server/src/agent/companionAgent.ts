@@ -177,10 +177,16 @@ export class CompanionAgentSession {
     }
 
     const lastMsg = this.agent.state.messages[this.agent.state.messages.length - 1];
+    if (!wasAborted && lastMsg?.role === 'assistant' && lastMsg.stopReason === 'error') {
+      throw new Error('伙伴暂时无法回复，请稍后再试');
+    }
     if (lastMsg && lastMsg.role === 'assistant' && lastMsg.stopReason === 'aborted') {
       wasAborted = true;
     }
 
+    if (!wasAborted && !cleanEmitted.trim()) {
+      throw new Error('伙伴没有返回有效内容，请稍后再试');
+    }
     return {
       fullText: cleanEmitted.trim(),
       expression: detectedExpression,

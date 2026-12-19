@@ -6,6 +6,7 @@ import { createAssistantMessageEventStream, type AssistantMessage } from '@mario
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BuddyModelRuntime } from '../agent/modelFactory.js';
 import { listManagerMessages, runManagerChatTurn } from '../agent/managerAgent.js';
+import { childrenTable } from '../db/schema.js';
 import { createApp, type BuddyAppContext } from '../app.js';
 import type { AppConfig } from '../config.js';
 import { getOrCreateRelation, parseMemory } from '../services/memoryService.js';
@@ -119,6 +120,7 @@ describe('Phase 1b Feature Invariants', () => {
     const config = makeTestConfig(createTempUploads());
     const ctx = await createApp({ config, forceMockAi: true });
     contexts.push(ctx);
+    ctx.dbHandle.db.update(childrenTable).set({ bedtimeStart: '00:00', bedtimeEnd: '00:00' }).run();
 
     const events: WsServerEvent[] = [];
     const controller = new VoiceSessionController({
@@ -147,6 +149,7 @@ describe('Phase 1b Feature Invariants', () => {
     const config = makeTestConfig(createTempUploads());
     const ctx = await createApp({ config, forceMockAi: true });
     contexts.push(ctx);
+    ctx.dbHandle.db.update(childrenTable).set({ bedtimeStart: '00:00', bedtimeEnd: '00:00' }).run();
 
     const events: WsServerEvent[] = [];
     const controller = new VoiceSessionController({
@@ -259,6 +262,7 @@ describe('Phase 1b Feature Invariants', () => {
     const config = makeTestConfig(createTempUploads());
     const ctx = await createApp({ config, forceMockAi: true });
     contexts.push(ctx);
+    ctx.dbHandle.db.update(childrenTable).set({ bedtimeStart: '00:00', bedtimeEnd: '00:00' }).run();
     const { app, dbHandle, aiRuntime } = ctx;
 
     const events: WsServerEvent[] = [];

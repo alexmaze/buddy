@@ -35,7 +35,7 @@ export interface AppConfig {
 export function loadConfig(): AppConfig {
   const nodeEnv = process.env.NODE_ENV ?? 'development';
 
-  return {
+  const config: AppConfig = {
     port: Number(process.env.PORT ?? 3001),
     host: process.env.HOST ?? '0.0.0.0',
     nodeEnv,
@@ -53,4 +53,15 @@ export function loadConfig(): AppConfig {
     volcTtsBaseUrl: process.env.VOLC_TTS_BASE_URL ?? 'https://voice.cn-beijing.volces.com/api/v3',
     volcTtsModelId: process.env.VOLC_TTS_MODEL_ID ?? 'doubao-seed-tts-3.0',
   };
+  if (nodeEnv === 'production') {
+    if (config.sessionSecret.trim().length < 32 ||
+        ['change-this-to-a-long-random-secret-key', 'buddy-dev-secret-change-in-production'].includes(config.sessionSecret.trim())) {
+      throw new Error('生产部署需设置独立的 SESSION_SECRET（至少 32 个字符）');
+    }
+    if (config.familyAccessPassword.trim().length < 6 || config.familyAccessPassword === 'buddy1234' ||
+        !/^\d{4}$/.test(config.parentPin) || config.parentPin === '1234') {
+      throw new Error('请设置非默认的家庭密码（至少 6 位）及四位数字家长 PIN');
+    }
+  }
+  return config;
 }

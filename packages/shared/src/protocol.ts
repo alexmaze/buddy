@@ -22,12 +22,12 @@ export const WsClientEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('audio.chunk'),
-    data: z.string(), // base64 encoded audio chunk
+    data: z.string().min(4).max(65536).regex(/^[A-Za-z0-9+/]+={0,2}$/), // base64 encoded audio chunk
     mimeType: z.string().default('audio/pcm;rate=16000'),
   }),
   z.object({
     type: z.literal('audio.commit'),
-    fallbackText: z.string().optional(),
+    fallbackText: z.string().max(2000).optional(),
   }),
   z.object({
     type: z.literal('text.input'),

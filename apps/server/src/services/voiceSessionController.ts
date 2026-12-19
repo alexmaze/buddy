@@ -8,7 +8,7 @@ import type {
   RelationshipStage,
   WsServerEvent,
 } from '@buddy/shared';
-import { desc, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { CompanionAgentSession, type StreamTurnResult } from '../agent/companionAgent.js';
 import {
   COMPANION_HISTORY_SOFT_CAP_TOKENS,
@@ -24,7 +24,6 @@ import type { BuddyDB } from '../db/client.js';
 import {
   charactersTable,
   childrenTable,
-  explorationCardsTable,
   messagesTable,
   sessionsTable,
 } from '../db/schema.js';
@@ -34,8 +33,7 @@ import {
   getLastIsolatedInteractionIso,
 } from './environmentContext.js';
 import {
-  addDailyUsageSeconds,
-  getGuardrailStatus,
+  restWindow, MAX_WRAPUP_TURNS,
 } from './guardrailService.js';
 import { buildCompanionMcpTools } from './mcpClientService.js';
 import {
@@ -46,30 +44,20 @@ import {
   rotateTodayStatusForSession,
 } from './memoryService.js';
 import { parseCharacterModelOverride } from './modelConfigService.js';
-import { processCompletedSession } from './postSessionProcessor.js';
+import { checkpointSession } from './sessionLifecycle.js';
+import { CanvasCoordinator } from './canvasCoordinator.js';
+import { saveChildMessage } from './safetyService.js';
+import { hiddenCharacterIds } from './accessPolicy.js';
 import { buildCompanionSystemPrompt, type BuildPromptInput } from './promptBuilder.js';
 import { SentenceChunker } from './sentenceChunker.js';
 import {
   deriveCanvasTitle,
-  generateInteractiveCanvas,
   isExplicitDrawRequest,
-  type CanvasConversationTurn,
 } from './visualGenerator.js';
 import { getActiveWhispersForCharacter } from './whisperService.js';
 import { emitDebugEvent, runWithDebugScope } from '../debug/telemetryBus.js';
 import type { ASRProvider, ASRStreamSession, TTSProvider } from '../voice/interfaces.js';
 
-interface ActiveCanvasDraft {
-  diagramId: string;
-  title: string;
-  htmlContent: string | null;
-}
-
-/** Recent conversation turns handed to the canvas model (6 turns = 3 exchanges). */
-const CANVAS_CONTEXT_TURNS = 6;
-const CANVAS_CONTEXT_CHAR_LIMIT = 400;
-
-const MAX_WRAPUP_TURNS = 2;
 const MAX_PENDING_AUDIO_CHUNKS = 50;
 
 interface ActiveSessionState {
@@ -99,9 +87,8 @@ interface ActiveSessionState {
   ttsAbortController: AbortController | null;
   asrStream: ASRStreamSession | null;
   activeTurnId: number;
-  activeCanvas: ActiveCanvasDraft | null;
-  /** Canvases started in this session; lets a turn detect "asked to draw but no tool call". */
-  canvasStartedCount: number;
+  canvas: CanvasCoordinator;
+  finishingAsr: ASRStreamSession | null;
   lastUserUtterance: string;
   lastAssistantReply: string;
   idleTimer: NodeJS.Timeout | null;
@@ -121,6 +108,8 @@ export interface VoiceSessionControllerDeps {
   voiceProviders?: { asr: ASRProvider; tts: TTSProvider };
   sendEvent: (event: WsServerEvent) => void;
   logger: VoiceSessionLogger;
+  authorize?: (childId: string, characterId: string) => boolean;
+  wakeReviews?: () => void;
 }
 
 /**
@@ -139,6 +128,19 @@ export class VoiceSessionController {
 
   constructor(private readonly deps: VoiceSessionControllerDeps) {}
 
+  checkpointUsage(): void {
+    if (this.active && !this.active.ended) checkpointSession(this.deps.db, this.active, Date.now());
+  }
+
+  validateSession(): boolean {
+    const sess = this.active;
+    if (!sess) return true;
+    const row = this.deps.db.select({ status: sessionsTable.status }).from(sessionsTable)
+      .where(eq(sessionsTable.id, sess.sessionId)).get();
+    return row?.status === 'active' &&
+      (this.deps.authorize?.(sess.childId, sess.characterId) ?? true);
+  }
+
   setClientHello(clientType: 'web' | 'esp32', capabilities: ClientCapability[]): void {
     this.clientType = clientType;
     this.capabilities = new Set(capabilities);
@@ -155,7 +157,7 @@ export class VoiceSessionController {
     } else if (this.active && !this.active.ended) {
       await this.finalize('idle');
     }
-    this.lastSessionTarget = { childId, characterId };
+    if (this.deps.authorize && !this.deps.authorize(childId, characterId)) return;
 
     const { db, sendEvent } = this.deps;
     const child = db
@@ -169,7 +171,7 @@ export class VoiceSessionController {
       .where(eq(charactersTable.id, characterId))
       .get();
 
-    if (!child || !character) {
+    if (!child || !character?.isActive || hiddenCharacterIds(child.hiddenCharacterIdsJson).includes(characterId)) {
       sendEvent({
         type: 'error',
         code: 'NOT_FOUND',
@@ -178,6 +180,7 @@ export class VoiceSessionController {
       return;
     }
 
+    this.lastSessionTarget = { childId, characterId };
     const characterOverride = parseCharacterModelOverride(character.modelOverrideJson);
     const companionRuntime = this.deps.modelResolver
       ? this.deps.modelResolver.resolve('companion', characterOverride)
@@ -204,7 +207,7 @@ export class VoiceSessionController {
     const greetingHintPool = collectGreetingHints(lore);
     const relation = getOrCreateRelation(db, child.id, character.id, lore.greetingHint, greetingHintPool);
     const memory = parseMemory(relation.memoryJson);
-    const guard = getGuardrailStatus(db, child.id);
+    const guard = restWindow(db, child.id);
     const activeWhispers = getActiveWhispersForCharacter(db, child.id, character.id);
     const canRenderCanvas = this.capabilities.has('svg_canvas');
 
@@ -311,6 +314,8 @@ export class VoiceSessionController {
       })
       .run();
 
+    const canvasSession = { childId, characterId, sessionId, ended: false };
+    const canvas = new CanvasCoordinator(this.deps, canvasSession, canRenderCanvas);
     const canvasTools: AgentTool<any>[] = canRenderCanvas
       ? [
           {
@@ -328,7 +333,7 @@ export class VoiceSessionController {
             }),
             execute: async (_toolCallId, rawParams) => {
               const params = rawParams as { title: string; intent?: string };
-              this.triggerAsyncCanvas({
+              const started = canvas.start({
                 title: params.title,
                 intent: params.intent,
               });
@@ -336,10 +341,10 @@ export class VoiceSessionController {
                 content: [
                   {
                     type: 'text',
-                    text: '画布已开始后台绘制，请立刻继续用自然的口语接着聊，不要念出工具名或代码。',
+                    text: !started ? '当前不能绘制，请不要承诺已画好。' : '画布已开始后台绘制，请立刻继续用自然的口语接着聊，不要念出工具名或代码。',
                   },
                 ],
-                details: { started: true, title: params.title },
+                details: { started, title: params.title },
               };
             },
           },
@@ -370,15 +375,15 @@ export class VoiceSessionController {
       bedtimePromptApplied: guard.bedtimeActive,
       dailyLimitPromptApplied: guard.dailyLimitReached,
       todayStatusConsumed: false,
-      wrapupTurnsUsed: 0,
-      locked: false,
+      wrapupTurnsUsed: guard.turns,
+      locked: guard.locked,
       agent,
       voiceRuntime,
       ttsAbortController: null,
       asrStream: null,
       activeTurnId: 0,
-      activeCanvas: null,
-      canvasStartedCount: 0,
+      canvas,
+      finishingAsr: null,
       lastUserUtterance: '',
       lastAssistantReply: '',
       idleTimer: null,
@@ -407,7 +412,7 @@ export class VoiceSessionController {
       bedtimeActive: guard.bedtimeActive,
       dailyLimitReached: guard.dailyLimitReached,
       remainingSeconds: guard.remainingSeconds,
-      locked: false,
+      locked: guard.locked,
       voiceMode: voiceRuntime.tts.mode === 'volcengine' ? 'volcengine' : 'browser_fallback',
     });
 
@@ -420,7 +425,10 @@ export class VoiceSessionController {
   }
 
   private async ensureActiveSession(): Promise<boolean> {
-    if (this.active && !this.active.ended) return true;
+    if (this.active && !this.active.ended) {
+      const { childId, characterId } = this.active;
+      return this.deps.authorize?.(childId, characterId) ?? true;
+    }
     if (!this.lastSessionTarget) return false;
     if (!this.autoResumePromise) {
       const target = this.lastSessionTarget;
@@ -440,8 +448,11 @@ export class VoiceSessionController {
   }
 
   private pushPcmToAsr(sess: ActiveSessionState, pcmBuf: Buffer): void {
-    if (sess.locked || sess.ended) return;
+    if (sess.ended) return;
     if (!sess.asrStream) {
+      if (this.deps.authorize && !this.deps.authorize(sess.childId, sess.characterId)) return;
+      if (restWindow(this.deps.db, sess.childId).locked) return;
+      this.resetIdleTimer(sess);
       let openedStream: ASRStreamSession | null = null;
       openedStream = sess.voiceRuntime.asr.openStream({
         onPartial: (text) => {
@@ -462,7 +473,7 @@ export class VoiceSessionController {
     if (pcmBuf.length === 0) return;
 
     if (!this.active || this.active.ended) {
-      if (!this.lastSessionTarget) return;
+      if (!this.lastSessionTarget || !pcmBuf.some((byte) => byte !== 0)) return;
       if (this.pendingAudioChunks.length < MAX_PENDING_AUDIO_CHUNKS) {
         this.pendingAudioChunks.push(pcmBuf);
       }
@@ -479,22 +490,35 @@ export class VoiceSessionController {
   }
 
   async handleAudioCommit(fallbackText?: string): Promise<void> {
+    const original = this.active;
+    const previousTurn = original?.activeTurnId;
     const ready = await this.ensureActiveSession();
     if (!ready || !this.active || this.active.ended) return;
     const sess = this.active;
+    if (original && (original !== sess || previousTurn !== sess.activeTurnId)) return;
     const asrCommitStart = Date.now();
     const stream = sess.asrStream;
     sess.asrStream = null;
 
+    const turn = ++sess.activeTurnId;
+    sess.finishingAsr = stream;
     let transcript = '';
-    if (sess.voiceRuntime.asr.mode === 'volcengine' && stream) {
-      transcript = await stream.finish();
-    } else if (fallbackText) {
-      stream?.abort();
-      transcript = fallbackText;
-    } else if (stream) {
-      transcript = await stream.finish();
+    try {
+      if (sess.voiceRuntime.asr.mode === 'volcengine' && stream) {
+        transcript = await stream.finish();
+      } else if (fallbackText) {
+        stream?.abort();
+        transcript = fallbackText;
+      } else if (stream) {
+        transcript = await stream.finish();
+      }
+    } catch (error) {
+      if (this.active !== sess || sess.ended || turn !== sess.activeTurnId) return;
+      throw error;
+    } finally {
+      if (sess.finishingAsr === stream) sess.finishingAsr = null;
     }
+    if (this.active !== sess || sess.ended || turn !== sess.activeTurnId) return;
     const asrMs = Date.now() - asrCommitStart;
 
     if (transcript.trim()) {
@@ -524,8 +548,10 @@ export class VoiceSessionController {
    */
   interruptActiveTurn(): void {
     if (!this.active || this.active.ended) return;
-    if (!this.active.ttsAbortController && !this.active.agent.isStreaming) return;
+
     this.active.activeTurnId++;
+    this.active.finishingAsr?.abort();
+    this.active.finishingAsr = null;
     this.active.ttsAbortController?.abort();
     this.active.ttsAbortController = null;
     this.active.asrStream?.abort();
@@ -540,12 +566,7 @@ export class VoiceSessionController {
       sessionId: this.active.sessionId,
       timestamp: Date.now(),
     });
-    this.active.activeTurnId++;
-    this.active.ttsAbortController?.abort();
-    this.active.ttsAbortController = null;
-    this.active.asrStream?.abort();
-    this.active.asrStream = null;
-    this.active.agent.abort();
+    this.interruptActiveTurn();
     this.deps.sendEvent({ type: 'assistant.tool_status', status: 'done', message: '' });
     this.deps.sendEvent({ type: 'assistant.state', state: 'idle' });
     this.deps.sendEvent({ type: 'assistant.expression', expression: 'listening' });
@@ -556,144 +577,18 @@ export class VoiceSessionController {
     if (!ready || !this.active || this.active.ended || this.active.locked) return;
     const topic = explicitTopic?.trim() || this.active.lastUserUtterance || '刚才聊到的话题';
 
-    this.triggerAsyncCanvas({
+    this.active.canvas.start({
       title: topic.slice(0, 14),
       intent: explicitTopic?.trim() ? `孩子想看：${explicitTopic.trim()}` : undefined,
     });
   }
 
   handleSaveCard(diagramId: string): void {
-    if (!this.active || this.active.ended) return;
-    const canvas = this.active.activeCanvas;
-    if (!canvas || canvas.diagramId !== diagramId || !canvas.htmlContent) {
-      this.deps.sendEvent({
-        type: 'error',
-        code: 'CANVAS_NOT_READY',
-        message: '画布还在绘制中，稍等一秒再收藏哦',
-      });
-      return;
-    }
-
-    const cardId = `card_${crypto.randomUUID()}`;
-    this.deps.db
-      .insert(explorationCardsTable)
-      .values({
-        id: cardId,
-        childId: this.active.childId,
-        characterId: this.active.characterId,
-        sessionId: this.active.sessionId,
-        title: canvas.title,
-        summary: '',
-        quizQuestion: '',
-        htmlContent: canvas.htmlContent,
-        createdAt: new Date().toISOString(),
-      })
-      .run();
-
-    this.deps.sendEvent({
-      type: 'card.saved',
-      diagramId: canvas.diagramId,
-      cardId,
-      title: canvas.title,
-    });
+    this.active?.canvas.save(diagramId);
   }
 
   handleDismissCanvas(): void {
-    if (!this.active || this.active.ended) return;
-    this.active.activeCanvas = null;
-  }
-
-  /** Collects the most recent conversation turns (oldest → newest) for the canvas model. */
-  private collectCanvasConversation(sess: ActiveSessionState): CanvasConversationTurn[] {
-    const rows = this.deps.db
-      .select({ role: messagesTable.role, content: messagesTable.content })
-      .from(messagesTable)
-      .where(eq(messagesTable.sessionId, sess.sessionId))
-      .orderBy(desc(messagesTable.createdAt))
-      .limit(CANVAS_CONTEXT_TURNS)
-      .all();
-
-    return rows
-      .reverse()
-      .filter((r): r is CanvasConversationTurn => r.role === 'user' || r.role === 'assistant')
-      .map((r) => ({
-        role: r.role,
-        content: r.content.replace(/^\[expr:[a-z]+\]\s*/, '').slice(0, CANVAS_CONTEXT_CHAR_LIMIT),
-      }))
-      .filter((r) => r.content.trim().length > 0);
-  }
-
-  private triggerAsyncCanvas(params: { title: string; intent?: string }): void {
-    const sess = this.active;
-    if (!sess || sess.ended || !this.capabilities.has('svg_canvas')) return;
-    sess.canvasStartedCount += 1;
-
-    const diagramId = `diag_${crypto.randomUUID()}`;
-    const draft: ActiveCanvasDraft = {
-      diagramId,
-      title: params.title,
-      htmlContent: null,
-    };
-    sess.activeCanvas = draft;
-
-    this.deps.sendEvent({
-      type: 'canvas.loading',
-      diagramId,
-      title: params.title,
-    });
-
-    // Generate the HTML/CSS/JS canvas asynchronously with live streaming previews
-    const canvasRuntime = this.deps.modelResolver
-      ? this.deps.modelResolver.resolve('visual_canvas')
-      : this.deps.runtime!;
-    void generateInteractiveCanvas(
-      canvasRuntime,
-      {
-        title: params.title,
-        intent: params.intent,
-        conversation: this.collectCanvasConversation(sess),
-      },
-      {
-        onProgress: (progress) => {
-          if (sess.ended || sess.activeCanvas?.diagramId !== diagramId) return;
-          this.deps.sendEvent({
-            type: 'canvas.progress',
-            diagramId,
-            phase: progress.phase,
-            outputTokens: progress.outputTokens,
-          });
-        },
-        onPartialHtml: (partialHtml) => {
-          if (sess.ended || sess.activeCanvas?.diagramId !== diagramId) return;
-          this.deps.sendEvent({
-            type: 'canvas.partial',
-            diagramId,
-            htmlContent: partialHtml,
-          });
-        },
-      },
-    )
-      .then((result) => {
-        if (sess.ended || sess.activeCanvas?.diagramId !== diagramId) return;
-        draft.htmlContent = result.htmlContent;
-        this.deps.sendEvent({
-          type: 'canvas.ready',
-          diagramId,
-          title: params.title,
-          htmlContent: result.htmlContent,
-          outputTokens: result.outputTokens,
-          tokensExact: result.tokensExact,
-        });
-      })
-      .catch((err) => {
-        this.deps.logger.warn({ err, diagramId }, 'Async HTML/SVG canvas generation failed');
-        if (sess.ended || sess.activeCanvas?.diagramId !== diagramId) return;
-        this.deps.sendEvent({
-          type: 'canvas.error',
-          diagramId,
-          message: '画笔稍微卡了一下，点“画给我看”可以再试一次哦',
-        });
-      });
+    this.active?.canvas.dismiss();
   }
 
   async finalize(reason: 'idle' | 'explicit' = 'explicit'): Promise<void> {
@@ -709,31 +604,14 @@ export class VoiceSessionController {
     if (sess.idleTimer) clearTimeout(sess.idleTimer);
     sess.activeTurnId++;
     sess.ttsAbortController?.abort();
+    sess.canvas.close();
+    sess.finishingAsr?.abort();
     sess.asrStream?.abort();
     sess.asrStream = null;
     sess.agent.abort();
 
     const endMs = reason === 'idle' ? sess.lastActivityMs : Date.now();
-    const durationSec = Math.max(1, Math.round((endMs - sess.startedAtMs) / 1000));
-    const nowIso = new Date().toISOString();
-
-    this.deps.db
-      .update(sessionsTable)
-      .set({
-        endedAt: nowIso,
-        durationSeconds: durationSec,
-      })
-      .where(eq(sessionsTable.id, sess.sessionId))
-      .run();
-
-    addDailyUsageSeconds(this.deps.db, sess.childId, durationSec);
-
-    const postSessionRuntime = this.deps.modelResolver
-      ? this.deps.modelResolver.resolve('post_session')
-      : this.deps.runtime!;
-    void processCompletedSession(this.deps.db, postSessionRuntime, sess.sessionId).catch((err) => {
-      this.deps.logger.error({ err, sessionId: sess.sessionId }, 'Post-session pipeline failed');
-    });
+    if (checkpointSession(this.deps.db, sess, endMs, true)) this.deps.wakeReviews?.();
   }
 
   private resetIdleTimer(sess: ActiveSessionState): void {
@@ -741,7 +619,8 @@ export class VoiceSessionController {
     sess.lastActivityMs = Date.now();
     // Auto-archive session after 2 minutes of inactivity (preserving target for seamless auto-resume)
     sess.idleTimer = setTimeout(() => {
-      void this.finalize('idle');
+      if (this.active === sess) void this.finalize('idle').catch(() =>
+        this.deps.logger.error({ sessionId: sess.sessionId }, '会话归档未完成'));
     }, 120_000);
   }
 
@@ -802,7 +681,12 @@ export class VoiceSessionController {
 
     // Re-check guardrails with live session elapsed seconds included
     const liveElapsedSec = Math.max(0, Math.floor((Date.now() - sess.startedAtMs) / 1000));
-    const guard = getGuardrailStatus(db, sess.childId, new Date(), liveElapsedSec);
+    if (!checkpointSession(db, sess, Date.now())) {
+      await this.finalize();
+      sendEvent({ type: 'error', code: 'SESSION_RESET', message: '这段对话已重置，请重新进入伙伴页面。' });
+      return;
+    }
+    const guard = restWindow(db, sess.childId, new Date(), true);
     const elapsedMin = liveElapsedSec / 60;
 
     if (!guard.bedtimeActive && !guard.dailyLimitReached) {
@@ -827,7 +711,7 @@ export class VoiceSessionController {
       }
     } else {
       // Enforce hard lock after MAX_WRAPUP_TURNS gentle goodbye turns
-      if (sess.locked || sess.wrapupTurnsUsed >= MAX_WRAPUP_TURNS) {
+      if (guard.locked) {
         sess.locked = true;
         sendEvent({
           type: 'guardrail.notice',
@@ -864,14 +748,14 @@ export class VoiceSessionController {
           }),
         );
       }
-      sess.wrapupTurnsUsed += 1;
+      sess.wrapupTurnsUsed = guard.turns;
     }
 
     // The child explicitly asked for a drawing: force a real open_canvas call for this turn
     // (the model otherwise sometimes just narrates "画好啦" without ever calling the tool).
     const explicitDrawRequested =
-      this.capabilities.has('svg_canvas') && isExplicitDrawRequest(cleaned);
-    const canvasCountBeforeTurn = sess.canvasStartedCount;
+      !guard.bedtimeActive && !guard.dailyLimitReached && this.capabilities.has('svg_canvas') && isExplicitDrawRequest(cleaned);
+    const canvasCountBeforeTurn = sess.canvas.startedCount;
     const buildTurnPrompt = (forceCanvasDraw: boolean) =>
       buildCompanionSystemPrompt({
         ...sess.promptContext,
@@ -883,16 +767,11 @@ export class VoiceSessionController {
       sess.agent.updateSystemPrompt(buildTurnPrompt(true));
     }
 
-    db.insert(messagesTable)
-      .values({
-        id: `msg_${crypto.randomUUID()}`,
-        sessionId: sess.sessionId,
-        role: 'user',
-        content: cleaned,
-        expression: null,
-        createdAt: new Date().toISOString(),
-      })
-      .run();
+    const urgent = saveChildMessage(db, sess, cleaned);
+    if (urgent) {
+      sess.agent.updateSystemPrompt(buildTurnPrompt(false) +
+        '\n当前表达可能涉及人身安全。先温和接住感受，确认此刻是否安全，鼓励立即找身边可信赖的大人陪伴。不要追问细节，不要调用工具或转移话题。');
+    }
 
     if (!sess.remindedSingleSession && elapsedMin >= sess.singleSessionReminderMin) {
       sess.remindedSingleSession = true;
@@ -995,8 +874,13 @@ export class VoiceSessionController {
           }
         },
       });
+    } catch (err) {
+      ttsStream?.abort();
+      if (!isCurrentTurn()) return;
+      sendEvent({ type: 'assistant.state', state: 'idle' });
+      throw err;
     } finally {
-      if (explicitDrawRequested) {
+      if (explicitDrawRequested || urgent) {
         sess.agent.updateSystemPrompt(buildTurnPrompt(false));
       }
     }
@@ -1004,15 +888,15 @@ export class VoiceSessionController {
     // Safety net: the child asked for a drawing but the turn ended without opening a canvas.
     // Never leave them staring at "画好啦" with nothing on screen — start it server-side.
     if (
-      explicitDrawRequested &&
+      explicitDrawRequested && !urgent &&
       isCurrentTurn() &&
-      sess.canvasStartedCount === canvasCountBeforeTurn
+      sess.canvas.startedCount === canvasCountBeforeTurn
     ) {
       logger.warn(
-        { sessionId: sess.sessionId, utterance: cleaned },
+        { sessionId: sess.sessionId },
         'Explicit draw request without open_canvas call; starting canvas server-side',
       );
-      this.triggerAsyncCanvas({
+      sess.canvas.start({
         title: deriveCanvasTitle(cleaned),
         intent: `孩子想看：${cleaned}`,
       });
@@ -1034,7 +918,7 @@ export class VoiceSessionController {
       ttsStream?.abort();
     }
 
-    if (result.fullText.length > 0) {
+    if (!result.aborted && isCurrentTurn() && result.fullText.length > 0) {
       sess.lastAssistantReply = result.fullText;
       db.insert(messagesTable)
         .values({

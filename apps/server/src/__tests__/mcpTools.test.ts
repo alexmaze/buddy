@@ -222,10 +222,17 @@ describe('Remote MCP Tools Configuration & Client Integration', () => {
     const stored = getStoredMcpSettings(ctx.dbHandle.db);
     expect(stored.servers[0]!.headers.Authorization).toBe('Bearer sk-super-secret-123456');
 
+    const safe = await ctx.app.inject({
+      method: 'GET', url: '/api/parent/config/export', headers: { cookie, 'x-parent-pin-token': pinToken },
+    });
+    expect(safe.statusCode).toBe(200);
+    expect(safe.json()).not.toHaveProperty('mcpSettings');
+    expect(safe.json()).not.toHaveProperty('modelSettings');
+
     // Full config export includes mcpSettings and can be re-imported into a fresh DB
     const exportRes = await ctx.app.inject({
       method: 'GET',
-      url: '/api/parent/config/export',
+      url: '/api/parent/config/export?includeSecrets=true',
       headers: { cookie, 'x-parent-pin-token': pinToken },
     });
     expect(exportRes.statusCode).toBe(200);
@@ -293,6 +300,16 @@ describe('Remote MCP Tools Configuration & Client Integration', () => {
       },
     });
 
+    const probe = await ctx.app.inject({
+      method: 'POST', url: '/api/parent/mcp-settings/test', headers: { cookie, 'x-parent-pin-token': pinToken },
+      payload: { serverId: 'local-search', server: {
+        id: 'local-search', enabled: true, name: '草稿', transport: 'auto', url: remote.url,
+        timeoutMs: 10000, headers: [{key: 'Authorization', keepExisting: true}], disabledTools: [],
+      } },
+    });
+    expect(probe.json().result.ok).toBe(true);
+    expect(getStoredMcpSettings(ctx.dbHandle.db).servers[0]!.cachedTools).toHaveLength(0);
+
     // Test connection & sync tools via parent API
     const testRes = await ctx.app.inject({
       method: 'POST',
@@ -310,6 +327,10 @@ describe('Remote MCP Tools Configuration & Client Integration', () => {
     expect(result.tools.map((t) => t.name).sort()).toEqual(['dangerous_delete', 'web_search']);
     expect(settings.servers[0]!.cachedTools).toHaveLength(2);
 
+    expect(buildCompanionMcpTools(ctx.dbHandle.db)).toHaveLength(0);
+    saveMcpSettings(ctx.dbHandle.db, { servers: settings.servers.map((s) => ({
+      ...s, disabledTools: ['dangerous_delete'], headers: [{ key: 'Authorization', keepExisting: true }],
+    })) });
     // Build companion tools: only web_search should be mounted
     const statusEvents: string[] = [];
     const tools = buildCompanionMcpTools(ctx.dbHandle.db, {
@@ -327,6 +348,12 @@ describe('Remote MCP Tools Configuration & Client Integration', () => {
       expect(textPart.text).toContain('太阳是一颗恒星');
     }
     expect(statusEvents).toEqual(['start:正在查资料...', 'end']);
+    saveMcpSettings(ctx.dbHandle.db, { servers: settings.servers.map((s) => ({
+      ...s, url: remote.url + '/changed', headers: [{ key: 'Authorization', keepExisting: true }],
+    })) });
+    expect(getStoredMcpSettings(ctx.dbHandle.db).servers[0]!.headers).toEqual({});
+    const revoked = await tools[0]!.execute('call_2', { query: '月亮' });
+    expect(revoked.details).toMatchObject({ isError: true });
   });
 
   it('prefixes colliding tool names and infers kid-friendly status messages', async () => {
@@ -379,6 +406,9 @@ describe('Remote MCP Tools Configuration & Client Integration', () => {
       lastError: null,
     });
 
+    expect(buildCompanionMcpTools(ctx.dbHandle.db)).toHaveLength(0);
+    saveMcpSettings(ctx.dbHandle.db, { servers: getStoredMcpSettings(ctx.dbHandle.db).servers
+      .map((s) => ({ ...s, disabledTools: [], headers: [] })) });
     const tools = buildCompanionMcpTools(ctx.dbHandle.db);
     const names = tools.map((t) => t.name);
     expect(names).toContain('mcp_srv-a_search');

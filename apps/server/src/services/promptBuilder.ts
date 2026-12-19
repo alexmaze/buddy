@@ -158,7 +158,7 @@ export function buildCompanionSystemPrompt(input: BuildPromptInput): string {
   if (input.forceCanvasDraw) {
     lines.push('');
     lines.push('【本轮必须画画布（优先级最高）】');
-    lines.push('- 对方这一句明确要求你画东西。本轮必须先调用 open_canvas（标题填对方想画的内容），画布才会真正出现；即使到了休息时间也要先画。');
+    lines.push('- 对方这一句明确要求你画东西。本轮必须先调用 open_canvas（标题填对方想画的内容），画布才会真正出现。');
     lines.push('- 不要只用语音描述画面，也不要说“画好了 / 画完啦”——你还没调用工具时什么都没画。');
   }
 

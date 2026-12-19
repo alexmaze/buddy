@@ -1502,8 +1502,9 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
               {/* Block C: Custom headers */}
               <details className="rounded-2xl border border-white/90 bg-white/75 px-4 py-3 text-xs text-slate-600 shadow-2xs dark:border-slate-700/70 dark:bg-slate-800/70 dark:text-slate-300">
                 <summary className="cursor-pointer select-none font-semibold text-slate-700 dark:text-slate-200">
-                  高级：自定义请求头（可选，每行 Key: Value）
+                  自定义请求头（每行一项，保留星号沿用原值）
                 </summary>
+                <p className="mt-2">更换服务地址后需重新填写密钥和请求头。删除整行可移除对应请求头。</p>
                 <textarea
                   rows={3}
                   value={activeProvider.headersText}

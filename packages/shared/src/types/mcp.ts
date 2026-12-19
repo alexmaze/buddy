@@ -42,6 +42,7 @@ export const McpServerInputSchema = z.object({
   url: McpHttpUrlSchema,
   headers: z.array(McpHeaderInputSchema).default([]),
   timeoutMs: z.number().int().min(1000).max(120_000).default(15_000),
+  lastSyncedAt: z.string().nullable().optional(),
   disabledTools: z.array(z.string().min(1).max(120)).default([]),
 });
 export type McpServerInput = z.infer<typeof McpServerInputSchema>;

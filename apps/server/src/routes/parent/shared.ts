@@ -1,3 +1,4 @@
+import { hiddenCharacterIds as parseHiddenCharacterIds } from '../../services/accessPolicy.js';
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import type {
   CharacterExpression,
@@ -30,6 +31,7 @@ export interface ParentRouteContext {
   modelResolver: ModelRuntimeResolver;
   forceMockAi: boolean;
   debugController?: DebugRuntimeController;
+  wakeReviews?: () => void;
   pinGuard: { preHandler: preHandlerHookHandler };
 }
 
@@ -66,10 +68,7 @@ export const AvatarSvgDraftSchema = z.object({
   summary: z.string().max(120).optional(),
 });
 
-export function parseHiddenCharacterIds(raw: string | null | undefined): string[] {
-  const parsed = safeJsonParse<unknown>(raw, []);
-  return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-}
+export { hiddenCharacterIds as parseHiddenCharacterIds } from '../../services/accessPolicy.js';
 
 export function toChildProfileDTO(
   db: BuddyDB,

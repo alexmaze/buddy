@@ -81,7 +81,7 @@ describe('Full System Config Export & Import', () => {
     // Unauthenticated export must be rejected
     const unauth = await srcCtx.app.inject({
       method: 'GET',
-      url: '/api/parent/config/export',
+      url: '/api/parent/config/export?includeSecrets=true',
     });
     expect(unauth.statusCode).toBe(401);
 
@@ -133,7 +133,7 @@ describe('Full System Config Export & Import', () => {
     // Export full bundle from source instance
     const exportRes = await srcCtx.app.inject({
       method: 'GET',
-      url: '/api/parent/config/export',
+      url: '/api/parent/config/export?includeSecrets=true',
       headers: { cookie: srcAuth.cookie, 'x-parent-pin-token': srcAuth.pinToken },
     });
     expect(exportRes.statusCode).toBe(200);
@@ -226,7 +226,7 @@ describe('Full System Config Export & Import', () => {
 
     const exportRes = await ctx.app.inject({
       method: 'GET',
-      url: '/api/parent/config/export',
+      url: '/api/parent/config/export?includeSecrets=true',
       headers: { cookie: auth.cookie, 'x-parent-pin-token': auth.pinToken },
     });
     const bundle = exportRes.json() as BuddyConfigBundle;

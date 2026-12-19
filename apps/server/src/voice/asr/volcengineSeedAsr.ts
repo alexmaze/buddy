@@ -107,6 +107,8 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
 
     const connectId = crypto.randomUUID();
     this.ws = new WebSocket(config.endpoint, {
+      maxPayload: 1024 * 1024,
+      handshakeTimeout: 10_000,
       headers: {
         'x-api-key': config.apiKey,
         'X-Api-Resource-Id': config.resourceId,
@@ -153,9 +155,10 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
         const payloadSize = data.readUInt32BE(offset);
         offset += 4;
         const rawPayload = data.subarray(offset, offset + payloadSize);
-        const jsonBuf =
-          compression === COMPRESSION_GZIP ? zlib.gunzipSync(rawPayload) : rawPayload;
+        if (rawPayload.length !== payloadSize) return this.settle(new Error('Incomplete ASR frame'));
         try {
+          const jsonBuf = compression === COMPRESSION_GZIP
+            ? zlib.gunzipSync(rawPayload, { maxOutputLength: 1024 * 1024 }) : rawPayload;
           const parsed = JSON.parse(jsonBuf.toString('utf-8')) as {
             result?: { text?: string };
           };
@@ -167,7 +170,7 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
             }
           }
         } catch {
-          // ignore non-json frame
+          return this.settle(new Error('Invalid ASR response'));
         }
         if (flags & 0b0010) {
           this.settle();
@@ -194,7 +197,7 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
   }
 
   async finish(): Promise<string> {
-    if (this.settled) return this.resultPromise;
+    if (this.settled || this.finishRequested) return this.resultPromise;
     this.finishRequested = true;
     // Safety timeout so we never hang if remote server delays final flag
     this.finishTimer = setTimeout(() => {
@@ -203,7 +206,6 @@ class VolcengineSeedAsrStreamSession implements ASRStreamSession {
 
     if (this.isOpen && this.ws.readyState === WebSocket.OPEN) {
       this.drainPending();
-      this.sendAudioFrame(Buffer.alloc(0), true);
     }
     return this.resultPromise;
   }

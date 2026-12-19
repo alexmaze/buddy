@@ -281,7 +281,13 @@ export function saveModelSettings(
 
   const nextProviders: ModelProviderStoredConfig[] = input.providers.map((p) => {
     const prev = existingProviderMap.get(p.id);
-    let apiKey = prev?.apiKey ?? '';
+    const sameEndpoint = prev && prev.baseUrl === p.baseUrl.trim();
+    let apiKey = sameEndpoint ? prev.apiKey : '';
+    const headers = Object.fromEntries(Object.entries(p.headers ?? {}).flatMap(([name, value]) => {
+      if (value !== '********') return [[name, value]];
+      const preserved = sameEndpoint ? prev.headers[name] : undefined;
+      return typeof preserved === 'string' ? [[name, preserved]] : [];
+    }));
     if (p.clearApiKey) {
       apiKey = '';
     } else if (typeof p.apiKey === 'string' && p.apiKey.trim().length > 0) {
@@ -294,12 +300,13 @@ export function saveModelSettings(
       baseUrl: p.baseUrl.trim(),
       apiKey,
       thinkingFormat: p.thinkingFormat,
-      headers: p.headers ?? {},
+      headers,
       enabled: p.enabled,
     };
   });
 
-  let voiceApiKey = existing.voice.apiKey;
+  let voiceApiKey = input.voice.asrEndpoint === existing.voice.asrEndpoint &&
+    input.voice.ttsBaseUrl === existing.voice.ttsBaseUrl ? existing.voice.apiKey : '';
   if (input.voice.clearApiKey) {
     voiceApiKey = '';
   } else if (typeof input.voice.apiKey === 'string' && input.voice.apiKey.trim().length > 0) {
@@ -427,7 +434,7 @@ export function toPublicModelSettingsDTO(
     hasApiKey: p.apiKey.trim().length > 0,
     apiKeyMasked: maskApiKey(p.apiKey),
     thinkingFormat: p.thinkingFormat,
-    headers: p.headers,
+    headers: Object.fromEntries(Object.keys(p.headers).map((key) => [key, '********'])),
     enabled: p.enabled,
   }));
 

@@ -2,6 +2,7 @@ import {
   sqliteTable,
   text,
   integer,
+  primaryKey,
   uniqueIndex,
   index,
 } from 'drizzle-orm/sqlite-core';
@@ -85,10 +86,12 @@ export const sessionsTable = sqliteTable(
     startedAt: text('started_at').notNull(),
     endedAt: text('ended_at'),
     durationSeconds: integer('duration_seconds').notNull().default(0),
-    status: text('status').notNull().default('active'), // active | summarized
+    status: text('status').notNull().default('active'), // active | empty | pending | summarizing | failed | summarized
+    reviewAttempts: integer('review_attempts').notNull().default(0),
+    nextReviewAt: integer('next_review_at').notNull().default(0),
     emotionLabel: text('emotion_label').notNull().default('calm'),
     summaryText: text('summary_text').notNull().default(''),
-    safetyLevel: text('safety_level').notNull().default('normal'),
+    safetyLevel: text('safety_level').notNull().default('unassessed'),
   },
   (table) => [
     index('idx_sessions_child_char').on(table.childId, table.characterId),
@@ -213,3 +216,22 @@ export const managerMessagesTable = sqliteTable(
   },
   (table) => [index('idx_manager_msgs_child').on(table.childId, table.createdAt)],
 );
+
+export const familySessionsTable = sqliteTable('family_sessions', {
+  id: text('id').primaryKey(),
+  expiresAt: integer('expires_at').notNull(),
+  childId: text('child_id').references(() => childrenTable.id, { onDelete: 'set null' }),
+  childUntil: integer('child_until'),
+});
+
+export const restWindowsTable = sqliteTable('rest_windows', {
+  childId: text('child_id').notNull().references(() => childrenTable.id, { onDelete: 'cascade' }),
+  windowId: text('window_id').notNull(),
+  turns: integer('turns').notNull().default(0),
+}, (table) => [primaryKey({ columns: [table.childId, table.windowId] })]);
+
+export const managerCheckpointsTable = sqliteTable('manager_checkpoints', {
+  childId: text('child_id').primaryKey().references(() => childrenTable.id, { onDelete: 'cascade' }),
+  value: text('value').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});

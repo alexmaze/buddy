@@ -1,3 +1,4 @@
+import { startReviewWorker } from './services/reviewWorker.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import cookie from '@fastify/cookie';
@@ -39,7 +40,7 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
   const dbHandle = openDatabase(config.databasePath);
   seedDatabase(dbHandle.db, config);
 
-  const debugController = createDebugController(dbHandle.db, 200);
+  const debugController = createDebugController(200);
   const modelResolver = new ModelRuntimeResolver(
     dbHandle.db,
     config,
@@ -53,14 +54,14 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
   });
 
   await app.register(cors, {
-    origin: true,
+    origin: false,
     credentials: true,
     exposedHeaders: [PARENT_PIN_REFRESH_HEADER],
   });
   await app.register(cookie, {
     secret: config.sessionSecret,
   });
-  await app.register(websocket);
+  await app.register(websocket, { options: { maxPayload: 96 * 1024 } });
 
   app.get('/api/health', async () => {
     const companion = modelResolver.resolve('companion');
@@ -75,9 +76,11 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
 
   registerAuthRoutes(app, dbHandle.db, config, debugController);
   registerChildRoutes(app, dbHandle.db, config);
-  registerParentRoutes(app, dbHandle.db, config, modelResolver, forceMockAi, debugController);
-  registerWsChatRoute(app, dbHandle.db, config, modelResolver);
-  registerDebugRoutes(app, config, debugController);
+  const reviews = startReviewWorker(dbHandle.db, () => modelResolver.resolve('post_session'),
+    (sessionId) => app.log.warn({ sessionId }, '复盘暂未完成，请检查模型与任务状态'));
+  registerParentRoutes(app, dbHandle.db, config, modelResolver, forceMockAi, debugController, reviews.wake);
+  registerWsChatRoute(app, dbHandle.db, config, modelResolver, reviews.wake);
+  registerDebugRoutes(app, dbHandle.db, config, debugController);
 
   // Serve user-uploaded & AI-generated character avatars
   fs.mkdirSync(config.uploadsDir, { recursive: true });
@@ -117,8 +120,9 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
     });
   }
 
+  app.addHook('preClose', async () => debugController.dispose());
   app.addHook('onClose', async () => {
-    debugController.dispose();
+    await reviews.stop();
     dbHandle.close();
   });
 

@@ -4,11 +4,17 @@ import type { WebSocket } from 'ws';
 import type { ModelRuntimeResolver } from '../agent/modelFactory.js';
 import type { AppConfig } from '../config.js';
 import type { BuddyDB } from '../db/client.js';
-import { FAMILY_COOKIE_NAME, verifyFamilyToken } from '../services/authService.js';
+import { childAccess } from '../services/accessPolicy.js';
+import { familySession } from '../services/authService.js';
 import { VoiceSessionController } from '../services/voiceSessionController.js';
 
 function sendEvent(socket: WebSocket, event: WsServerEvent): void {
   if (socket.readyState === 1) {
+    if (socket.bufferedAmount > 4 * 1024 * 1024) {
+      socket.close(1013, 'Slow connection');
+      return;
+    }
+    if (socket.bufferedAmount > 512 * 1024 && event.type === 'canvas.partial') return;
     socket.send(JSON.stringify(event));
   }
 }
@@ -18,10 +24,27 @@ export function registerWsChatRoute(
   db: BuddyDB,
   config: AppConfig,
   modelResolver: ModelRuntimeResolver,
+  wakeReviews: () => void,
 ): void {
+  const connections = new Set<{ validate: () => void; close: () => Promise<void> }>();
+  app.addHook('onResponse', async (request) => {
+    if (
+      request.method !== 'GET' ||
+      request.routeOptions.url === '/api/children/:childId/characters'
+    ) {
+      for (const connection of connections) connection.validate();
+    }
+  });
+  app.addHook('preClose', async () => {
+    await Promise.all([...connections].map((c) => c.close()));
+  });
   app.get('/ws/chat', { websocket: true }, (socket, request) => {
-    const cookieToken = request.cookies?.[FAMILY_COOKIE_NAME];
-    if (!verifyFamilyToken(cookieToken, config.sessionSecret)) {
+    const origin = request.headers.origin;
+    if (origin && (!URL.canParse(origin) || new URL(origin).host !== request.headers.host)) {
+      socket.close(4003, 'Origin rejected');
+      return;
+    }
+    if (!familySession(db, config, request)) {
       sendEvent(socket, {
         type: 'error',
         code: 'FAMILY_AUTH_REQUIRED',
@@ -31,30 +54,94 @@ export function registerWsChatRoute(
       return;
     }
 
+    let closed = false;
+    let generation = 0;
+    let queued = 0;
+    let audioBytes = 0;
     const controller = new VoiceSessionController({
+      wakeReviews,
+      authorize: (childId, characterId) => {
+        if (closed) return false;
+        const reason = childAccess(db, config, request, childId, characterId);
+        if (reason) {
+          sendEvent(socket, {
+            type: 'error',
+            code: reason,
+            message: '请返回首页重新选择孩子和伙伴。',
+          });
+          void close(reason === 'FAMILY_AUTH_REQUIRED' ? 4001 : 4003);
+        }
+        return !reason;
+      },
       db,
       modelResolver,
       sendEvent: (ev) => sendEvent(socket, ev),
       logger: app.log,
     });
 
+    const check = setInterval(() => {
+      try {
+        connection.validate();
+        if (!closed) controller.checkpointUsage();
+      } catch {
+        app.log.error('会话状态保存失败');
+        void close(1011);
+      }
+    }, 15_000);
+    check.unref();
+    const close = async (code = 1000) => {
+      if (closed) return;
+      closed = true;
+      clearInterval(check);
+      connections.delete(connection);
+      if (socket.readyState === 1) socket.close(code);
+      try {
+        await controller.finalize();
+      } catch {
+        app.log.error('会话归档失败');
+      }
+    };
+    const connection = {
+      close,
+      validate() {
+        if (!familySession(db, config, request)) void close(4001);
+        else if (!controller.validateSession()) void close(4003);
+      },
+    };
+    connections.add(connection);
+
     // Serialize async lifecycle & turn commands per socket while keeping
     // barge_in / audio.chunk / client.hello on the immediate fast path.
     let commandQueue: Promise<void> = Promise.resolve();
-    const enqueue = (task: () => Promise<void>) => {
+    const enqueue = (task: () => Promise<void>, cancellable: boolean) => {
+      if (queued >= 24) {
+        void close(1013);
+        return;
+      }
+      queued++;
+      const issued = generation;
       commandQueue = commandQueue
-        .then(task)
+        .then(() => {
+          if (!closed && (!cancellable || issued === generation)) return task();
+        })
         .catch((err) => {
-          app.log.error({ err }, 'WebSocket event handling error');
+          app.log.error(
+            { kind: err instanceof Error ? err.name : 'unknown' },
+            'WebSocket event handling error',
+          );
           sendEvent(socket, {
             type: 'error',
             code: 'INTERNAL_ERROR',
-            message: err instanceof Error ? err.message : '服务处理异常',
+            message: '伙伴暂时无法回应，请稍后再试。',
           });
+        })
+        .finally(() => {
+          queued--;
         });
     };
 
     socket.on('message', (raw) => {
+      if (closed) return;
       let event;
       try {
         const parsed = JSON.parse(raw.toString('utf-8'));
@@ -87,56 +174,73 @@ export function registerWsChatRoute(
           if (event.type === 'client.hello') {
             controller.setClientHello(event.clientType, event.capabilities);
           } else if (event.type === 'audio.chunk') {
+            audioBytes += event.data.length;
+            if (audioBytes > 5_200_000) {
+              void close(1009);
+              return;
+            }
             controller.handleAudioChunk(event.data);
           } else {
+            generation++;
+            audioBytes = 0;
             controller.handleBargeIn();
           }
         } catch (err) {
-          app.log.error({ err }, 'WebSocket fast-path event handling error');
+          app.log.error(
+            { kind: err instanceof Error ? err.name : 'unknown' },
+            'WebSocket fast-path event handling error',
+          );
           sendEvent(socket, {
             type: 'error',
             code: 'INTERNAL_ERROR',
-            message: err instanceof Error ? err.message : '服务处理异常',
+            message: '伙伴暂时无法回应，请稍后再试。',
           });
         }
         return;
       }
 
       // Interrupt any in-flight turn immediately so new text input never blocks behind a slow/stuck TTS finish
-      if (event.type === 'text.input') {
+      if (event.type === 'audio.commit') audioBytes = 0;
+      if (
+        event.type === 'text.input' ||
+        event.type === 'session.end' ||
+        event.type === 'session.start'
+      ) {
+        generation++;
+        audioBytes = 0;
         controller.interruptActiveTurn();
       }
 
-      enqueue(async () => {
-        switch (event.type) {
-          case 'session.start':
-            await controller.startSession(event.childId, event.characterId);
-            break;
-          case 'audio.commit':
-            await controller.handleAudioCommit(event.fallbackText);
-            break;
-          case 'text.input':
-            await controller.handleTextInput(event.text);
-            break;
-          case 'canvas.request_draw':
-            await controller.handleRequestDraw(event.topic);
-            break;
-          case 'canvas.save_card':
-            controller.handleSaveCard(event.diagramId);
-            break;
-          case 'canvas.dismiss':
-            controller.handleDismissCanvas();
-            break;
-          case 'session.end':
-            await controller.finalize('explicit');
-            break;
-        }
-      });
+      enqueue(
+        async () => {
+          switch (event.type) {
+            case 'session.start':
+              await controller.startSession(event.childId, event.characterId);
+              break;
+            case 'audio.commit':
+              await controller.handleAudioCommit(event.fallbackText);
+              break;
+            case 'text.input':
+              await controller.handleTextInput(event.text);
+              break;
+            case 'canvas.request_draw':
+              await controller.handleRequestDraw(event.topic);
+              break;
+            case 'canvas.save_card':
+              controller.handleSaveCard(event.diagramId);
+              break;
+            case 'canvas.dismiss':
+              controller.handleDismissCanvas();
+              break;
+            case 'session.end':
+              await controller.finalize('explicit');
+              break;
+          }
+        },
+        event.type !== 'session.start' && event.type !== 'session.end',
+      );
     });
 
-    socket.on('close', () => {
-      controller.handleBargeIn();
-      enqueue(() => controller.finalize('explicit'));
-    });
+    socket.on('close', () => void close());
   });
 }

@@ -95,6 +95,12 @@ export function ChildRosterProvider({ children }: { children: ReactNode }) {
         writeStoredChildId(null);
       }
     } catch (err) {
+      if (seq === requestSeqRef.current && err instanceof Error && err.message === 'CHILD_PIN_REQUIRED') {
+        setChild(null);
+        setCharacters([]);
+        writeStoredChildId(null);
+        return;
+      }
       if (seq === requestSeqRef.current) {
         setError(err instanceof Error ? err.message : '加载伙伴信息失败');
       }
@@ -153,7 +159,7 @@ export function ChildRosterProvider({ children }: { children: ReactNode }) {
     [child],
   );
 
-  const needsChildSelection = !loading && childrenList.length > 1 && child === null;
+  const needsChildSelection = !loading && childrenList.length > 0 && child === null;
 
   return (
     <ChildRosterContext.Provider

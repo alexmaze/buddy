@@ -2,6 +2,8 @@ import { Agent } from '@mariozechner/pi-agent-core';
 import type { BuddyModelRuntime } from './modelFactory.js';
 
 export interface TextCompletionOptions {
+  signal?: AbortSignal;
+  maxOutputBytes?: number;
   sessionId: string;
   systemPrompt: string;
   prompt: string;
@@ -45,9 +47,20 @@ export async function runTextCompletion(
     getApiKey: runtime.getApiKey,
   });
 
+  let outputBytes = 0;
+  let overflow = false;
   const unsub = agent.subscribe((ev) => {
     if (ev.type !== 'message_update') return;
     const streamEvent = ev.assistantMessageEvent;
+    if (overflow || options.signal?.aborted) return;
+    if (streamEvent.type === 'text_delta' || streamEvent.type === 'thinking_delta') {
+      outputBytes += Buffer.byteLength(streamEvent.delta);
+      if (options.maxOutputBytes && outputBytes > options.maxOutputBytes) {
+        overflow = true;
+        agent.abort();
+        return;
+      }
+    }
     if (streamEvent.type === 'text_delta') {
       output += streamEvent.delta;
       options.onDelta?.(streamEvent.delta, output);
@@ -57,9 +70,15 @@ export async function runTextCompletion(
     }
   });
 
+  const abort = () => agent.abort();
   try {
+    options.signal?.throwIfAborted();
+    options.signal?.addEventListener('abort', abort, { once: true });
     await agent.prompt(options.prompt);
+    if (overflow) throw new Error('模型输出超过限制');
+    options.signal?.throwIfAborted();
   } finally {
+    options.signal?.removeEventListener('abort', abort);
     unsub();
   }
 

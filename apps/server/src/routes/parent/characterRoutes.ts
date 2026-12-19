@@ -410,6 +410,7 @@ export function registerParentCharacterRoutes(ctx: ParentRouteContext): void {
       }
     }
 
+    ctx.debugController?.setEnabled(false);
     return { ok: true, deletedId: characterId };
   });
 
@@ -497,6 +498,7 @@ export function registerParentCharacterRoutes(ctx: ParentRouteContext): void {
       }
     });
 
+    ctx.debugController?.setEnabled(false);
     const result: ResetCharacterMemoryResultDTO = {
       ok: true,
       characterId,

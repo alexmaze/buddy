@@ -1,5 +1,10 @@
 import crypto from 'node:crypto';
-import type { WhisperProgressEntry, WhisperScope, WhisperStatus, WhisperTaskDTO } from '@buddy/shared';
+import type {
+  WhisperProgressEntry,
+  WhisperScope,
+  WhisperStatus,
+  WhisperTaskDTO,
+} from '@buddy/shared';
 import { and, desc, eq, lt, ne, or } from 'drizzle-orm';
 import type { BuddyDB } from '../db/client.js';
 import { charactersTable, whispersTable } from '../db/schema.js';
@@ -19,20 +24,16 @@ function parseProgressLog(jsonStr: string): WhisperProgressEntry[] {
  */
 export function expireStaleWhispers(db: BuddyDB, childId: string): void {
   const now = new Date().toISOString();
-  const activeRows = db
-    .select()
-    .from(whispersTable)
-    .where(and(eq(whispersTable.childId, childId), eq(whispersTable.status, 'active')))
-    .all();
-
-  for (const row of activeRows) {
-    if (row.expiresAt && row.expiresAt < now) {
-      db.update(whispersTable)
-        .set({ status: 'expired', updatedAt: now })
-        .where(eq(whispersTable.id, row.id))
-        .run();
-    }
-  }
+  db.update(whispersTable)
+    .set({ status: 'expired', updatedAt: now })
+    .where(
+      and(
+        eq(whispersTable.childId, childId),
+        eq(whispersTable.status, 'active'),
+        lt(whispersTable.expiresAt, now),
+      ),
+    )
+    .run();
 }
 
 function mapWhisperRow(
@@ -137,9 +138,27 @@ export function getActiveWhispersForCharacter(
   childId: string,
   characterId: string,
 ): WhisperTaskDTO[] {
-  return listWhispersForChild(db, childId).filter(
-    (w) => w.status === 'active' && (w.scope === 'global' || w.characterId === characterId),
-  );
+  expireStaleWhispers(db, childId);
+  const w = whispersTable;
+  const rows = db
+    .select()
+    .from(w)
+    .where(
+      and(
+        eq(w.childId, childId),
+        eq(w.status, 'active'),
+        or(eq(w.scope, 'global'), and(eq(w.scope, 'character'), eq(w.characterId, characterId))),
+      ),
+    )
+    .orderBy(desc(w.createdAt), desc(w.id))
+    .all();
+  const character = db
+    .select({ name: charactersTable.name })
+    .from(charactersTable)
+    .where(eq(charactersTable.id, characterId))
+    .get();
+  const names = new Map([[characterId, character?.name ?? characterId]]);
+  return rows.map((row) => mapWhisperRow(row, names));
 }
 
 export function createWhisper(
@@ -155,6 +174,8 @@ export function createWhisper(
   const now = new Date().toISOString();
   const id = `whisp_${crypto.randomUUID()}`;
   const characterId = input.scope === 'character' ? (input.characterId ?? null) : null;
+
+  if (input.scope === 'character' && !characterId) throw new Error('CHARACTER_REQUIRED');
 
   db.insert(whispersTable)
     .values({
@@ -182,13 +203,10 @@ export function updateWhisper(
     status?: WhisperStatus;
     expiresAt?: string | null;
   },
+  childId?: string,
 ): WhisperTaskDTO | null {
-  const existing = db
-    .select()
-    .from(whispersTable)
-    .where(eq(whispersTable.id, whisperId))
-    .get();
-  if (!existing) return null;
+  const existing = db.select().from(whispersTable).where(eq(whispersTable.id, whisperId)).get();
+  if (!existing || (childId !== undefined && existing.childId !== childId)) return null;
 
   const now = new Date().toISOString();
   db.update(whispersTable)
@@ -214,11 +232,7 @@ export function appendWhisperProgress(
   whisperId: string,
   entry: WhisperProgressEntry,
 ): void {
-  const existing = db
-    .select()
-    .from(whispersTable)
-    .where(eq(whispersTable.id, whisperId))
-    .get();
+  const existing = db.select().from(whispersTable).where(eq(whispersTable.id, whisperId)).get();
   if (!existing) return;
 
   const log = parseProgressLog(existing.progressLogJson);

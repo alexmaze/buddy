@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import type {
   CharacterArchiveDTO,
   CharacterExpression,
@@ -17,25 +17,45 @@ import type { AppConfig } from '../config.js';
 import type { BuddyDB } from '../db/client.js';
 import { charactersTable, childrenTable, explorationCardsTable } from '../db/schema.js';
 import { verifySecret } from '../db/seed.js';
-import { requireFamilyAuth } from '../services/authService.js';
+import { childAccess, hiddenCharacterIds, selectProfile } from '../services/accessPolicy.js';
+import { requireFamilyAuth, attemptLimit, familySession } from '../services/authService.js';
 import { getGuardrailStatus } from '../services/guardrailService.js';
-import { collectGreetingHints, getOrCreateRelation, parseMemory } from '../services/memoryService.js';
+import {
+  collectGreetingHints,
+  getOrCreateRelation,
+  parseMemory,
+} from '../services/memoryService.js';
 import { decodeCursor, encodeCursor, parseLimit } from './pagination.js';
 
-function parseHiddenCharacterIds(raw: string | null | undefined): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
 export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: AppConfig): void {
-  const auth = { preHandler: requireFamilyAuth(config) };
+  const family = requireFamilyAuth(db, config);
+  const auth = {
+    preHandler: async (request: FastifyRequest, reply: FastifyReply) => {
+      const { childId, characterId, cardId } = request.params as {
+        childId: string;
+        characterId?: string;
+        cardId?: string;
+      };
+      const target = cardId
+        ? db
+            .select({ id: explorationCardsTable.characterId })
+            .from(explorationCardsTable)
+            .where(
+              and(eq(explorationCardsTable.childId, childId), eq(explorationCardsTable.id, cardId)),
+            )
+            .get()?.id
+        : characterId;
+      const error = childAccess(db, config, request, childId, target);
+      if (error)
+        return reply
+          .status(
+            error === 'FAMILY_AUTH_REQUIRED' ? 401 : error === 'CHILD_PIN_REQUIRED' ? 403 : 404,
+          )
+          .send({ error });
+    },
+  };
 
-  app.get('/api/children', auth, async () => {
+  app.get('/api/children', { preHandler: family }, async () => {
     const rows = db.select().from(childrenTable).orderBy(asc(childrenTable.createdAt)).all();
     const list: ChildProfileDTO[] = rows.map((c) => {
       const status = getGuardrailStatus(db, c.id);
@@ -45,7 +65,7 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
         avatar: c.avatar || 'bear',
         themeColor: c.themeColor || '#F59E0B',
         hasPin: Boolean(c.pinHash),
-        hiddenCharacterIds: parseHiddenCharacterIds(c.hiddenCharacterIdsJson),
+        hiddenCharacterIds: hiddenCharacterIds(c.hiddenCharacterIdsJson),
         subtitleMode: c.subtitleMode as SubtitleMode,
         singleSessionReminderMin: c.singleSessionReminderMin,
         dailyLimitMin: c.dailyLimitMin,
@@ -58,30 +78,35 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
     return { children: list };
   });
 
-  app.post('/api/children/:childId/verify-pin', auth, async (request, reply) => {
-    const { childId } = request.params as { childId: string };
-    const body = z
-      .object({ pin: z.string().regex(/^\d{4}$/, 'PIN 码必须是 4 位数字') })
-      .safeParse(request.body ?? {});
-    if (!body.success) {
-      return reply.status(400).send({ error: 'INVALID_PAYLOAD', message: '请输入 4 位数字 PIN 码' });
-    }
+  app.post(
+    '/api/children/:childId/verify-pin',
+    { preHandler: [family, attemptLimit(12)] },
+    async (request, reply) => {
+      const { childId } = request.params as { childId: string };
+      const body = z
+        .object({ pin: z.string().regex(/^\d{4}$/, 'PIN 码必须是 4 位数字') })
+        .safeParse(request.body ?? {});
+      if (!body.success) {
+        return reply
+          .status(400)
+          .send({ error: 'INVALID_PAYLOAD', message: '请输入 4 位数字 PIN 码' });
+      }
 
-    const child = db.select().from(childrenTable).where(eq(childrenTable.id, childId)).get();
-    if (!child) {
-      return reply.status(404).send({ error: 'CHILD_NOT_FOUND', message: '未找到该孩子档案' });
-    }
+      const child = db.select().from(childrenTable).where(eq(childrenTable.id, childId)).get();
+      if (!child) {
+        return reply.status(404).send({ error: 'CHILD_NOT_FOUND', message: '未找到该孩子档案' });
+      }
 
-    if (!child.pinHash) {
+      if (child.pinHash && !verifySecret(body.data.pin, child.pinHash)) {
+        return reply
+          .status(401)
+          .send({ error: 'INVALID_CHILD_PIN', message: 'PIN 码不正确，请重试' });
+      }
+
+      selectProfile(db, familySession(db, config, request)!.id, childId);
       return { ok: true };
-    }
-
-    if (!verifySecret(body.data.pin, child.pinHash)) {
-      return reply.status(401).send({ error: 'INVALID_CHILD_PIN', message: 'PIN 码不正确，请重试' });
-    }
-
-    return { ok: true };
-  });
+    },
+  );
 
   app.patch('/api/children/:childId/subtitle-mode', auth, async (request, reply) => {
     const { childId } = request.params as { childId: string };
@@ -102,7 +127,9 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
     if (!childRow) {
       return reply.status(404).send({ error: 'CHILD_NOT_FOUND' });
     }
-    const hiddenSet = new Set(parseHiddenCharacterIds(childRow.hiddenCharacterIdsJson));
+    // Switching to an unprotected profile also revokes the previous grant.
+    selectProfile(db, familySession(db, config, request)!.id, childId);
+    const hiddenSet = new Set(hiddenCharacterIds(childRow.hiddenCharacterIdsJson));
 
     const chars = db
       .select()
@@ -147,102 +174,106 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
    * Phase 1b: Strictly isolated (child × character) exploration cards & shared highlights archive.
    * Cards are paginated by (createdAt DESC, id DESC) and omit htmlContent to keep list payloads small.
    */
-  app.get('/api/children/:childId/characters/:characterId/archive', auth, async (request, reply) => {
-    const { childId, characterId } = request.params as { childId: string; characterId: string };
-    const query = (request.query as { limit?: string; cursor?: string }) ?? {};
-    const limit = parseLimit(query.limit, 12, 50);
-    const cursor = decodeCursor(query.cursor);
+  app.get(
+    '/api/children/:childId/characters/:characterId/archive',
+    auth,
+    async (request, reply) => {
+      const { childId, characterId } = request.params as { childId: string; characterId: string };
+      const query = (request.query as { limit?: string; cursor?: string }) ?? {};
+      const limit = parseLimit(query.limit, 12, 50);
+      const cursor = decodeCursor(query.cursor);
 
-    const ch = db.select().from(charactersTable).where(eq(charactersTable.id, characterId)).get();
-    if (!ch) return reply.status(404).send({ error: 'CHARACTER_NOT_FOUND' });
+      const ch = db.select().from(charactersTable).where(eq(charactersTable.id, characterId)).get();
+      if (!ch) return reply.status(404).send({ error: 'CHARACTER_NOT_FOUND' });
 
-    const lore = JSON.parse(ch.loreJson) as CharacterLore;
-    const rel = getOrCreateRelation(
-      db,
-      childId,
-      characterId,
-      lore.greetingHint,
-      collectGreetingHints(lore),
-    );
-    const mem = parseMemory(rel.memoryJson);
+      const lore = JSON.parse(ch.loreJson) as CharacterLore;
+      const rel = getOrCreateRelation(
+        db,
+        childId,
+        characterId,
+        lore.greetingHint,
+        collectGreetingHints(lore),
+      );
+      const mem = parseMemory(rel.memoryJson);
 
-    const baseCond = and(
-      eq(explorationCardsTable.childId, childId),
-      eq(explorationCardsTable.characterId, characterId),
-    );
+      const baseCond = and(
+        eq(explorationCardsTable.childId, childId),
+        eq(explorationCardsTable.characterId, characterId),
+      );
 
-    const totalRow = db
-      .select({ value: count() })
-      .from(explorationCardsTable)
-      .where(baseCond)
-      .get();
-    const cardsTotal = totalRow?.value ?? 0;
+      const totalRow = db
+        .select({ value: count() })
+        .from(explorationCardsTable)
+        .where(baseCond)
+        .get();
+      const cardsTotal = totalRow?.value ?? 0;
 
-    const whereCond = cursor
-      ? and(
-          baseCond,
-          or(
-            lt(explorationCardsTable.createdAt, cursor.ts),
-            and(
-              eq(explorationCardsTable.createdAt, cursor.ts),
-              lt(explorationCardsTable.id, cursor.id),
+      const whereCond = cursor
+        ? and(
+            baseCond,
+            or(
+              lt(explorationCardsTable.createdAt, cursor.ts),
+              and(
+                eq(explorationCardsTable.createdAt, cursor.ts),
+                lt(explorationCardsTable.id, cursor.id),
+              ),
             ),
-          ),
-        )
-      : baseCond;
+          )
+        : baseCond;
 
-    const cardRows = db
-      .select({
-        id: explorationCardsTable.id,
-        childId: explorationCardsTable.childId,
-        characterId: explorationCardsTable.characterId,
-        sessionId: explorationCardsTable.sessionId,
-        title: explorationCardsTable.title,
-        summary: explorationCardsTable.summary,
-        quizQuestion: explorationCardsTable.quizQuestion,
-        createdAt: explorationCardsTable.createdAt,
-      })
-      .from(explorationCardsTable)
-      .where(whereCond)
-      .orderBy(desc(explorationCardsTable.createdAt), desc(explorationCardsTable.id))
-      .limit(limit + 1)
-      .all();
+      const cardRows = db
+        .select({
+          id: explorationCardsTable.id,
+          childId: explorationCardsTable.childId,
+          characterId: explorationCardsTable.characterId,
+          sessionId: explorationCardsTable.sessionId,
+          title: explorationCardsTable.title,
+          summary: explorationCardsTable.summary,
+          quizQuestion: explorationCardsTable.quizQuestion,
+          createdAt: explorationCardsTable.createdAt,
+        })
+        .from(explorationCardsTable)
+        .where(whereCond)
+        .orderBy(desc(explorationCardsTable.createdAt), desc(explorationCardsTable.id))
+        .limit(limit + 1)
+        .all();
 
-    const hasMoreCards = cardRows.length > limit;
-    const pageRows = hasMoreCards ? cardRows.slice(0, limit) : cardRows;
-    const lastRow = pageRows[pageRows.length - 1];
-    const nextCardsCursor =
-      hasMoreCards && lastRow ? encodeCursor(lastRow.createdAt, lastRow.id) : null;
+      const hasMoreCards = cardRows.length > limit;
+      const pageRows = hasMoreCards ? cardRows.slice(0, limit) : cardRows;
+      const lastRow = pageRows[pageRows.length - 1];
+      const nextCardsCursor =
+        hasMoreCards && lastRow ? encodeCursor(lastRow.createdAt, lastRow.id) : null;
 
-    const cards: ExplorationCardSummaryDTO[] = pageRows.map((c) => ({
-      id: c.id,
-      childId: c.childId,
-      characterId: c.characterId,
-      sessionId: c.sessionId,
-      title: c.title,
-      summary: c.summary,
-      quizQuestion: c.quizQuestion,
-      createdAt: c.createdAt,
-    }));
+      const cards: ExplorationCardSummaryDTO[] = pageRows.map((c) => ({
+        id: c.id,
+        childId: c.childId,
+        characterId: c.characterId,
+        sessionId: c.sessionId,
+        title: c.title,
+        summary: c.summary,
+        quizQuestion: c.quizQuestion,
+        createdAt: c.createdAt,
+      }));
 
-    const archive: CharacterArchiveDTO = {
-      childId,
-      characterId,
-      characterName: ch.name,
-      relationshipStage: rel.relationshipStage as RelationshipStage,
-      hasMet: rel.hasMet,
-      childPreferredName: rel.childPreferredName,
-      highlights: mem.recentHighlights,
-      promises: mem.promises,
-      exploredTopics: mem.exploredTopics,
-      cards,
-      cardsTotal,
-      hasMoreCards,
-      nextCardsCursor,
-    };
+      const archive: CharacterArchiveDTO = {
+        childId,
+        characterId,
+        characterName: ch.name,
+        relationshipStage: rel.relationshipStage as RelationshipStage,
+        hasMet: rel.hasMet,
+        childPreferredName: rel.childPreferredName,
+        highlights: mem.recentHighlights,
+        promises: mem.promises,
+        exploredTopics: mem.exploredTopics,
+        cards,
+        cardsTotal,
+        hasMoreCards,
+        nextCardsCursor,
+      };
 
-    return { archive };
-  });
+      return { archive };
+    },
+  );
 
   /**
    * Fetch full detail (including htmlContent) for a single exploration card.
@@ -252,9 +283,7 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
     const row = db
       .select()
       .from(explorationCardsTable)
-      .where(
-        and(eq(explorationCardsTable.id, cardId), eq(explorationCardsTable.childId, childId)),
-      )
+      .where(and(eq(explorationCardsTable.id, cardId), eq(explorationCardsTable.childId, childId)))
       .get();
 
     if (!row) {
@@ -279,9 +308,7 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
   app.delete('/api/children/:childId/cards/:cardId', auth, async (request) => {
     const { childId, cardId } = request.params as { childId: string; cardId: string };
     db.delete(explorationCardsTable)
-      .where(
-        and(eq(explorationCardsTable.id, cardId), eq(explorationCardsTable.childId, childId)),
-      )
+      .where(and(eq(explorationCardsTable.id, cardId), eq(explorationCardsTable.childId, childId)))
       .run();
     return { ok: true };
   });

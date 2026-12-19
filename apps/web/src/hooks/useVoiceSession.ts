@@ -564,6 +564,14 @@ export function useVoiceSession({ childId, characterId }: UseVoiceSessionOptions
         stopPlayback();
         updatePhase('idle');
 
+        if (closeEv.code === 4003) {
+          setReconnecting(false);
+          setSubtitleText('');
+          setLastUserText('');
+          setCanvas(null);
+          window.location.replace('/');
+          return;
+        }
         if (closeEv.code === 4001) {
           setReconnecting(false);
           setErrorMessage('登录状态已过期，请刷新页面重新登录。');

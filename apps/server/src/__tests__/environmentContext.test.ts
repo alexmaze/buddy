@@ -126,6 +126,7 @@ describe('Environment Context & Family Timezone', () => {
     const ctx = await createApp({ config, forceMockAi: true });
     contexts.push(ctx);
 
+    saveFamilyTimeZone(ctx.dbHandle.db, 'Asia/Shanghai');
     const chars = ctx.dbHandle.db.select().from(charactersTable).all();
     const charA = chars[0]!;
     const charB = chars[1]!;

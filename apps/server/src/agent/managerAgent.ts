@@ -8,9 +8,10 @@ import type {
   ManagerToolActionDTO,
   PeerRelation,
 } from '@buddy/shared';
-import { and, asc, desc, eq, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lt, ne, or } from 'drizzle-orm';
 import {
   clearManagerCompactionCheckpoint,
+  getManagerCompactionCheckpoint,
   createTokenBudgetTransformContext,
   MANAGER_HISTORY_SOFT_CAP_TOKENS,
   prepareManagerContext,
@@ -33,11 +34,7 @@ import {
   getFamilyTimeZone,
 } from '../services/environmentContext.js';
 import { getGuardrailStatus } from '../services/guardrailService.js';
-import {
-  createWhisper,
-  listWhispersForChild,
-  updateWhisper,
-} from '../services/whisperService.js';
+import { createWhisper, listWhispersForChild, updateWhisper } from '../services/whisperService.js';
 import { decodeCursor, encodeCursor, parseLimit } from '../routes/pagination.js';
 
 const MANAGER_SYSTEM_PROMPT = `你是「角色管理者 AI」——面向家长的幕后成长管家（你沟通的对象是家长，不是孩子）。
@@ -144,7 +141,11 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
 }
 
 function buildCharactersListSnapshot(db: BuddyDB, childId: string) {
-  const characters = db.select().from(charactersTable).orderBy(asc(charactersTable.createdAt)).all();
+  const characters = db
+    .select()
+    .from(charactersTable)
+    .orderBy(asc(charactersTable.createdAt))
+    .all();
   const relations = db
     .select()
     .from(childCharacterRelationsTable)
@@ -188,13 +189,20 @@ function buildCharacterDetailSnapshot(db: BuddyDB, childId: string, characterQue
   const q = characterQuery.trim().toLowerCase();
   const characters = db.select().from(charactersTable).all();
   const found =
-    characters.find((c) => c.id.toLowerCase() === q || c.slug.toLowerCase() === q || c.name.toLowerCase() === q) ??
+    characters.find(
+      (c) => c.id.toLowerCase() === q || c.slug.toLowerCase() === q || c.name.toLowerCase() === q,
+    ) ??
     characters.find((c) => c.name.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q));
 
   if (!found) {
     return {
       found: false as const,
-      availableCharacters: characters.map((c) => ({ id: c.id, slug: c.slug, name: c.name, isActive: c.isActive })),
+      availableCharacters: characters.map((c) => ({
+        id: c.id,
+        slug: c.slug,
+        name: c.name,
+        isActive: c.isActive,
+      })),
     };
   }
 
@@ -339,7 +347,13 @@ function buildChildOverviewSnapshot(db: BuddyDB, childId: string) {
   const recentSessions = db
     .select()
     .from(sessionsTable)
-    .where(eq(sessionsTable.childId, childId))
+    .where(
+      and(
+        eq(sessionsTable.childId, childId),
+        eq(sessionsTable.status, 'summarized'),
+        ne(sessionsTable.summaryText, ''),
+      ),
+    )
     .orderBy(desc(sessionsTable.startedAt))
     .limit(10)
     .all()
@@ -405,33 +419,48 @@ export async function runManagerChatTurn(
     .run();
 
   const toolActions: ManagerToolActionDTO[] = [];
+  let unresolvedTarget = false;
+  const createdByGoal = new Map<string, ReturnType<typeof createWhisper>>();
 
   // Zero-key mock mode deterministic handler so offline dev & tests work smoothly
   if (runtime.mode === 'mock') {
     const characters = db.select().from(charactersTable).all();
     let replyContent = '';
 
-    if (cleaned.includes('鼓励') || cleaned.includes('安排') || cleaned.includes('悄悄话') || cleaned.includes('提醒')) {
-      const matchedChar = characters.find((c) => cleaned.includes(c.name));
-      const created = createWhisper(db, {
-        childId,
-        scope: matchedChar ? 'character' : 'global',
-        characterId: matchedChar?.id ?? null,
-        goal: cleaned,
-      });
-      toolActions.push({
-        tool: 'create_whisper',
-        summary: matchedChar
-          ? `已创建定向悄悄话（${matchedChar.name}）：${created.goal}`
-          : `已创建全局悄悄话：${created.goal}`,
-      });
-      replyContent = matchedChar
-        ? `明白！我已经帮您给「${matchedChar.name}」安排好了定向悄悄话，后续聊天中会在自然契机温和引导，您可以随时在「悄悄话」看板查看孩子反应或调整。`
-        : `明白！我已经帮您创建了一条全局悄悄话，各位伙伴在自然聊到相关话题时都会轻柔留意，您也可以随时在「悄悄话」看板编辑或归档。`;
+    if (
+      cleaned.includes('鼓励') ||
+      cleaned.includes('安排') ||
+      cleaned.includes('悄悄话') ||
+      cleaned.includes('提醒')
+    ) {
+      const matches = characters.filter((c) => cleaned.includes(c.name));
+      const matchedChar = matches[0];
+      if (matches.length > 1 || (!matchedChar && !/(全局|所有伙伴|每个伙伴|大家)/.test(cleaned))) {
+        replyContent = '还没有创建悄悄话。请指定一位伙伴的全名，或明确告诉我适用于所有伙伴。';
+      } else {
+        const created = createWhisper(db, {
+          childId,
+          scope: matchedChar ? 'character' : 'global',
+          characterId: matchedChar?.id ?? null,
+          goal: cleaned,
+        });
+        toolActions.push({
+          tool: 'create_whisper',
+          summary: matchedChar
+            ? `已创建定向悄悄话（${matchedChar.name}）：${created.goal}`
+            : `已创建全局悄悄话：${created.goal}`,
+        });
+        replyContent = matchedChar
+          ? `明白！我已经帮您给「${matchedChar.name}」安排好了定向悄悄话，后续聊天中会在自然契机温和引导，您可以随时在「悄悄话」看板查看孩子反应或调整。`
+          : `明白！我已经帮您创建了一条全局悄悄话，各位伙伴在自然聊到相关话题时都会轻柔留意，您也可以随时在「悄悄话」看板编辑或归档。`;
+      }
     } else if (cleaned.includes('归档') || cleaned.includes('关闭')) {
-      const active = listWhispersForChild(db, childId).find((w) => w.status === 'active');
-      if (active) {
-        updateWhisper(db, active.id, { status: 'completed' });
+      const activeTasks = listWhispersForChild(db, childId).filter((w) => w.status === 'active');
+      const active = activeTasks[0];
+      if (activeTasks.length > 1) {
+        replyContent = '有多条进行中的悄悄话，请在悄悄话面板选择要归档的任务。';
+      } else if (active) {
+        updateWhisper(db, active.id, { status: 'completed' }, childId);
         toolActions.push({
           tool: 'archive_whisper',
           summary: `已归档悄悄话：${active.goal}`,
@@ -457,7 +486,8 @@ export async function runManagerChatTurn(
           summary: `已查询全部 ${list.length} 位伙伴角色`,
         });
         const lines = list.map(
-          (c) => `- **${c.name}**（${c.isActive ? '已启用' : '已停用'}）：${c.identity || '成长伙伴'}`,
+          (c) =>
+            `- **${c.name}**（${c.isActive ? '已启用' : '已停用'}）：${c.identity || '成长伙伴'}`,
         );
         replyContent = `当前共有 **${list.length}** 位伙伴角色：\n\n${lines.join('\n')}`;
       }
@@ -526,7 +556,8 @@ export async function runManagerChatTurn(
     {
       name: 'get_child_overview',
       label: '获取孩子近期成长概览',
-      description: '查询孩子近期的情绪摘要、各角色关系阶段、探索卡片和可用角色列表（不含未告警原始原话）。',
+      description:
+        '查询孩子近期的情绪摘要、各角色关系阶段、探索卡片和可用角色列表（不含未告警原始原话）。',
       parameters: Type.Object({}),
       execute: async () => {
         const overview = buildChildOverviewSnapshot(db, childId);
@@ -566,9 +597,13 @@ export async function runManagerChatTurn(
         characterName: Type.Optional(
           Type.String({ description: '若 scope 为 character，填入目标角色名称（如 奥特曼）' }),
         ),
-        goal: Type.String({ description: '软性引导目标内容' }),
+        goal: Type.String({ minLength: 2, maxLength: 500, description: '软性引导目标内容' }),
         expiresInDays: Type.Optional(
-          Type.Number({ description: '可选有效期天数，例如 7 表示一周后自动结束' }),
+          Type.Integer({
+            minimum: 1,
+            maximum: 3650,
+            description: '可选有效期天数，例如 7 表示一周后自动结束',
+          }),
         ),
       }),
       execute: async (_toolCallId, rawParams) => {
@@ -578,28 +613,48 @@ export async function runManagerChatTurn(
           goal: string;
           expiresInDays?: number;
         };
+        if (params.scope === 'global' && (unresolvedTarget || params.characterName?.trim())) {
+          unresolvedTarget = true;
+          const details = { error: 'SCOPE_CONFLICT', message: '无法将定向任务改为全局任务。' };
+          return { content: [{ type: 'text', text: JSON.stringify(details) }], details };
+        }
         let characterId: string | null = null;
         let matchedName: string | null = null;
-        if (params.scope === 'character' && params.characterName) {
-          const allChars = db.select().from(charactersTable).all();
-          const found = allChars.find(
-            (c) => c.name === params.characterName || c.name.includes(params.characterName!),
-          );
-          if (found) {
-            characterId = found.id;
-            matchedName = found.name;
+        if (params.scope === 'character') {
+          const name = params.characterName?.trim();
+          const matches = name
+            ? db.select().from(charactersTable).where(eq(charactersTable.name, name)).all()
+            : [];
+          if (matches.length !== 1) {
+            unresolvedTarget = true;
+            const details = {
+              error: 'CHARACTER_UNRESOLVED',
+              message: '请确认唯一的角色全名，未创建任务。',
+            };
+            return { content: [{ type: 'text', text: JSON.stringify(details) }], details };
           }
+          characterId = matches[0]!.id;
+          matchedName = matches[0]!.name;
         }
+        unresolvedTarget = false;
+        const goalKey = JSON.stringify([params.scope, characterId, params.goal.trim()]);
+        const duplicate = createdByGoal.get(goalKey);
+        if (duplicate)
+          return {
+            content: [{ type: 'text', text: JSON.stringify(duplicate) }],
+            details: duplicate,
+          };
         const expiresAt = params.expiresInDays
           ? new Date(Date.now() + params.expiresInDays * 86_400_000).toISOString()
           : null;
         const created = createWhisper(db, {
           childId,
-          scope: characterId ? 'character' : 'global',
+          scope: params.scope,
           characterId,
           goal: params.goal,
           expiresAt,
         });
+        createdByGoal.set(goalKey, created);
         toolActions.push({
           tool: 'create_whisper',
           summary: matchedName
@@ -658,7 +713,8 @@ export async function runManagerChatTurn(
     {
       name: 'list_safety_alerts',
       label: '查询安全告警',
-      description: '查询孩子近期的高敏心理与安全告警记录（含未处理/已处理状态、摘要与触发上下文片段）。',
+      description:
+        '查询孩子近期的高敏心理与安全告警记录（含未处理/已处理状态、摘要与触发上下文片段）。',
       parameters: Type.Object({
         onlyUnresolved: Type.Optional(
           Type.Boolean({ description: '是否仅查询未处理告警，默认 false' }),
@@ -703,11 +759,7 @@ export async function runManagerChatTurn(
         whisperId: Type.String({ description: '悄悄话 ID（可先通过 list_whispers 获取）' }),
         goal: Type.Optional(Type.String({ description: '新的软性引导目标内容' })),
         status: Type.Optional(
-          Type.Union([
-            Type.Literal('active'),
-            Type.Literal('completed'),
-            Type.Literal('expired'),
-          ]),
+          Type.Union([Type.Literal('active'), Type.Literal('completed'), Type.Literal('expired')]),
         ),
         expiresInDays: Type.Optional(
           Type.Number({ description: '重新设置有效期天数；传 0 表示取消到期限制' }),
@@ -727,11 +779,16 @@ export async function runManagerChatTurn(
               ? null
               : new Date(Date.now() + params.expiresInDays * 86_400_000).toISOString();
 
-        const updated = updateWhisper(db, params.whisperId, {
-          goal: params.goal,
-          status: params.status,
-          expiresAt,
-        });
+        const updated = updateWhisper(
+          db,
+          params.whisperId,
+          {
+            goal: params.goal,
+            status: params.status,
+            expiresAt,
+          },
+          childId,
+        );
         if (!updated) {
           return {
             content: [{ type: 'text', text: JSON.stringify({ error: 'NOT_FOUND' }) }],
@@ -757,7 +814,7 @@ export async function runManagerChatTurn(
       }),
       execute: async (_toolCallId, rawParams) => {
         const params = rawParams as { whisperId: string };
-        const updated = updateWhisper(db, params.whisperId, { status: 'completed' });
+        const updated = updateWhisper(db, params.whisperId, { status: 'completed' }, childId);
         if (!updated) {
           return {
             content: [{ type: 'text', text: JSON.stringify({ error: 'NOT_FOUND' }) }],
@@ -780,7 +837,29 @@ export async function runManagerChatTurn(
 
   // Load all prior manager history (excluding the just-inserted user message)
   // and automatically compact older turns when exceeding the model's token budget.
-  const allPrior = listManagerMessages(db, childId).slice(0, -1);
+  const checkpoint = getManagerCompactionCheckpoint(db, childId);
+  const m = managerMessagesTable;
+  const allPrior = db
+    .select()
+    .from(m)
+    .where(
+      and(
+        eq(m.childId, childId),
+        ne(m.id, userMsgId),
+        (checkpoint &&
+          or(
+            gt(m.createdAt, checkpoint.compactedThroughCreatedAt),
+            and(
+              eq(m.createdAt, checkpoint.compactedThroughCreatedAt),
+              gt(m.id, checkpoint.compactedThroughMessageId),
+            ),
+          )) ||
+          undefined,
+      ),
+    )
+    .orderBy(asc(m.createdAt), asc(m.id))
+    .all()
+    .map(mapManagerMessageRow);
   const compactedCtx = await prepareManagerContext({
     db,
     childId,
@@ -843,8 +922,13 @@ export async function runManagerChatTurn(
     }),
   });
 
+  let failed = false;
   const unsub = manager.subscribe((ev) => {
     observeAgentEvent(ev);
+    if (ev.type === 'message_start' && ev.message.role === 'assistant') replyContent = '';
+    if (ev.type === 'message_end' && ev.message.role === 'assistant') {
+      failed = ['error', 'aborted', 'length'].includes(ev.message.stopReason);
+    }
     if (ev.type === 'message_update' && ev.assistantMessageEvent.type === 'text_delta') {
       replyContent += ev.assistantMessageEvent.delta;
     }
@@ -854,11 +938,19 @@ export async function runManagerChatTurn(
     await runWithDebugScope({ sessionId: `mgr_${childId}`, slotHint: 'manager' }, () =>
       manager.prompt(cleaned),
     );
+  } catch {
+    failed = true;
   } finally {
     unsub();
   }
 
-  const finalText = replyContent.trim() || '好的，我已为您处理完成。';
+  const finalText = unresolvedTarget
+    ? '未能确认指定的伙伴，请核对角色全名。已执行的操作请查看下方记录。'
+    : failed || !replyContent.trim()
+      ? toolActions.length
+        ? '回复中断了。请先核对下方操作记录，避免重复提交。'
+        : '本次未获得有效回复，请稍后再试。'
+      : replyContent.trim();
   const replyId = `mmsg_${crypto.randomUUID()}`;
   const replyTime = new Date().toISOString();
 

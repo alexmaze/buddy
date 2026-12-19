@@ -62,12 +62,12 @@ describe('Debug Telemetry Isolation & Parent Toggle', () => {
     expect(meRes.statusCode).toBe(200);
     expect(meRes.json()).toEqual({ authenticated: false, debugPanelEnabled: false });
 
-    const { cookie } = await loginAndGetPinToken(ctx);
+    const { cookie, pinToken } = await loginAndGetPinToken(ctx);
 
     const tracesRes = await ctx.app.inject({
       method: 'GET',
       url: '/api/debug/traces',
-      headers: { cookie },
+      headers: { cookie, 'x-parent-pin-token': pinToken },
     });
     expect(tracesRes.statusCode).toBe(404);
   });
@@ -91,10 +91,14 @@ describe('Debug Telemetry Isolation & Parent Toggle', () => {
     const meRes = await ctx.app.inject({
       method: 'GET',
       url: '/api/auth/me',
-      headers: { cookie },
+      headers: { cookie, 'x-parent-pin-token': pinToken },
     });
     expect(meRes.json()).toEqual({ authenticated: true, debugPanelEnabled: true });
 
+    for (const method of ['GET', 'DELETE'] as const) {
+      expect((await ctx.app.inject({ method, url: '/api/debug/traces', headers: { cookie } })).statusCode).toBe(403);
+    }
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/debug/stream', headers: { cookie } })).statusCode).toBe(403);
     const runtime = ctx.modelResolver.resolve('companion');
     const agent = new CompanionAgentSession({
       sessionId: 'sess_debug_test',
@@ -112,7 +116,7 @@ describe('Debug Telemetry Isolation & Parent Toggle', () => {
     const tracesRes = await ctx.app.inject({
       method: 'GET',
       url: '/api/debug/traces',
-      headers: { cookie },
+      headers: { cookie, 'x-parent-pin-token': pinToken },
     });
     expect(tracesRes.statusCode).toBe(200);
     const body = tracesRes.json() as { traces: Array<Record<string, any>>; maxCapacity: number };
@@ -130,14 +134,14 @@ describe('Debug Telemetry Isolation & Parent Toggle', () => {
     const clearRes = await ctx.app.inject({
       method: 'DELETE',
       url: '/api/debug/traces',
-      headers: { cookie },
+      headers: { cookie, 'x-parent-pin-token': pinToken },
     });
     expect(clearRes.statusCode).toBe(200);
 
     const afterClear = await ctx.app.inject({
       method: 'GET',
       url: '/api/debug/traces',
-      headers: { cookie },
+      headers: { cookie, 'x-parent-pin-token': pinToken },
     });
     expect((afterClear.json() as { traces: unknown[] }).traces).toHaveLength(0);
 
@@ -154,14 +158,14 @@ describe('Debug Telemetry Isolation & Parent Toggle', () => {
     const meAfterDisable = await ctx.app.inject({
       method: 'GET',
       url: '/api/auth/me',
-      headers: { cookie },
+      headers: { cookie, 'x-parent-pin-token': pinToken },
     });
     expect(meAfterDisable.json()).toEqual({ authenticated: true, debugPanelEnabled: false });
 
     const tracesAfterDisable = await ctx.app.inject({
       method: 'GET',
       url: '/api/debug/traces',
-      headers: { cookie },
+      headers: { cookie, 'x-parent-pin-token': pinToken },
     });
     expect(tracesAfterDisable.statusCode).toBe(404);
   });

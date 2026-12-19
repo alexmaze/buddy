@@ -9,6 +9,16 @@ import {
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { appConfigTable } from '../../db/schema.js';
+import {
+  attemptLimit,
+  FAMILY_COOKIE_NAME,
+  issueFamilyToken,
+  FAMILY_TTL,
+  issueParentPinToken,
+  familySession,
+  parentSecret,
+  PARENT_PIN_REFRESH_HEADER,
+} from '../../services/authService.js';
 import { hashSecret, verifySecret } from '../../db/seed.js';
 import {
   exportFullConfigBundle,
@@ -18,6 +28,7 @@ import { testMcpServerConnection } from '../../services/mcpClientService.js';
 import {
   getStoredMcpSettings,
   saveMcpSettings,
+  resolveMcpHeaders,
   toPublicMcpSettingsDTO,
   updateMcpServerSyncResult,
 } from '../../services/mcpConfigService.js';
@@ -43,7 +54,10 @@ export function registerParentSettingsRoutes(ctx: ParentRouteContext): void {
       const summary = parsed.error.issues
         .map((i) => `${i.path.join('.') || 'root'}: ${i.message}`)
         .join('；');
-      request.log.warn({ issues: parsed.error.issues }, 'Invalid model-settings payload');
+      request.log.warn(
+        { fields: parsed.error.issues.map((issue) => issue.path) },
+        'Invalid model-settings payload',
+      );
       return reply.status(400).send({
         error: 'INVALID_PAYLOAD',
         message: summary || 'INVALID_PAYLOAD',
@@ -74,14 +88,18 @@ export function registerParentSettingsRoutes(ctx: ParentRouteContext): void {
   });
 
   // Full System Config Export / Import
-  app.get('/api/parent/config/export', pinGuard, async () => {
-    return exportFullConfigBundle(db, config);
+  app.get('/api/parent/config/export', pinGuard, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const includeSecrets = (request.query as { includeSecrets?: string }).includeSecrets === 'true';
+    return exportFullConfigBundle(db, config, includeSecrets);
   });
 
   app.post('/api/parent/config/import', pinGuard, async (request, reply) => {
     const parsed = ConfigImportRequestSchema.safeParse(request.body);
     if (!parsed.success) {
-      return reply.status(400).send({ error: 'INVALID_CONFIG_BUNDLE', details: parsed.error.flatten() });
+      return reply
+        .status(400)
+        .send({ error: 'INVALID_CONFIG_BUNDLE', details: parsed.error.flatten() });
     }
     return importFullConfigBundle(db, config, parsed.data);
   });
@@ -138,35 +156,16 @@ export function registerParentSettingsRoutes(ctx: ParentRouteContext): void {
       timeoutMs: number;
     };
 
+    // A draft is a probe only. Never copy saved credentials to a different endpoint.
     if (parsed.data.server) {
       const input = parsed.data.server;
-      const prevHeaders = storedById?.headers ?? {};
-      const prevLower = new Map<string, string>();
-      for (const [k, v] of Object.entries(prevHeaders)) {
-        prevLower.set(k.toLowerCase(), v);
-      }
-      const headers: Record<string, string> = {};
-      for (const h of input.headers) {
-        const key = h.key.trim();
-        if (!key) continue;
-        if (h.keepExisting) {
-          const preserved = prevHeaders[key] ?? prevLower.get(key.toLowerCase());
-          if (preserved !== undefined) {
-            headers[key] = preserved;
-            continue;
-          }
-        }
-        if (typeof h.value === 'string' && h.value.length > 0) {
-          headers[key] = h.value;
-        }
-      }
-      targetServer = {
-        id: input.id.trim(),
-        url: input.url.trim(),
-        transport: input.transport,
-        headers,
-        timeoutMs: input.timeoutMs,
-      };
+      const previous =
+        input.id === storedById?.id &&
+        input.url.trim() === storedById.url &&
+        input.transport === storedById.transport
+          ? storedById.headers
+          : {};
+      targetServer = { ...input, headers: resolveMcpHeaders(input.headers, previous) };
     } else {
       if (!storedById) {
         return reply.status(404).send({
@@ -185,7 +184,13 @@ export function registerParentSettingsRoutes(ctx: ParentRouteContext): void {
 
     const result = await testMcpServerConnection(targetServer);
 
-    if (storedById) {
+    if (!parsed.data.server && storedById) {
+      const current = getStoredMcpSettings(db).servers.find((s) => s.id === storedById.id);
+      if (JSON.stringify(current) !== JSON.stringify(storedById)) {
+        return reply
+          .status(409)
+          .send({ error: 'MCP_CHANGED', message: '服务配置已修改，请刷新后重试。' });
+      }
       updateMcpServerSyncResult(db, storedById.id, {
         ...(result.ok ? { tools: result.tools, lastSyncedAt: new Date().toISOString() } : {}),
         lastError: result.ok ? null : (result.error ?? '连接失败'),
@@ -199,64 +204,87 @@ export function registerParentSettingsRoutes(ctx: ParentRouteContext): void {
   });
 
   // Security: Update Family Password & Parent PIN
-  app.put('/api/parent/security/credentials', pinGuard, async (request, reply) => {
-    const body = z
-      .object({
-        currentPin: z.string().min(4).max(8),
-        newPin: z
-          .string()
-          .regex(/^\d{4}$/, 'PIN 码需为固定 4 位数字')
-          .optional(),
-        newFamilyPassword: z.string().min(6, '家庭密码至少 6 位').max(64).optional(),
-      })
-      .refine((data) => Boolean(data.newPin || data.newFamilyPassword), {
-        message: '请至少填写一项需要修改的凭据',
-      })
-      .safeParse(request.body);
+  app.put(
+    '/api/parent/security/credentials',
+    { preHandler: [pinGuard.preHandler, attemptLimit(8)] },
+    async (request, reply) => {
+      const body = z
+        .object({
+          currentPin: z.string().min(4).max(8),
+          newPin: z
+            .string()
+            .regex(/^\d{4}$/, 'PIN 码需为固定 4 位数字')
+            .optional(),
+          newFamilyPassword: z.string().min(6, '家庭密码至少 6 位').max(64).optional(),
+        })
+        .refine((data) => Boolean(data.newPin || data.newFamilyPassword), {
+          message: '请至少填写一项需要修改的凭据',
+        })
+        .safeParse(request.body);
 
-    if (!body.success) {
-      return reply.status(400).send({
-        error: 'INVALID_PAYLOAD',
-        message: body.error.issues[0]?.message ?? '输入格式不正确',
-      });
-    }
+      if (!body.success) {
+        return reply.status(400).send({
+          error: 'INVALID_PAYLOAD',
+          message: body.error.issues[0]?.message ?? '输入格式不正确',
+        });
+      }
 
-    const pinRow = db
-      .select()
-      .from(appConfigTable)
-      .where(eq(appConfigTable.key, 'parent_pin_hash'))
-      .get();
-
-    if (!pinRow || !verifySecret(body.data.currentPin, pinRow.value)) {
-      return reply.status(403).send({ error: 'INVALID_PIN', message: '当前家长 PIN 码不正确' });
-    }
-
-    const now = new Date().toISOString();
-    if (body.data.newPin) {
-      db.update(appConfigTable)
-        .set({ value: hashSecret(body.data.newPin), updatedAt: now })
+      const pinRow = db
+        .select()
+        .from(appConfigTable)
         .where(eq(appConfigTable.key, 'parent_pin_hash'))
-        .run();
-    }
+        .get();
 
-    if (body.data.newFamilyPassword) {
-      db.insert(appConfigTable)
-        .values({
-          key: 'family_password_hash',
-          value: hashSecret(body.data.newFamilyPassword),
-          updatedAt: now,
-        })
-        .onConflictDoUpdate({
-          target: appConfigTable.key,
-          set: { value: hashSecret(body.data.newFamilyPassword), updatedAt: now },
-        })
-        .run();
-    }
+      if (!pinRow || !verifySecret(body.data.currentPin, pinRow.value)) {
+        return reply.status(403).send({ error: 'INVALID_PIN', message: '当前家长 PIN 码不正确' });
+      }
 
-    return {
-      ok: true,
-      updatedPin: Boolean(body.data.newPin),
-      updatedFamilyPassword: Boolean(body.data.newFamilyPassword),
-    };
-  });
+      const now = new Date().toISOString();
+      const session = familySession(db, config, request)!;
+      db.transaction((tx) => {
+        if (body.data.newPin) {
+          tx.update(appConfigTable)
+            .set({ value: hashSecret(body.data.newPin), updatedAt: now })
+            .where(eq(appConfigTable.key, 'parent_pin_hash'))
+            .run();
+        }
+
+        if (body.data.newFamilyPassword) {
+          tx.insert(appConfigTable)
+            .values({
+              key: 'family_password_hash',
+              value: hashSecret(body.data.newFamilyPassword),
+              updatedAt: now,
+            })
+            .onConflictDoUpdate({
+              target: appConfigTable.key,
+              set: { value: hashSecret(body.data.newFamilyPassword), updatedAt: now },
+            })
+            .run();
+        }
+      });
+      ctx.debugController?.setEnabled(false);
+      reply.removeHeader(PARENT_PIN_REFRESH_HEADER);
+      if (body.data.newFamilyPassword) {
+        const token = issueFamilyToken(db, config);
+        reply.setCookie(FAMILY_COOKIE_NAME, token, {
+          path: '/',
+          secure: config.nodeEnv === 'production',
+          httpOnly: true,
+          sameSite: 'lax',
+          maxAge: FAMILY_TTL,
+        });
+      } else {
+        reply.header(
+          PARENT_PIN_REFRESH_HEADER,
+          issueParentPinToken(parentSecret(db, config, session.id)),
+        );
+      }
+      return {
+        ok: true,
+        updatedPin: Boolean(body.data.newPin),
+        updatedFamilyPassword: Boolean(body.data.newFamilyPassword),
+      };
+    },
+  );
 }

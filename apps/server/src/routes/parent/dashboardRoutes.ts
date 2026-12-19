@@ -10,7 +10,7 @@ import type {
   SafetyLevel,
   SessionSummaryDTO,
 } from '@buddy/shared';
-import { and, asc, desc, eq, gt, gte, lt, ne, or } from 'drizzle-orm';
+import { and, asc, count, inArray, desc, eq, gt, gte, lt, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { safeJsonParse } from '../../agent/oneShotLlm.js';
 import type { BuddyDB } from '../../db/client.js';
@@ -43,7 +43,7 @@ function querySessionSummariesPage(
   cursorRaw?: unknown,
 ): { sessions: SessionSummaryDTO[]; hasMore: boolean; nextCursor: string | null } {
   const cursor = decodeCursor(cursorRaw);
-  const summarizedCond = or(ne(sessionsTable.summaryText, ''), eq(sessionsTable.status, 'summarized'));
+  const summarizedCond = and(ne(sessionsTable.summaryText, ''), eq(sessionsTable.status, 'summarized'));
   const baseCond = and(eq(sessionsTable.childId, childId), summarizedCond);
   const whereCond = cursor
     ? and(
@@ -122,6 +122,8 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
       .where(
         and(
           eq(sessionsTable.childId, childRow.id),
+          eq(sessionsTable.status, 'summarized'),
+          ne(sessionsTable.summaryText, ''),
           gte(sessionsTable.startedAt, barometerCutoffIso),
         ),
       )
@@ -188,7 +190,17 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
     const companionRuntime = modelResolver.resolve('companion');
     const voiceRuntime = modelResolver.resolveVoice();
 
+    const reviewQueue = { pending: 0, failed: 0 };
+    const groups = db.select({ status: sessionsTable.status, n: count() }).from(sessionsTable)
+      .where(and(eq(sessionsTable.childId, childRow.id),
+        inArray(sessionsTable.status, ['pending', 'summarizing', 'failed'])))
+      .groupBy(sessionsTable.status).all();
+    for (const group of groups) {
+      if (group.status === 'failed') reviewQueue.failed += group.n;
+      else reviewQueue.pending += group.n;
+    }
     const payload: ParentDashboardDTO = {
+      reviewQueue,
       child: childDto,
       children: childrenDtos,
       familyTimezone,
@@ -207,6 +219,14 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
     };
 
     return payload;
+  });
+
+  app.post('/api/parent/children/:childId/retry-reviews', pinGuard, async (request) => {
+    const { childId } = request.params as { childId: string };
+    const result = db.update(sessionsTable).set({ status: 'pending', reviewAttempts: 0, nextReviewAt: 0 })
+      .where(and(eq(sessionsTable.childId, childId), eq(sessionsTable.status, 'failed'))).run();
+    if (result.changes) ctx.wakeReviews?.();
+    return { queued: result.changes };
   });
 
   app.get('/api/parent/sessions', pinGuard, async (request) => {
@@ -280,7 +300,7 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
       severity: r.severity as 'attention' | 'high_risk',
       category: r.category as SafetyCategory,
       summary: r.summary,
-      excerpts: safeJsonParse(r.excerptJson, []),
+      excerpts: r.severity === 'high_risk' ? safeJsonParse(r.excerptJson, []) : [],
       isResolved: r.isResolved,
       createdAt: r.createdAt,
     }));

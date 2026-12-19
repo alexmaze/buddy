@@ -1,3 +1,4 @@
+import { migrate } from './migrations.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -80,7 +81,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   status TEXT NOT NULL DEFAULT 'active',
   emotion_label TEXT NOT NULL DEFAULT 'calm',
   summary_text TEXT NOT NULL DEFAULT '',
-  safety_level TEXT NOT NULL DEFAULT 'normal'
+  safety_level TEXT NOT NULL DEFAULT 'unassessed'
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_child_char ON sessions(child_id, character_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_started_at ON sessions(started_at);
@@ -189,6 +190,7 @@ export function openDatabase(dbPath: string): DatabaseHandle {
     sqlite.exec(`ALTER TABLE children ADD COLUMN hidden_character_ids_json TEXT NOT NULL DEFAULT '[]'`);
   }
 
+  migrate(sqlite);
   const db = drizzle(sqlite, { schema });
   return {
     db,

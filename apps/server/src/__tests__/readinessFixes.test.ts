@@ -251,10 +251,14 @@ describe('Child-readiness fixes: idle auto-resume, guardrail lock, and security 
     });
     expect(newLogin.statusCode).toBe(200);
 
+    expect((await ctx.app.inject({
+      method: 'GET', url: '/api/auth/me', cookies: { [cookie.name]: cookie.value },
+    })).json().authenticated).toBe(false);
+    const current = newLogin.cookies[0]!;
     const oldPin = await ctx.app.inject({
       method: 'POST',
       url: '/api/auth/parent-pin',
-      cookies: { [cookie.name]: cookie.value },
+      cookies: { [current.name]: current.value },
       payload: { pin: '4321' },
     });
     expect(oldPin.statusCode).toBe(403);
@@ -262,7 +266,7 @@ describe('Child-readiness fixes: idle auto-resume, guardrail lock, and security 
     const newPin = await ctx.app.inject({
       method: 'POST',
       url: '/api/auth/parent-pin',
-      cookies: { [cookie.name]: cookie.value },
+      cookies: { [current.name]: current.value },
       payload: { pin: '8866' },
     });
     expect(newPin.statusCode).toBe(200);
@@ -272,17 +276,21 @@ describe('Child-readiness fixes: idle auto-resume, guardrail lock, and security 
     const stillNewPin = await ctx.app.inject({
       method: 'POST',
       url: '/api/auth/parent-pin',
-      cookies: { [cookie.name]: cookie.value },
+      cookies: { [current.name]: current.value },
       payload: { pin: '8866' },
     });
     expect(stillNewPin.statusCode).toBe(200);
 
     // forceSyncCredentials: true resets back to config values
     seedDatabase(ctx.dbHandle.db, { ...config, forceSyncCredentials: true });
+    const resetLogin = await ctx.app.inject({
+      method: 'POST', url: '/api/auth/login', payload: { password: config.familyAccessPassword },
+    });
+    const restored = resetLogin.cookies[0]!;
     const resetPin = await ctx.app.inject({
       method: 'POST',
       url: '/api/auth/parent-pin',
-      cookies: { [cookie.name]: cookie.value },
+      cookies: { [restored.name]: restored.value },
       payload: { pin: '4321' },
     });
     expect(resetPin.statusCode).toBe(200);

@@ -326,7 +326,7 @@ describe('Character Voice Preview', () => {
     // Export config includes customVoices
     const exportRes = await ctx.app.inject({
       method: 'GET',
-      url: '/api/parent/config/export',
+      url: '/api/parent/config/export?includeSecrets=true',
       headers,
     });
     expect(exportRes.statusCode).toBe(200);

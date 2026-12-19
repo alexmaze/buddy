@@ -305,7 +305,7 @@ export function SystemSecurityTab({
                 开发调试面板（Debug 入口）
               </CardTitle>
               <CardDescription>
-                开启后将在页面右下角显示 Debug 悬浮入口（支持快捷键 Ctrl/Cmd + Shift + D），实时查看大模型 Prompt、工具调用与语音耗时；日常给孩子使用时建议保持关闭。
+                开启后仅在家长端显示 Debug 悬浮入口（支持快捷键 Ctrl/Cmd + Shift + D），实时查看大模型 Prompt、工具调用与语音耗时；15 分钟后自动停止采集并清空，日常请保持关闭。
               </CardDescription>
             </div>
             <div className="flex shrink-0 items-center gap-2.5">

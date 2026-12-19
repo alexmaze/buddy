@@ -85,6 +85,7 @@ export interface ParentDashboardDTO {
   recentSummaries: SessionSummaryDTO[];
   recentSummariesHasMore: boolean;
   recentSummariesNextCursor: string | null;
+  reviewQueue: { pending: number; failed: number };
   unresolvedAlertCount: number;
   unresolvedAlertsByChild: Record<string, number>;
   debugPanelEnabled: boolean;

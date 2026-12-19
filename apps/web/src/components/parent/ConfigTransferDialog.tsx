@@ -38,6 +38,7 @@ export function ConfigTransferDialog({
   pinToken,
   onImported,
 }: ConfigTransferDialogProps) {
+  const [includeSecrets, setIncludeSecrets] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
 
@@ -75,7 +76,7 @@ export function ConfigTransferDialog({
     setExporting(true);
     setExportNotice(null);
     try {
-      const bundle = await api.exportFullConfig(pinToken);
+      const bundle = await api.exportFullConfig(pinToken, includeSecrets);
       const jsonStr = JSON.stringify(bundle, null, 2);
       const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -87,7 +88,7 @@ export function ConfigTransferDialog({
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      setExportNotice('已导出全量配置 JSON 文件。');
+      setExportNotice('已导出配置 JSON 文件。');
     } catch (err) {
       setExportNotice(`导出失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -99,9 +100,9 @@ export function ConfigTransferDialog({
     setExporting(true);
     setExportNotice(null);
     try {
-      const bundle = await api.exportFullConfig(pinToken);
+      const bundle = await api.exportFullConfig(pinToken, includeSecrets);
       await navigator.clipboard.writeText(JSON.stringify(bundle, null, 2));
-      setExportNotice('已复制全量配置 JSON 到剪贴板。');
+      setExportNotice('已复制配置 JSON 到剪贴板。');
     } catch (err) {
       setExportNotice(`复制失败：${err instanceof Error ? err.message : String(err)}`);
     } finally {
@@ -166,7 +167,7 @@ export function ConfigTransferDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileJson className="h-5 w-5 text-amber-500" />
-            全量配置导出与导入
+            配置导出与导入
           </DialogTitle>
           <DialogDescription>
             支持备份与迁移「模型与语音配置、角色工坊人设（含单角色模型覆写）、孩子档案与防沉迷作息」。导入采用安全合并策略，绝不删除历史记忆与聊天记录。
@@ -178,7 +179,7 @@ export function ConfigTransferDialog({
           <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-700/80 dark:bg-slate-800/70">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">一、导出当前全量配置</h4>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">一、导出当前配置</h4>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   打包为带版本号（schemaVersion: 1）的标准 JSON 文件，方便跨设备迁移与备份。
                 </p>
@@ -214,7 +215,11 @@ export function ConfigTransferDialog({
             <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-200">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
-                导出文件包含明文大模型与语音 API Key（便于本人一键完整迁移），请妥善保管，切勿公开分享。
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" checked={includeSecrets} disabled={exporting}
+                    onChange={(e) => setIncludeSecrets(e.target.checked)} />
+                  包含模型、语音和 MCP 配置（含明文密钥和请求头）。仅在私密迁移时勾选。默认只导出档案、角色和时区，仍需妥善保管。
+                </label>
               </span>
             </div>
 

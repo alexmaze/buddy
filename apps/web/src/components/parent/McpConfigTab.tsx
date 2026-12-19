@@ -120,6 +120,7 @@ function toServerInput(server: EditableMcpServer): McpServerInput {
     url: server.url.trim(),
     timeoutMs: Math.max(1000, Math.min(120_000, Math.round(server.timeoutMs || 15_000))),
     disabledTools: server.disabledTools,
+    lastSyncedAt: server.lastSyncedAt,
     headers: server.headers
       .map((h) => {
         const key = h.key.trim();
@@ -365,28 +366,19 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
     setTestingId(server.localKey);
     setSaveError(null);
     try {
-      const input = toServerInput(server);
-      const { result, settings: nextSettings } = await api.testMcpServer(pinToken, {
-        serverId: server.id,
-        server: input,
-      });
-      setTestResults((prev) => ({ ...prev, [server.localKey]: result }));
-      if (result.ok) {
-        updateServer(server.localKey, (s) => ({
-          ...s,
-          cachedTools: result.tools,
-          lastSyncedAt: new Date().toISOString(),
-          lastError: null,
-        }));
-      } else {
-        updateServer(server.localKey, (s) => ({
-          ...s,
-          lastError: result.error ?? '连接失败',
-        }));
+      const saved = settings.servers.find((s) => s.id === server.id);
+      if (!saved || JSON.stringify(toServerInput(server)) !== JSON.stringify(toServerInput(mapPublicToEditable(saved)))) {
+        setSaveError('请先保存本服务的修改，再同步工具。更换地址或协议后需重新填写密钥。');
+        return;
       }
-      // If server already existed in DB, sync parent state with updated cache
-      // without clobbering unsaved local edits in this tab.
-      if (nextSettings.servers.some((s) => s.id === server.id)) {
+      const { result, settings: nextSettings } = await api.testMcpServer(pinToken, { serverId: server.id });
+      setTestResults((prev) => ({ ...prev, [server.localKey]: result }));
+      const updated = nextSettings.servers.find((s) => s.id === server.id);
+      if (updated) {
+        updateServer(server.localKey, (s) => ({
+          ...s, cachedTools: updated.cachedTools, disabledTools: updated.disabledTools,
+          lastSyncedAt: updated.lastSyncedAt, lastError: updated.lastError,
+        }));
         skipNextSyncRef.current = true;
         onUpdated(nextSettings);
       }
@@ -804,7 +796,7 @@ export function McpConfigTab({ pinToken, settings, onUpdated }: McpConfigTabProp
                       )}
                       <span>
                         {testRes.ok
-                          ? `连接成功（协议：${testRes.resolvedTransport}，耗时 ${testRes.latencyMs}ms），共发现 ${testRes.tools.length} 个工具。`
+                          ? `连接成功（协议：${testRes.resolvedTransport}，耗时 ${testRes.latencyMs}ms），共发现 ${testRes.tools.length} 个工具。新增或变更的工具默认关闭，勾选后请保存。`
                           : `连接失败（耗时 ${testRes.latencyMs}ms）：${testRes.error || '未知错误'}`}
                       </span>
                     </div>

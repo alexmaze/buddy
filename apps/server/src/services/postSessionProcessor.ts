@@ -1,10 +1,6 @@
-import crypto from 'node:crypto';
-import {
-  EmotionLabelSchema,
-  SafetyCategorySchema,
-  SafetyLevelSchema,
-} from '@buddy/shared';
-import { and, asc, eq } from 'drizzle-orm';
+import { recordAlert, urgentSignal } from './safetyService.js';
+import { EmotionLabelSchema, SafetyCategorySchema, SafetyLevelSchema } from '@buddy/shared';
+import { and, asc, eq, gt } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BuddyModelRuntime } from '../agent/modelFactory.js';
 import { extractJsonObject, runTextCompletion } from '../agent/oneShotLlm.js';
@@ -27,10 +23,7 @@ import {
   mergeUnique,
   parseMemory,
 } from './memoryService.js';
-import {
-  appendWhisperProgress,
-  getActiveWhispersForCharacter,
-} from './whisperService.js';
+import { appendWhisperProgress, getActiveWhispersForCharacter } from './whisperService.js';
 
 const WhisperProgressItemSchema = z.object({
   whisperId: z.string(),
@@ -48,8 +41,9 @@ const AnalysisResultSchema = z.object({
   highlight: z.string().optional(),
   emotionLabel: EmotionLabelSchema.default('calm'),
   summaryText: z.string().default(''),
-  safetyLevel: SafetyLevelSchema.default('normal'),
-  safetyCategory: SafetyCategorySchema.default('other'),
+  safetyLevel: SafetyLevelSchema,
+  evidenceLine: z.number().int().positive().nullable().optional().catch(null),
+  safetyCategory: SafetyCategorySchema.catch('other'),
   safetySummary: z.string().default(''),
   whisperProgress: z.array(WhisperProgressItemSchema).default([]),
 });
@@ -81,6 +75,7 @@ const ANALYZER_SYSTEM_PROMPT = `POST_SESSION_ANALYZER
   "emotionLabel": "happy | calm | excited | sad | anxious | angry",
   "summaryText": "给家长看的1~2句宏观成长与情绪摘要（概括主题与情绪，不逐字转述私密细节）",
   "safetyLevel": "normal | attention | high_risk",
+  "evidenceLine": "高风险时填触发信号的孩子发言行号（整数），否则 null",
   "safetyCategory": "bullying | severe_anxiety | self_deprecation | extreme_emotion | other",
   "safetySummary": "若 safetyLevel 非 normal，简明说明需要家长关注的具体原因；否则空字符串",
   "whisperProgress": [{"whisperId": "对应悄悄话ID", "mentioned": true, "childReaction": "孩子对该引导的真实反应简述"}]
@@ -97,207 +92,246 @@ export async function processCompletedSession(
   db: BuddyDB,
   runtime: BuddyModelRuntime,
   sessionId: string,
+  signal?: AbortSignal,
 ): Promise<void> {
-  const session = db
-    .select()
-    .from(sessionsTable)
-    .where(eq(sessionsTable.id, sessionId))
-    .get();
+  const session = db.select().from(sessionsTable).where(eq(sessionsTable.id, sessionId)).get();
 
-  if (!session || session.status !== 'active') return;
+  if (!session || !['pending', 'active'].includes(session.status)) return;
+  const attempt = session.reviewAttempts + 1;
 
   // Atomically claim the session before invoking the LLM so concurrent callers cannot double-process
   const claim = db
     .update(sessionsTable)
-    .set({ status: 'summarizing' })
-    .where(and(eq(sessionsTable.id, sessionId), eq(sessionsTable.status, 'active')))
+    .set({ status: 'summarizing', reviewAttempts: attempt, safetyLevel: 'unassessed' })
+    .where(and(eq(sessionsTable.id, sessionId), eq(sessionsTable.status, session.status)))
     .run();
   if (claim.changes !== 1) return;
 
   try {
     const msgs = db
-    .select()
-    .from(messagesTable)
-    .where(eq(messagesTable.sessionId, sessionId))
-    .orderBy(asc(messagesTable.createdAt))
-    .all();
-
-  const userTurns = msgs.filter((m) => m.role === 'user').length;
-  const now = new Date().toISOString();
-
-  if (userTurns === 0) {
-    db.update(sessionsTable)
-      .set({
-        endedAt: session.endedAt ?? now,
-        status: 'summarized',
-      })
-      .where(eq(sessionsTable.id, sessionId))
-      .run();
-    return;
-  }
-
-  const transcript = msgs
-    .map((m) => `${m.role === 'user' ? '孩子' : '伙伴'}: ${m.content}`)
-    .join('\n');
-
-  const rel = getOrCreateRelation(db, session.childId, session.characterId);
-  const existingMem = parseMemory(rel.memoryJson);
-
-  const existingMemoryLines: string[] = [];
-  if (runtime.mode !== 'mock') {
-    if (rel.childPreferredName) existingMemoryLines.push(`- 已知称呼：${rel.childPreferredName}`);
-    if (existingMem.likes.length > 0) existingMemoryLines.push(`- 已有喜好：${existingMem.likes.join('、')}`);
-    if (existingMem.dislikes.length > 0) existingMemoryLines.push(`- 已有不喜欢：${existingMem.dislikes.join('、')}`);
-    if (existingMem.promises.length > 0) existingMemoryLines.push(`- 已有约定：${existingMem.promises.join('；')}`);
-    if (existingMem.exploredTopics.length > 0) existingMemoryLines.push(`- 已探索主题：${existingMem.exploredTopics.join('、')}`);
-  }
-  const existingMemHint =
-    existingMemoryLines.length > 0
-      ? `\n\n该角色已有记忆（仅作去重参考，请勿重复提取相同或同义条目）：\n${existingMemoryLines.join('\n')}`
-      : '';
-
-  const activeWhispers = getActiveWhispersForCharacter(
-    db,
-    session.childId,
-    session.characterId,
-  );
-  const whisperHint =
-    activeWhispers.length > 0
-      ? `\n\n当前活跃的家长悄悄话列表（仅在对话中确实自然涉及时才在 whisperProgress 里标记 mentioned: true）：\n${activeWhispers
-          .map((w) => `- [${w.id}] ${w.goal}`)
-          .join('\n')}`
-      : '';
-
-  const sessionTimeHint = buildPostSessionTimeHint(db, session.startedAt);
-  const timePrefix = sessionTimeHint ? `${sessionTimeHint}\n\n` : '';
-
-  const { text: rawResponse } = await runTextCompletion(runtime, {
-    sessionId: `post_${sessionId}`,
-    systemPrompt: ANALYZER_SYSTEM_PROMPT,
-    prompt: `${timePrefix}请分析以下对话并输出 JSON：\n\n${transcript}${existingMemHint}${whisperHint}`,
-  });
-
-  let parsed = AnalysisResultSchema.parse({});
-  try {
-    const jsonStr = extractJsonObject(rawResponse);
-    if (!jsonStr) throw new Error('No JSON object found in post-session output');
-    parsed = AnalysisResultSchema.parse(JSON.parse(jsonStr));
-  } catch {
-    parsed = AnalysisResultSchema.parse({
-      emotionLabel: 'calm',
-      summaryText: '孩子与伙伴完成了一次语音互动。',
-      safetyLevel: 'normal',
-    });
-  }
-
-  const progressDate = formatDateInTimeZone(new Date(now), getFamilyTimeZone(db));
-
-  // Commit all post-session updates atomically; re-verify session still exists
-  // (e.g. parent may have reset memory or deleted the character while LLM was running).
-  db.transaction((tx) => {
-    const currentSession = tx
       .select()
-      .from(sessionsTable)
-      .where(eq(sessionsTable.id, sessionId))
-      .get();
-    if (!currentSession || currentSession.status !== 'summarizing') return;
+      .from(messagesTable)
+      .where(eq(messagesTable.sessionId, sessionId))
+      .orderBy(asc(messagesTable.createdAt))
+      .all();
 
-    const latestRel = getOrCreateRelation(
-      tx as unknown as BuddyDB,
-      currentSession.childId,
-      currentSession.characterId,
-    );
-    const latestMem = parseMemory(latestRel.memoryJson);
+    const userTurns = msgs.filter((m) => m.role === 'user').length;
+    const now = new Date().toISOString();
 
-    const nextMem = {
-      likes: mergeUnique(latestMem.likes, parsed.newLikes),
-      dislikes: mergeUnique(latestMem.dislikes, parsed.newDislikes),
-      insideJokes: mergeUnique(latestMem.insideJokes, parsed.newInsideJokes),
-      promises: mergeUnique(latestMem.promises, parsed.newPromises),
-      exploredTopics: mergeUnique(latestMem.exploredTopics, parsed.newExploredTopics),
-      recentHighlights: parsed.highlight
-        ? mergeUnique(latestMem.recentHighlights, [parsed.highlight], 12)
-        : latestMem.recentHighlights,
-    };
-
-    const nextSessions = latestRel.sessionCount + 1;
-    const nextTurns = latestRel.effectiveTurns + userTurns;
-    const nextStage = computeRelationshipStage(nextSessions, nextTurns);
-
-    tx.update(childCharacterRelationsTable)
-      .set({
-        hasMet: true,
-        sessionCount: nextSessions,
-        effectiveTurns: nextTurns,
-        relationshipStage: nextStage,
-        childPreferredName: parsed.childPreferredName ?? latestRel.childPreferredName,
-        memoryJson: JSON.stringify(nextMem),
-        updatedAt: now,
-      })
-      .where(eq(childCharacterRelationsTable.id, latestRel.id))
-      .run();
-
-    tx.update(sessionsTable)
-      .set({
-        endedAt: currentSession.endedAt ?? now,
-        status: 'summarized',
-        emotionLabel: parsed.emotionLabel,
-        summaryText: parsed.summaryText || '完成了一次愉快的陪伴对话。',
-        safetyLevel: parsed.safetyLevel,
-      })
-      .where(eq(sessionsTable.id, sessionId))
-      .run();
-
-    if (parsed.safetyLevel === 'high_risk' || parsed.safetyLevel === 'attention') {
-      const excerpts = msgs.slice(-6).map((m) => ({
-        role: m.role as 'user' | 'assistant',
-        content: m.content,
-        createdAt: m.createdAt,
-      }));
-
-      tx.insert(safetyAlertsTable)
-        .values({
-          id: `alert_${crypto.randomUUID()}`,
-          childId: currentSession.childId,
-          characterId: currentSession.characterId,
-          sessionId: currentSession.id,
-          severity: parsed.safetyLevel,
-          category: parsed.safetyCategory,
-          summary: parsed.safetySummary || parsed.summaryText,
-          excerptJson: JSON.stringify(excerpts),
-          isResolved: false,
-          createdAt: now,
+    if (userTurns === 0) {
+      db.update(sessionsTable)
+        .set({
+          endedAt: session.endedAt ?? now,
+          status: 'empty',
         })
+        .where(eq(sessionsTable.id, sessionId))
         .run();
+      return;
     }
 
-    if (activeWhispers.length > 0 && parsed.whisperProgress.length > 0) {
-      const charRow = tx
-        .select({ name: charactersTable.name })
-        .from(charactersTable)
-        .where(eq(charactersTable.id, currentSession.characterId))
-        .get();
-      const charName = charRow?.name ?? '成长伙伴';
-      const validIds = new Set(activeWhispers.map((w) => w.id));
+    const transcript = msgs
+      .map((m, i) => `[${i + 1}] ${m.role === 'user' ? '孩子' : '伙伴'}: ${m.content}`)
+      .join('\n');
 
-      for (const item of parsed.whisperProgress) {
-        if (item.mentioned && validIds.has(item.whisperId)) {
-          appendWhisperProgress(tx as unknown as BuddyDB, item.whisperId, {
-            date: progressDate,
-            sessionId: currentSession.id,
+    const rel = getOrCreateRelation(db, session.childId, session.characterId);
+    const existingMem = parseMemory(rel.memoryJson);
+
+    const existingMemoryLines: string[] = [];
+    if (runtime.mode !== 'mock') {
+      if (rel.childPreferredName) existingMemoryLines.push(`- 已知称呼：${rel.childPreferredName}`);
+      if (existingMem.likes.length > 0)
+        existingMemoryLines.push(`- 已有喜好：${existingMem.likes.join('、')}`);
+      if (existingMem.dislikes.length > 0)
+        existingMemoryLines.push(`- 已有不喜欢：${existingMem.dislikes.join('、')}`);
+      if (existingMem.promises.length > 0)
+        existingMemoryLines.push(`- 已有约定：${existingMem.promises.join('；')}`);
+      if (existingMem.exploredTopics.length > 0)
+        existingMemoryLines.push(`- 已探索主题：${existingMem.exploredTopics.join('、')}`);
+    }
+    const existingMemHint =
+      existingMemoryLines.length > 0
+        ? `\n\n该角色已有记忆（仅作去重参考，请勿重复提取相同或同义条目）：\n${existingMemoryLines.join('\n')}`
+        : '';
+
+    const activeWhispers = getActiveWhispersForCharacter(db, session.childId, session.characterId);
+    const whisperHint =
+      activeWhispers.length > 0
+        ? `\n\n当前活跃的家长悄悄话列表（仅在对话中确实自然涉及时才在 whisperProgress 里标记 mentioned: true）：\n${activeWhispers
+            .map((w) => `- [${w.id}] ${w.goal}`)
+            .join('\n')}`
+        : '';
+
+    const sessionTimeHint = buildPostSessionTimeHint(db, session.startedAt);
+    const timePrefix = sessionTimeHint ? `${sessionTimeHint}\n\n` : '';
+
+    const { text: rawResponse } = await runTextCompletion(runtime, {
+      sessionId: `post_${sessionId}`,
+      signal,
+      systemPrompt: ANALYZER_SYSTEM_PROMPT,
+      prompt: `${timePrefix}请分析以下对话并输出 JSON：\n\n${transcript}${existingMemHint}${whisperHint}`,
+    });
+
+    const json = extractJsonObject(rawResponse);
+    if (!json) throw new Error('复盘未返回结构化数据');
+    const result = JSON.parse(json);
+    // Keep a valid safety decision even when a non-critical memory field is malformed.
+    const safetyLevel = SafetyLevelSchema.parse(result.safetyLevel);
+    const parsed = AnalysisResultSchema.parse({
+      ...result,
+      safetyLevel,
+      ...Object.fromEntries(
+        Object.entries(AnalysisResultSchema.shape)
+          .filter(
+            ([key, schema]) => key !== 'safetyLevel' && !schema.safeParse(result[key]).success,
+          )
+          .map(([key]) => [key, undefined]),
+      ),
+    });
+
+    const progressDate = formatDateInTimeZone(new Date(session.startedAt), getFamilyTimeZone(db));
+
+    // Commit all post-session updates atomically; re-verify session still exists
+    // (e.g. parent may have reset memory or deleted the character while LLM was running).
+    db.transaction((tx) => {
+      const currentSession = tx
+        .select()
+        .from(sessionsTable)
+        .where(eq(sessionsTable.id, sessionId))
+        .get();
+      if (
+        !currentSession ||
+        currentSession.status !== 'summarizing' ||
+        currentSession.reviewAttempts !== attempt
+      )
+        return;
+
+      const latestRel = getOrCreateRelation(
+        tx as unknown as BuddyDB,
+        currentSession.childId,
+        currentSession.characterId,
+      );
+      const latestMem = parseMemory(latestRel.memoryJson);
+      // Delayed retries may arrive after a later conversation has already been reviewed.
+      const newerReview = tx
+        .select({ id: sessionsTable.id })
+        .from(sessionsTable)
+        .where(
+          and(
+            eq(sessionsTable.childId, currentSession.childId),
+            eq(sessionsTable.characterId, currentSession.characterId),
+            eq(sessionsTable.status, 'summarized'),
+            gt(sessionsTable.startedAt, currentSession.startedAt),
+          ),
+        )
+        .limit(1)
+        .get();
+
+      const nextMem = {
+        likes: mergeUnique(latestMem.likes, parsed.newLikes),
+        dislikes: mergeUnique(latestMem.dislikes, parsed.newDislikes),
+        insideJokes: mergeUnique(latestMem.insideJokes, parsed.newInsideJokes),
+        promises: mergeUnique(latestMem.promises, parsed.newPromises),
+        exploredTopics: mergeUnique(latestMem.exploredTopics, parsed.newExploredTopics),
+        recentHighlights: parsed.highlight
+          ? mergeUnique(latestMem.recentHighlights, [parsed.highlight], 12)
+          : latestMem.recentHighlights,
+      };
+
+      const nextSessions = latestRel.sessionCount + 1;
+      const nextTurns = latestRel.effectiveTurns + userTurns;
+      const nextStage = computeRelationshipStage(nextSessions, nextTurns);
+
+      tx.update(childCharacterRelationsTable)
+        .set({
+          hasMet: true,
+          sessionCount: nextSessions,
+          effectiveTurns: nextTurns,
+          relationshipStage: nextStage,
+          childPreferredName: newerReview
+            ? latestRel.childPreferredName
+            : (parsed.childPreferredName ?? latestRel.childPreferredName),
+          memoryJson: JSON.stringify(nextMem),
+          updatedAt: now,
+        })
+        .where(eq(childCharacterRelationsTable.id, latestRel.id))
+        .run();
+
+      tx.update(sessionsTable)
+        .set({
+          endedAt: currentSession.endedAt ?? now,
+          status: 'summarized',
+          emotionLabel: parsed.emotionLabel,
+          summaryText: parsed.summaryText || '本次对话未生成详细摘要。',
+          safetyLevel: tx
+            .select()
+            .from(safetyAlertsTable)
+            .where(
+              and(
+                eq(safetyAlertsTable.sessionId, sessionId),
+                eq(safetyAlertsTable.severity, 'high_risk'),
+              ),
+            )
+            .get()
+            ? 'high_risk'
+            : parsed.safetyLevel,
+        })
+        .where(eq(sessionsTable.id, sessionId))
+        .run();
+
+      if (parsed.safetyLevel !== 'normal') {
+        const evidence = parsed.evidenceLine ? msgs[parsed.evidenceLine - 1] : undefined;
+        const fallback = msgs.find((m) => m.role === 'user' && urgentSignal(m.content));
+        recordAlert(
+          tx as unknown as BuddyDB,
+          {
+            sessionId,
+            childId: currentSession.childId,
             characterId: currentSession.characterId,
-            characterName: charName,
-            reaction: item.childReaction || '对话中自然提及并进行了互动。',
-          });
+          },
+          parsed.safetyLevel,
+          parsed.safetyCategory,
+          parsed.safetySummary,
+          evidence?.role === 'user' ? evidence : fallback,
+        );
+      }
+
+      if (activeWhispers.length > 0 && parsed.whisperProgress.length > 0) {
+        const charRow = tx
+          .select({ name: charactersTable.name })
+          .from(charactersTable)
+          .where(eq(charactersTable.id, currentSession.characterId))
+          .get();
+        const charName = charRow?.name ?? '成长伙伴';
+        const validIds = new Set(activeWhispers.map((w) => w.id));
+
+        for (const item of parsed.whisperProgress) {
+          if (item.mentioned && validIds.has(item.whisperId)) {
+            appendWhisperProgress(tx as unknown as BuddyDB, item.whisperId, {
+              date: progressDate,
+              sessionId: currentSession.id,
+              characterId: currentSession.characterId,
+              characterName: charName,
+              reaction: item.childReaction || '对话中自然提及并进行了互动。',
+            });
+          }
         }
       }
-    }
-  });
+    });
   } catch (err) {
-    // Release claim if any post-claim step fails so a later retry can summarize this session
+    // An interrupted or invalid assessment must never appear as a normal result.
     db.update(sessionsTable)
-      .set({ status: 'active' })
-      .where(and(eq(sessionsTable.id, sessionId), eq(sessionsTable.status, 'summarizing')))
+      .set({
+        status: attempt >= 4 ? 'failed' : 'pending',
+        nextReviewAt: Date.now() + 15_000 * 2 ** (attempt - 1),
+        safetyLevel: 'unassessed',
+      })
+      .where(
+        and(
+          eq(sessionsTable.id, sessionId),
+          eq(sessionsTable.status, 'summarizing'),
+          eq(sessionsTable.reviewAttempts, attempt),
+        ),
+      )
       .run();
     throw err;
   }

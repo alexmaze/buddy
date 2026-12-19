@@ -77,11 +77,12 @@ export function BuddyHubPage() {
     );
   }
 
-  // First-time picker when there are multiple children and none is selected on this device
+  // A protected profile needs verification even on single-child devices.
   if (needsChildSelection) {
     return (
       <div className="bg-buddy-hub relative flex min-h-dvh w-full flex-col items-center justify-center overflow-x-hidden px-4 py-10 sm:px-6">
-        <div className="fixed right-4 top-4 z-20 sm:right-6 sm:top-6">
+        <div className="fixed right-4 top-4 z-20 flex items-center gap-3 sm:right-6 sm:top-6">
+          <button type="button" onClick={() => navigate('/parent')} className="rounded-full bg-white/80 px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm">家长入口</button>
           <ThemeCycleButton />
         </div>
         <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-8">

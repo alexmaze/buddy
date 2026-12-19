@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   CHILD_AVATAR_PRESETS,
@@ -48,14 +48,7 @@ import {
 } from 'recharts';
 import { ChildAvatarBadge } from '@/components/ChildAvatarBadge';
 import { ThemeCycleButton, ThemeSegmentedControl } from '@/components/ThemeToggle';
-import { CharacterWorkshopTab } from '@/components/parent/CharacterWorkshopTab';
-import { ChildProfileTab } from '@/components/parent/ChildProfileTab';
 import { ConfigTransferDialog } from '@/components/parent/ConfigTransferDialog';
-import { ManagerChatTab } from '@/components/parent/ManagerChatTab';
-import { McpConfigTab } from '@/components/parent/McpConfigTab';
-import { ModelConfigTab } from '@/components/parent/ModelConfigTab';
-import { SystemSecurityTab } from '@/components/parent/SystemSecurityTab';
-import { WhispersTab } from '@/components/parent/WhispersTab';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -69,6 +62,14 @@ import {
 import { Input } from '@/components/ui/input';
 import { useTheme } from '@/contexts/ThemeContext';
 import { api } from '@/lib/api';
+
+const CharacterWorkshopTab = lazy(() => import('@/components/parent/CharacterWorkshopTab').then((m) => ({ default: m.CharacterWorkshopTab })));
+const ChildProfileTab = lazy(() => import('@/components/parent/ChildProfileTab').then((m) => ({ default: m.ChildProfileTab })));
+const ManagerChatTab = lazy(() => import('@/components/parent/ManagerChatTab').then((m) => ({ default: m.ManagerChatTab })));
+const McpConfigTab = lazy(() => import('@/components/parent/McpConfigTab').then((m) => ({ default: m.McpConfigTab })));
+const ModelConfigTab = lazy(() => import('@/components/parent/ModelConfigTab').then((m) => ({ default: m.ModelConfigTab })));
+const SystemSecurityTab = lazy(() => import('@/components/parent/SystemSecurityTab').then((m) => ({ default: m.SystemSecurityTab })));
+const WhispersTab = lazy(() => import('@/components/parent/WhispersTab').then((m) => ({ default: m.WhispersTab })));
 
 interface ParentConsolePageProps {
   pinToken: string;
@@ -549,24 +550,41 @@ export function ParentConsolePage({
     onDebugPanelEnabledChange?.(res.enabled);
   };
 
+  const auditSeq = useRef(0);
+  const clearAudit = useCallback(() => {
+    auditSeq.current++;
+    setAuditConfirmSessionId(null);
+    setAuditMessages(null);
+    setAuditSessionId(null);
+    setAuditHasMore(false);
+    setAuditNextCursor(null);
+    setLoadingMoreAudit(false);
+    setAuditError(null);
+  }, []);
+  useEffect(clearAudit, [selectedChildId, clearAudit]);
+
   const handleConfirmAudit = async () => {
     if (!auditConfirmSessionId) return;
+    const seq = ++auditSeq.current;
     const targetSessionId = auditConfirmSessionId;
     setAuditError(null);
     try {
       const res = await api.getAuditSessionMessages(pinToken, targetSessionId, { limit: 50 });
+      if (seq !== auditSeq.current) return;
       setAuditSessionId(targetSessionId);
       setAuditMessages(res.messages);
       setAuditHasMore(res.hasMore);
       setAuditNextCursor(res.nextCursor);
       setAuditConfirmSessionId(null);
     } catch (err) {
+      if (seq !== auditSeq.current) return;
       setAuditError(err instanceof Error ? err.message : '加载原始记录失败');
     }
   };
 
   const handleLoadMoreAudit = async () => {
     if (!auditSessionId || !auditHasMore || !auditNextCursor || loadingMoreAudit) return;
+    const seq = ++auditSeq.current;
     const targetSessionId = auditSessionId;
     setLoadingMoreAudit(true);
     setAuditError(null);
@@ -575,6 +593,7 @@ export function ParentConsolePage({
         limit: 50,
         cursor: auditNextCursor,
       });
+      if (seq !== auditSeq.current) return;
       setAuditMessages((prev) => {
         if (!prev) return res.messages;
         const ids = new Set(prev.map((m) => m.id));
@@ -583,9 +602,10 @@ export function ParentConsolePage({
       setAuditHasMore(res.hasMore);
       setAuditNextCursor(res.nextCursor);
     } catch (err) {
+      if (seq !== auditSeq.current) return;
       setAuditError(err instanceof Error ? err.message : '加载更多记录失败');
     } finally {
-      setLoadingMoreAudit(false);
+      if (seq === auditSeq.current) setLoadingMoreAudit(false);
     }
   };
 
@@ -1047,6 +1067,22 @@ export function ParentConsolePage({
                     </Card>
                   </div>
 
+                  {(dashboard.reviewQueue.pending > 0 || dashboard.reviewQueue.failed > 0) && (
+                    <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+                      <div>
+                        <p className="font-semibold">还有对话未完成评估</p>
+                        <p>处理中 {dashboard.reviewQueue.pending} 条，失败 {dashboard.reviewQueue.failed} 条。情绪统计仅包含已完成的复盘。</p>
+                      </div>
+                      <Button variant="outline" size="sm" disabled={loading} onClick={async () => {
+                        if (dashboard.reviewQueue.failed > 0) {
+                          try { await api.retryReviews(pinToken, dashboard.child.id); }
+                          catch { setLoadError('重新提交失败，请稍后重试'); return; }
+                        }
+                        void loadAll();
+                      }}>{dashboard.reviewQueue.failed ? '重试失败的复盘' : '刷新进度'}</Button>
+                    </div>
+                  )}
+
                   {/* 7-Day Emotion Barometer */}
                   <Card>
                     <CardHeader>
@@ -1477,8 +1513,7 @@ export function ParentConsolePage({
         open={auditConfirmSessionId !== null}
         onOpenChange={(open) => {
           if (!open) {
-            setAuditConfirmSessionId(null);
-            setAuditError(null);
+            clearAudit();
           }
         }}
       >
@@ -1491,7 +1526,7 @@ export function ParentConsolePage({
           </DialogHeader>
           {auditError && <p className="text-xs text-rose-600">{auditError}</p>}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setAuditConfirmSessionId(null)}>
+            <Button variant="outline" onClick={clearAudit}>
               取消
             </Button>
             <Button variant="default" onClick={() => void handleConfirmAudit()}>
@@ -1506,10 +1541,7 @@ export function ParentConsolePage({
         open={auditMessages !== null}
         onOpenChange={(open) => {
           if (!open) {
-            setAuditMessages(null);
-            setAuditSessionId(null);
-            setAuditHasMore(false);
-            setAuditNextCursor(null);
+            clearAudit();
           }
         }}
       >

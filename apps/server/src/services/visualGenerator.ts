@@ -30,6 +30,7 @@ export interface CanvasProgress {
 }
 
 export interface CanvasGenerationOptions {
+  signal?: AbortSignal;
   onPartialHtml?: (htmlContent: string) => void;
   onProgress?: (progress: CanvasProgress) => void;
 }
@@ -264,6 +265,7 @@ export async function generateInteractiveCanvas(
   input: CanvasGenerationInput,
   options?: CanvasGenerationOptions,
 ): Promise<CanvasGenerationResult> {
+  options?.signal?.throwIfAborted();
   if (runtime.mode === 'mock') {
     options?.onProgress?.({ phase: 'thinking', outputTokens: 0 });
     const htmlContent = buildFallbackCanvas(input);
@@ -298,7 +300,7 @@ export async function generateInteractiveCanvas(
   const emitPartial = options?.onPartialHtml
     ? (accumulated: string) => {
         const now = Date.now();
-        if (now - lastEmitAt < 350 && accumulated.length - lastEmitLen < 220) {
+        if (now - lastEmitAt < 350 || accumulated.length > 96_000) {
           return;
         }
         const partial = extractPartialHtmlFragment(accumulated);
@@ -318,6 +320,8 @@ export async function generateInteractiveCanvas(
   try {
     const completion = await runTextCompletion(runtime, {
       sessionId: `visual_${Date.now()}`,
+      signal: options?.signal,
+      maxOutputBytes: 512 * 1024,
       systemPrompt: VISUAL_SYSTEM_PROMPT,
       prompt: buildCanvasPrompt(input),
       onThinkingDelta: (delta) => {
@@ -337,6 +341,7 @@ export async function generateInteractiveCanvas(
     thinkingOutput = completion.thinking;
     exactTokens = completion.outputTokens;
   } catch {
+    options?.signal?.throwIfAborted();
     // Stream aborted or the provider errored: keep whatever the user already saw and
     // fall back to a plain text card without reporting provider usage.
     return {

@@ -1,16 +1,20 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { PinInputDialog } from '@/components/PinInputDialog';
 import { ChildRosterProvider } from '@/contexts/ChildRosterContext';
 import { MainContentOverlayProvider } from '@/contexts/MainContentOverlayContext';
 import { api, registerParentPinHandlers, setActiveParentPinToken } from '@/lib/api';
 import { BuddyHubPage } from '@/pages/BuddyHubPage';
-import { ChildChatPage } from '@/pages/ChildChatPage';
 import { ExplorationArchivePage } from '@/pages/ExplorationArchivePage';
 import { LoginPage } from '@/pages/LoginPage';
-import { ParentConsolePage } from '@/pages/ParentConsolePage';
 import { ParentPinGatePage } from '@/pages/ParentPinGatePage';
 
+const ChildChatPage = lazy(() =>
+  import('@/pages/ChildChatPage').then((m) => ({ default: m.ChildChatPage })),
+);
+const ParentConsolePage = lazy(() =>
+  import('@/pages/ParentConsolePage').then((m) => ({ default: m.ParentConsolePage })),
+);
 const DebugPanelRoot = lazy(() => import('@/debug/DebugPanelRoot'));
 
 const PARENT_PIN_STORAGE_KEY = 'buddy_parent_pin_token';
@@ -69,13 +73,18 @@ function ParentRouteView({
   }
 
   return (
-    <ParentConsolePage
-      pinToken={pinToken}
-      onExit={() => navigate('/')}
-      onPinExpired={onClearPin}
-      debugPanelEnabled={debugPanelEnabled}
-      onDebugPanelEnabledChange={onDebugPanelEnabledChange}
-    />
+    <Suspense fallback={<div className="p-8 text-center">正在打开家长控制台…</div>}>
+      <ParentConsolePage
+        pinToken={pinToken}
+        onExit={() => {
+          onClearPin();
+          navigate('/');
+        }}
+        onPinExpired={onClearPin}
+        debugPanelEnabled={debugPanelEnabled}
+        onDebugPanelEnabledChange={onDebugPanelEnabledChange}
+      />
+    </Suspense>
   );
 }
 
@@ -96,7 +105,8 @@ export function App() {
   const pinReauthResolverRef = useRef<((token: string | null) => void) | null>(null);
   const [overlayContainer, setOverlayContainer] = useState<HTMLDivElement | null>(null);
   const isMobile = useIsMobileViewport();
-  const showDebugPanel = debugPanelEnabled && !isMobile;
+  const inConsole = useLocation().pathname.startsWith('/parent');
+  const showDebugPanel = inConsole && !!parentPinToken && debugPanelEnabled && !isMobile;
 
   const persistPinToken = useCallback((token: string) => {
     // Only update api.ts module cache + sessionStorage; do NOT call setParentPinToken here,
@@ -127,6 +137,23 @@ export function App() {
       // Ignore storage errors
     }
   }, []);
+
+  useEffect(() => {
+    if (!inConsole && parentPinToken) handleClearPinToken();
+  }, [inConsole, parentPinToken, handleClearPinToken]);
+
+  useEffect(() => {
+    if (!showDebugPanel) return;
+    const timer = window.setInterval(() => {
+      void api
+        .getAuthStatus()
+        .then((s) => {
+          if (!s.debugPanelEnabled) setDebugPanelEnabled(false);
+        })
+        .catch(() => {});
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [showDebugPanel]);
 
   const handlePinReauthRequired = useCallback(() => {
     return new Promise<string | null>((resolve) => {
@@ -173,20 +200,15 @@ export function App() {
     }
   }, []);
 
-  const handleDebugDockChange = useCallback(
-    (next: { open: boolean; dock: 'right' | 'bottom' }) => {
-      setDebugDock((prev) =>
-        prev.open === next.open && prev.dock === next.dock ? prev : next,
-      );
-    },
-    [],
-  );
+  const handleDebugDockChange = useCallback((next: { open: boolean; dock: 'right' | 'bottom' }) => {
+    setDebugDock((prev) => (prev.open === next.open && prev.dock === next.dock ? prev : next));
+  }, []);
 
   useEffect(() => {
-    if (isMobile) {
+    if (!showDebugPanel) {
       setDebugDock({ open: false, dock: 'right' });
     }
-  }, [isMobile]);
+  }, [showDebugPanel]);
 
   useEffect(() => {
     api
@@ -225,7 +247,14 @@ export function App() {
     <Routes>
       <Route element={<ChildShellLayout />}>
         <Route path="/" element={<BuddyHubPage />} />
-        <Route path="/chat/:slug" element={<ChildChatPage />} />
+        <Route
+          path="/chat/:slug"
+          element={
+            <Suspense fallback={<div className="p-8 text-center">正在连接伙伴…</div>}>
+              <ChildChatPage />
+            </Suspense>
+          }
+        />
         <Route path="/chat/:slug/archive" element={<ExplorationArchivePage />} />
         <Route path="/chat/:slug/archive/:cardId" element={<ExplorationArchivePage />} />
       </Route>

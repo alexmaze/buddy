@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, lt, sql } from 'drizzle-orm';
 import type { BuddyDB } from '../db/client.js';
-import { childrenTable, dailyUsageTable } from '../db/schema.js';
+import { childrenTable, restWindowsTable, dailyUsageTable } from '../db/schema.js';
 import {
   formatDateInTimeZone,
   getFamilyTimeZone,
@@ -139,4 +139,36 @@ export function addDailyUsageSeconds(
       },
     })
     .run();
+}
+
+export const MAX_WRAPUP_TURNS = 2;
+
+// All devices and characters share the same goodbye allowance. The early-morning
+// half of an overnight window belongs to the preceding calendar date.
+export function restWindow(db: BuddyDB, childId: string, now = new Date(), reserve = false) {
+  const guard = getGuardrailStatus(db, childId, now);
+  if (!guard.bedtimeActive && !guard.dailyLimitReached) {
+    return { ...guard, turns: 0, locked: false };
+  }
+  const child = db.select().from(childrenTable).where(eq(childrenTable.id, childId)).get()!;
+  const parts = getZonedDateParts(now, getFamilyTimeZone(db));
+  const start = parseHhMmToMinutes(child.bedtimeStart);
+  const end = parseHhMmToMinutes(child.bedtimeEnd);
+  const previous = guard.bedtimeActive && start > end && parts.hour * 60 + parts.minute < end;
+  const date = previous
+    ? new Date(Date.UTC(parts.year, parts.month - 1, parts.day - 1)).toISOString().slice(0, 10)
+    : parts.dateStr;
+  const windowId = (guard.bedtimeActive ? 'night:' : 'day:') + date;
+  const where = and(eq(restWindowsTable.childId, childId), eq(restWindowsTable.windowId, windowId));
+  if (reserve) {
+    const accepted = db.insert(restWindowsTable).values({ childId, windowId, turns: 1 })
+      .onConflictDoUpdate({
+        target: [restWindowsTable.childId, restWindowsTable.windowId],
+        set: { turns: sql`${restWindowsTable.turns} + 1` },
+        setWhere: lt(restWindowsTable.turns, MAX_WRAPUP_TURNS),
+      }).returning().get();
+    if (accepted) return { ...guard, turns: accepted.turns, locked: false };
+  }
+  const turns = db.select().from(restWindowsTable).where(where).get()?.turns ?? 0;
+  return { ...guard, turns, locked: turns >= MAX_WRAPUP_TURNS };
 }

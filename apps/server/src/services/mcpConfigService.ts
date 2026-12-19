@@ -102,7 +102,9 @@ export function getStoredMcpSettings(db: BuddyDB): StoredMcpSettings {
               ? Math.round(s.timeoutMs)
               : 15_000,
           disabledTools: Array.isArray(s.disabledTools)
-            ? s.disabledTools.filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+            ? s.disabledTools.filter(
+                (t): t is string => typeof t === 'string' && t.trim().length > 0,
+              )
             : [],
           cachedTools: normalizeToolList(s.cachedTools),
           lastSyncedAt: typeof s.lastSyncedAt === 'string' ? s.lastSyncedAt : null,
@@ -136,42 +138,51 @@ function persistMcpSettings(db: BuddyDB, settings: StoredMcpSettings): StoredMcp
   return settings;
 }
 
-export function saveMcpSettings(
-  db: BuddyDB,
-  input: McpSettingsUpdateInput,
-): StoredMcpSettings {
+export function resolveMcpHeaders(
+  entries: McpSettingsUpdateInput['servers'][number]['headers'],
+  prevHeaders: Record<string, string>,
+) {
+  // Case-insensitive lookup for preserved secret headers
+  const prevHeaderByLower = new Map<string, string>();
+  for (const [k, v] of Object.entries(prevHeaders)) {
+    prevHeaderByLower.set(k.toLowerCase(), v);
+  }
+
+  const nextHeaders: Record<string, string> = {};
+  for (const entry of entries) {
+    const key = entry.key.trim();
+    if (!key) continue;
+    if (entry.keepExisting) {
+      const preserved = prevHeaders[key] ?? prevHeaderByLower.get(key.toLowerCase());
+      if (preserved !== undefined) {
+        nextHeaders[key] = preserved;
+        continue;
+      }
+    }
+    if (typeof entry.value === 'string' && entry.value.length > 0) {
+      nextHeaders[key] = entry.value;
+    }
+  }
+
+  return nextHeaders;
+}
+
+export function saveMcpSettings(db: BuddyDB, input: McpSettingsUpdateInput): StoredMcpSettings {
   const existing = getStoredMcpSettings(db);
   const existingMap = new Map(existing.servers.map((s) => [s.id, s]));
 
   const nextServers: McpServerStoredConfig[] = input.servers.map((s) => {
     const id = s.id.trim();
     const prev = existingMap.get(id);
-    const prevHeaders = prev?.headers ?? {};
-
-    // Case-insensitive lookup for preserved secret headers
-    const prevHeaderByLower = new Map<string, string>();
-    for (const [k, v] of Object.entries(prevHeaders)) {
-      prevHeaderByLower.set(k.toLowerCase(), v);
-    }
-
-    const nextHeaders: Record<string, string> = {};
-    for (const entry of s.headers) {
-      const key = entry.key.trim();
-      if (!key) continue;
-      if (entry.keepExisting) {
-        const preserved = prevHeaders[key] ?? prevHeaderByLower.get(key.toLowerCase());
-        if (preserved !== undefined) {
-          nextHeaders[key] = preserved;
-          continue;
-        }
-      }
-      if (typeof entry.value === 'string' && entry.value.length > 0) {
-        nextHeaders[key] = entry.value;
-      }
-    }
-
     const nextUrl = s.url.trim();
-    const endpointChanged = Boolean(prev && (prev.url !== nextUrl || prev.transport !== s.transport));
+    const moved = prev?.url !== nextUrl || prev.transport !== s.transport;
+    const nextHeaders = resolveMcpHeaders(s.headers, moved ? {} : prev.headers);
+    const endpointChanged = moved || JSON.stringify(nextHeaders) !== JSON.stringify(prev.headers);
+    const disabled = new Set(s.disabledTools.map((t) => t.trim()).filter(Boolean));
+    // An older form cannot grant access to tools discovered since the page loaded.
+    if (prev && s.lastSyncedAt !== prev.lastSyncedAt) {
+      for (const name of prev.disabledTools) disabled.add(name);
+    }
 
     return {
       id,
@@ -181,7 +192,7 @@ export function saveMcpSettings(
       url: nextUrl,
       headers: nextHeaders,
       timeoutMs: s.timeoutMs,
-      disabledTools: Array.from(new Set(s.disabledTools.map((t) => t.trim()).filter(Boolean))),
+      disabledTools: [...disabled],
       cachedTools: endpointChanged ? [] : (prev?.cachedTools ?? []),
       lastSyncedAt: endpointChanged ? null : (prev?.lastSyncedAt ?? null),
       lastError: endpointChanged ? null : (prev?.lastError ?? null),
@@ -211,8 +222,14 @@ export function updateMcpServerSyncResult(
   let updated: McpServerStoredConfig | null = null;
   const nextServers = existing.servers.map((s) => {
     if (s.id !== serverId) return s;
+    const disabled = new Set(s.disabledTools);
+    const known = new Map(s.cachedTools.map((t) => [t.name, JSON.stringify(t)]));
+    for (const tool of result.tools ?? []) {
+      if (known.get(tool.name) !== JSON.stringify(tool)) disabled.add(tool.name);
+    }
     updated = {
       ...s,
+      disabledTools: [...disabled],
       ...(result.tools !== undefined ? { cachedTools: result.tools } : {}),
       ...(result.lastSyncedAt !== undefined ? { lastSyncedAt: result.lastSyncedAt } : {}),
       lastError: result.lastError,
