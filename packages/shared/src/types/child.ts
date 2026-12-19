@@ -89,6 +89,7 @@ export interface ParentDashboardDTO {
   unresolvedAlertCount: number;
   unresolvedAlertsByChild: Record<string, number>;
   debugPanelEnabled: boolean;
+  debugPanelAvailable: boolean;
   aiMode: {
     llmMode: 'volcengine' | 'live' | 'mock';
     asrMode: 'volcengine' | 'mock';

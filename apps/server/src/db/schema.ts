@@ -82,6 +82,7 @@ export const sessionsTable = sqliteTable(
     characterId: text('character_id')
       .notNull()
       .references(() => charactersTable.id, { onDelete: 'cascade' }),
+    invitationId: text('invitation_id'),
     clientType: text('client_type').notNull().default('web'),
     startedAt: text('started_at').notNull(),
     endedAt: text('ended_at'),
@@ -109,6 +110,8 @@ export const messagesTable = sqliteTable(
     role: text('role').notNull(), // user | assistant
     content: text('content').notNull(),
     expression: text('expression'),
+    suggested: integer('suggested', { mode: 'boolean' }).notNull().default(false),
+    safetyState: text('safety_state', { enum: ['pending', 'cleared'] }),
     createdAt: text('created_at').notNull(),
   },
   (table) => [index('idx_messages_session').on(table.sessionId, table.createdAt)],

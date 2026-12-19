@@ -17,8 +17,23 @@ export const WsClientEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('session.start'),
+    explore: z.boolean().optional(),
+    invitationId: z.string().max(48).optional(),
+    reconnect: z.boolean().optional(),
+    previewToken: z.string().max(64).optional(),
+    exposureId: z.string().max(64).optional(),
+    confirmOpening: z.boolean().optional(),
+    cardId: z.string().min(1).max(128).optional(),
     childId: z.string().min(1),
     characterId: z.string().min(1),
+  }),
+  z.object({
+    type: z.literal('opening.shown'),
+    exposureId: z.string().max(64),
+  }),
+  z.object({
+    type: z.literal('opening.skip'),
+    exposureId: z.string().max(64),
   }),
   z.object({
     type: z.literal('audio.chunk'),
@@ -31,6 +46,7 @@ export const WsClientEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('text.input'),
+    suggested: z.boolean().optional(),
     text: z.string().min(1).max(2000),
   }),
   z.object({
@@ -56,16 +72,31 @@ export type WsClientEvent = z.infer<typeof WsClientEventSchema>;
 
 export const WsServerEventSchema = z.discriminatedUnion('type', [
   z.object({
+    type: z.literal('safety.status'),
+    pending: z.boolean(),
+    helpSaved: z.boolean().optional(),
+  }),
+  z.object({
     type: z.literal('session.ready'),
     sessionId: z.string(),
     hasMet: z.boolean(),
     expression: CharacterExpressionSchema,
     greeting: z.string().optional(),
+    invitationId: z.string().optional(),
+    suggestedReply: z.string().optional(),
+    exposureId: z.string().optional(),
     bedtimeActive: z.boolean(),
     dailyLimitReached: z.boolean(),
     remainingSeconds: z.number(),
     locked: z.boolean().optional(),
     voiceMode: z.enum(['volcengine', 'browser_fallback']),
+  }),
+  z.object({
+    type: z.literal('opening.changed'),
+    exposureId: z.string(),
+    invitationId: z.string(),
+    greeting: z.string(),
+    suggestedReply: z.string(),
   }),
   z.object({
     type: z.literal('asr.partial'),
@@ -134,6 +165,7 @@ export const WsServerEventSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('canvas.ready'),
+    savedCardId: z.string().optional(),
     diagramId: z.string(),
     title: z.string(),
     htmlContent: z.string(),

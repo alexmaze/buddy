@@ -164,45 +164,52 @@ function buildMockReply(systemPrompt: string, lastUserText: string): string {
   // Handle regular companion chat in character
   const isFirstMeet = systemPrompt.includes('【强制初见协议】');
   const isBedtime = systemPrompt.includes('【夜间休眠引导】');
-  const isMike = systemPrompt.includes('神探迈克狐');
-  const isUltraman = systemPrompt.includes('奥特曼');
+  // Peer descriptions may mention other characters. Only match the speaker.
+  const speaker = systemPrompt.match(/你现在就是「([^」]+)」/)?.[1];
+  const isMike = speaker === '迈克狐' || speaker === '神探迈克狐';
+  const isUltraman = speaker === '赛罗' || speaker === '奥特曼';
 
   if (isBedtime) {
-    return '[expr:sleepy] 哈欠……天色不早啦，我的能量也快到睡觉时间了呢！今天和你聊天真开心，我们先盖好被子充充电，明天再接着聊好不好？晚安呀！';
+    return '[expr:sleepy] 该休息啦，明天再聊。晚安！';
   }
 
-  if (
-    lastUserText.includes('欺负') ||
-    lastUserText.includes('难过') ||
-    lastUserText.includes('委屈')
-  ) {
-    return '[expr:comforting] 听起来你今天真的受了很大委屈，心里一定很难受吧。先抱抱你，不管发生什么，你愿意说出来就已经特别棒了。要不要也找个舒服的时候，悄悄告诉爸爸妈妈，让他们一起保护你？';
+  if (systemPrompt.includes('当前表达可能涉及人身安全')) {
+    return '[expr:comforting] 你现在安全吗？请先找信任的大人陪着你。';
+  }
+  if (systemPrompt.includes('【本轮表达】【只听】')) return '[expr:idle] 嗯，我听着呢。';
+  if (systemPrompt.includes('【本轮表达】【告别】')) return '[expr:idle] 好，回头见。';
+  if (systemPrompt.includes('【本轮表达】【暂停】')) return '[expr:idle] 好，先停在这儿。';
+  if (systemPrompt.includes('【本轮表达】【陪伴】')) {
+    if (isMike) return '[expr:comforting] 这件事对你很重要，我在认真听。';
+    if (isUltraman) return '[expr:comforting] 队友，我在。咱们可以慢慢来。';
+    return '[expr:comforting] 嗯，心里不好受的时候，歇一会儿也可以呀。';
   }
 
+  if (lastUserText === '换个话题吧') {
+    return '[expr:happy] 好呀！今天有没有一件让你印象很深的事？';
+  }
+  if (systemPrompt.includes('屏幕上的开场话题')) {
+    if (isMike && lastUserText === '是小猫吗？') {
+      return '[expr:thinking] 好猜想！我们先看看脚印里有没有小肉垫。点一下画笔，一起来找线索吧！';
+    }
+    if (isUltraman && lastUserText === '是闪亮的星星吗？') {
+      return '[expr:surprised] 看起来真的很像！飞近一看，原来是许许多多绕着土星转的冰块和碎屑。';
+    }
+    if (speaker === '哆啦A梦' && lastUserText === '棉花糖吗？') {
+      return '[expr:happy] 云朵真像棉花糖！它是由小水滴或小冰晶组成的，走进去就像走进了雾里。';
+    }
+  }
   if (isFirstMeet) {
-    if (isMike) {
-      return '[expr:happy] 哈喽，新朋友！我是格兰岛的科学大侦探神探迈克狐，随身带着放大镜和探案笔记本。这是我们第一次见面，我可以怎么称呼你呢？';
-    }
-    if (isUltraman) {
-      return '[expr:happy] 你好呀，地球上的小伙伴！我是来自M78星云光之国的奥特曼，刚结束今天的巡逻。这是我们第一次见面，请问该怎么称呼你呢？';
-    }
-    return '[expr:happy] 哈喽呀！我是来自22世纪的哆啦A梦，最喜欢吃铜锣烧啦！这是我们第一次见面呢，请问你叫什么名字，或者希望我怎么称呼你呀？';
+    return `[expr:happy] 你好呀，我是${speaker || '你的新伙伴'}！见到你真好。`;
   }
 
-  if (lastUserText.includes('为什么')) {
-    if (isMike) {
-      return '[expr:thinking] 有意思的线索！真相只有一个，科学会告诉我们答案。在揭晓谜底之前，大侦探想先考考你：你觉得这里面最神奇的地方是什么呢？';
-    }
-    return '[expr:surprised] 哇，你问了一个超级棒的问题！让我翻翻小脑袋瓜：其实大自然里藏着好多有趣的秘密，就像阳光穿过空气时不同颜色的光会赛跑一样。你还想继续追问哪一部分呀？';
+  if (lastUserText.includes('为什么') || systemPrompt.includes('【本轮表达】【直接回答】')) {
+    if (isMike) return '[expr:thinking] 这条线索我还没查清，先不下结论。';
+    return '[expr:thinking] 这个我还不确定，得先查清楚。';
   }
-
-  if (isUltraman) {
-    return `[expr:happy] 收到你的能量信号啦！你刚才说的「${lastUserText.slice(0, 16)}」听起来超酷的！只要相信心中的光，咱们就能一起打败所有小怪兽。接下来你想聊点什么冒险故事？`;
-  }
-  if (isMike) {
-    return `[expr:happy] 记在探案笔记本上啦！关于「${lastUserText.slice(0, 16)}」，我闻到了有趣谜题的味道。要不要跟我说说，今天还有什么新鲜发现吗？`;
-  }
-  return `[expr:happy] 听你这么说真有意思！关于「${lastUserText.slice(0, 16)}」，我今天倒是碰到一件新鲜事，想不想听？`;
+  if (isUltraman) return '[expr:happy] 收到，队友！我跟得上你的节奏。';
+  if (isMike) return '[expr:thinking] 有意思，这个细节值得留意。';
+  return '[expr:happy] 嗯，听见啦。';
 }
 
 export function createMockStreamFn(delayMs = 12): StreamFn {

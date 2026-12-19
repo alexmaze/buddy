@@ -1,3 +1,4 @@
+import { registerOpeningRoutes } from './parent/openings.js';
 import type { FastifyInstance } from 'fastify';
 import type { ModelRuntimeResolver } from '../agent/modelFactory.js';
 import type { AppConfig } from '../config.js';
@@ -31,6 +32,7 @@ export function registerParentRoutes(
     pinGuard: { preHandler: requireParentPin(db, config) },
   };
 
+  registerOpeningRoutes(ctx);
   registerParentDashboardRoutes(ctx);
   registerParentChildRoutes(ctx);
   registerParentWhisperAndManagerRoutes(ctx);

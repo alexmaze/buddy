@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
 import type { CharacterMemory, RelationshipStage } from '@buddy/shared';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, ne, notExists, isNotNull, sql } from 'drizzle-orm';
 import type { BuddyDB } from '../db/client.js';
 import {
   childCharacterRelationsTable,
   messagesTable,
   sessionsTable,
+  safetyAlertsTable,
 } from '../db/schema.js';
 import { formatDateInTimeZone, getFamilyTimeZone } from './environmentContext.js';
 
@@ -226,6 +227,13 @@ export function rotateTodayStatusForSession(
   return rotated;
 }
 
+interface HistoryMessage {
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: number;
+  expression?: string | null;
+}
+
 /**
  * Fetches recent messages strictly scoped to (childId, characterId).
  * Never leaks any message from another character.
@@ -235,7 +243,7 @@ export function getRecentIsolatedHistory(
   childId: string,
   characterId: string,
   limit = 10,
-): Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }> {
+): HistoryMessage[] {
   const recentSessions = db
     .select({ id: sessionsTable.id })
     .from(sessionsTable)
@@ -243,35 +251,46 @@ export function getRecentIsolatedHistory(
       and(
         eq(sessionsTable.childId, childId),
         eq(sessionsTable.characterId, characterId),
+        ne(sessionsTable.status, 'empty'),
+        ne(sessionsTable.safetyLevel, 'high_risk'),
+        // Immediate protection must apply before asynchronous review completes.
+        notExists(db.select({ id: messagesTable.id }).from(messagesTable).where(and(
+          eq(messagesTable.sessionId, sessionsTable.id), isNotNull(messagesTable.safetyState),
+        ))),
+        notExists(db.select({ id: safetyAlertsTable.id }).from(safetyAlertsTable).where(and(
+          eq(safetyAlertsTable.sessionId, sessionsTable.id), eq(safetyAlertsTable.severity, 'high_risk'),
+        ))),
       ),
     )
-    .orderBy(desc(sessionsTable.startedAt))
+    .orderBy(desc(sessionsTable.startedAt), sql`rowid desc`)
     .limit(3)
     .all();
 
   if (recentSessions.length === 0) return [];
 
-  const collected: Array<{ role: 'user' | 'assistant'; content: string; timestamp: number }> = [];
+  const collected: HistoryMessage[] = [];
   for (const sess of recentSessions) {
     const msgs = db
       .select()
       .from(messagesTable)
       .where(eq(messagesTable.sessionId, sess.id))
-      .orderBy(desc(messagesTable.createdAt))
+      .orderBy(desc(messagesTable.createdAt), sql`rowid desc`)
       .limit(limit)
       .all();
 
-    for (const m of msgs) {
-      if (m.role === 'user' || m.role === 'assistant') {
-        collected.push({
-          role: m.role,
-          content: m.content,
-          timestamp: new Date(m.createdAt).getTime(),
-        });
-      }
-      if (collected.length >= limit) break;
+    // Walk backwards in pairs within this session. An interrupted input is still
+    // kept for review, but must not become an unanswered request on reconnect.
+    for (let i = 0; i + 1 < msgs.length && collected.length + 2 <= limit; i++) {
+      const reply = msgs[i]!;
+      const question = msgs[i + 1]!;
+      if (reply.role !== 'assistant' || question.role !== 'user') continue;
+      collected.push(
+        { role: 'assistant', content: reply.content, timestamp: Date.parse(reply.createdAt), expression: reply.expression },
+        { role: 'user', content: question.content, timestamp: Date.parse(question.createdAt) },
+      );
+      i++;
     }
-    if (collected.length >= limit) break;
+    if (collected.length + 2 > limit) break;
   }
 
   return collected.reverse();

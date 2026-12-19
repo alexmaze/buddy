@@ -1,7 +1,10 @@
+import { BuddyWelcome } from '@/components/BuddyBrand';
+import { CharacterAvatar } from '@/components/CharacterAvatar';
+import { sceneStyle } from '@/components/PartnerTools';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { CharacterArchiveDTO, ExplorationCardDTO } from '@buddy/shared';
-import { ArrowLeft, BookOpen, Loader2, Printer, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Printer, Sparkles, Trash2 } from 'lucide-react';
 import { ThemeCycleButton } from '@/components/ThemeToggle';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -64,8 +67,9 @@ function printCardHtml(card: ExplorationCardDTO) {
 export function ExplorationArchivePage() {
   const { slug, cardId } = useParams<{ slug: string; cardId?: string }>();
   const navigate = useNavigate();
+  const fromHub = useLocation().state?.fromHub;
   const { child, characters, loading: rosterLoading } = useChildRoster();
-  const { isDark, resolvedTheme } = useTheme();
+  const { resolvedTheme } = useTheme();
 
   const [archive, setArchive] = useState<CharacterArchiveDTO | null>(null);
   const [loading, setLoading] = useState(true);
@@ -99,7 +103,7 @@ export function ExplorationArchivePage() {
       setArchive(res.archive);
     } catch (err) {
       if (seq === loadSeqRef.current) {
-        setLoadError(err instanceof Error ? err.message : '加载探索档案失败');
+        setLoadError(err instanceof Error ? err.message : '加载探索册失败');
       }
     } finally {
       if (seq === loadSeqRef.current) {
@@ -114,7 +118,7 @@ export function ExplorationArchivePage() {
   }, [loadArchive]);
 
   useEffect(() => {
-    if (!child || !cardId) {
+    if (!child || !activeChar || !cardId) {
       setSelectedCard(null);
       setCardLoading(false);
       setCardError(null);
@@ -137,6 +141,10 @@ export function ExplorationArchivePage() {
       .getExplorationCard(child.id, cardId)
       .then((res) => {
         if (cancelled) return;
+        if (res.card.characterId !== activeChar.id || res.card.childId !== child.id) {
+          setCardError('这张作品不在当前伙伴的探索册中。');
+          return;
+        }
         cardCacheRef.current.set(cardId, res.card);
         setSelectedCard(res.card);
       })
@@ -152,7 +160,7 @@ export function ExplorationArchivePage() {
     return () => {
       cancelled = true;
     };
-  }, [child, cardId]);
+  }, [child, cardId, activeChar]);
 
   const handleLoadMore = async () => {
     if (!child || !activeChar || !archive?.hasMoreCards || !archive.nextCardsCursor || loadingMore) {
@@ -193,7 +201,7 @@ export function ExplorationArchivePage() {
     cardCacheRef.current.delete(id);
     if (cardId === id) {
       setSelectedCard(null);
-      navigate(`/chat/${encodeURIComponent(activeChar.slug)}/archive`, { replace: true });
+      navigate(`/chat/${encodeURIComponent(activeChar.slug)}/archive`, { replace: true, state: { fromHub } });
     }
     setArchive((prev) =>
       prev
@@ -207,58 +215,47 @@ export function ExplorationArchivePage() {
   };
 
   if (rosterLoading || !activeChar) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#FFFDF7] text-slate-500 dark:bg-[#0F1420] dark:text-slate-400">
-        正在打开探索档案...
-      </div>
-    );
+    return <BuddyWelcome>正在打开探索册…</BuddyWelcome>;
   }
 
   const chatPath = `/chat/${encodeURIComponent(activeChar.slug)}`;
   const archivePath = `${chatPath}/archive`;
 
   return (
-    <div
-      className="min-h-dvh w-full max-w-full overflow-x-hidden px-2 py-3 sm:px-6 sm:py-8"
-      style={{
-        background: isDark
-          ? `radial-gradient(circle at 50% 10%, ${activeChar.lore.themeColor}22 0%, #0F1420 55%, ${activeChar.lore.themeColor}12 100%)`
-          : `radial-gradient(circle at 50% 10%, ${activeChar.lore.themeColor}1A 0%, #FFFDF7 52%, ${activeChar.lore.themeColor}10 100%)`,
-      }}
-    >
+    <div className="buddy-hub buddy-surface family-archive" style={sceneStyle(activeChar)}>
       <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
         {/* Top Bar */}
-        <header className="flex items-start gap-3">
+        <header className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => navigate(cardId ? archivePath : chatPath)}
-            aria-label={cardId ? '返回列表' : `返回 ${activeChar.name}`}
-            title={cardId ? '返回列表' : `返回 ${activeChar.name}`}
-            className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/90 bg-white/85 text-slate-700 shadow-xs backdrop-blur-md transition-all hover:bg-white active:scale-95 dark:border-slate-700/80 dark:bg-slate-800/85 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+            onClick={() => navigate(cardId ? archivePath : fromHub ? '/' : chatPath, { state: { fromHub } })}
+            aria-label={cardId ? '返回列表' : fromHub ? '返回首页' : `返回 ${activeChar.name}`}
+            title={cardId ? '返回列表' : fromHub ? '返回首页' : `返回 ${activeChar.name}`}
+            className="buddy-pill icon-only shrink-0"
           >
             <ArrowLeft className="h-4 w-4" />
           </button>
 
+          <div className="hidden sm:block">
+            <CharacterAvatar
+              slug={activeChar.slug}
+              name={activeChar.name}
+              themeColor={activeChar.lore.themeColor}
+              expression="idle"
+              phase="idle"
+              size="sm"
+              imageUrl={activeChar.expressions.idle}
+            />
+          </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="flex items-center gap-1.5 truncate text-lg font-extrabold text-slate-900 dark:text-slate-100 sm:text-xl">
-                <BookOpen className="h-5 w-5 shrink-0 text-amber-500" />
-                <span className="truncate">和「{activeChar.name}」的探索档案</span>
+              <h1 className="family-heading min-w-0">
+                <span className="truncate">和「{activeChar.name}」的探索册</span>
               </h1>
-              {archive && (
-                <Badge
-                  variant="secondary"
-                  className="border border-white/80 bg-white/85 text-xs font-semibold text-slate-700 shadow-2xs dark:border-slate-700/80 dark:bg-slate-800/85 dark:text-slate-200"
-                >
-                  {STAGE_LABEL[archive.relationshipStage] ?? '成长伙伴'}
-                </Badge>
-              )}
+              {archive && <Badge variant="secondary">{STAGE_LABEL[archive.relationshipStage] ?? '成长伙伴'}</Badge>}
             </div>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              这里收藏着你们一起画过的画布作品和共同小回忆（其他伙伴看不到哦）。
-            </p>
+            <p className="mt-2 text-sm text-[var(--muted)]">收藏你们一起画的作品和共同的小回忆</p>
           </div>
-
           <ThemeCycleButton className="mt-0.5 shrink-0" />
         </header>
 
@@ -272,7 +269,7 @@ export function ExplorationArchivePage() {
         )}
 
         {loading && (
-          <p className="py-12 text-center text-sm text-slate-400">正在打开探索档案...</p>
+          <p className="py-12 text-center text-sm text-slate-400">正在打开探索册...</p>
         )}
 
         {/* Card Detail View (/chat/:slug/archive/:cardId) */}
@@ -290,7 +287,7 @@ export function ExplorationArchivePage() {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => navigate(archivePath, { replace: true })}
+              onClick={() => navigate(archivePath, { replace: true, state: { fromHub } })}
             >
               返回列表
             </Button>
@@ -298,7 +295,7 @@ export function ExplorationArchivePage() {
         )}
 
         {cardId && !cardLoading && selectedCard && (
-          <div className="space-y-2 rounded-2xl border border-white/90 bg-white/85 p-2 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_34px_rgb(0,0,0,0.4)] sm:space-y-3 sm:rounded-3xl sm:p-5">
+          <div className="buddy-panel space-y-3 p-3 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="truncate text-base font-bold text-slate-900 dark:text-slate-100 sm:text-lg">
@@ -307,6 +304,9 @@ export function ExplorationArchivePage() {
                 <p className="text-xs text-slate-400">{selectedCard.createdAt.slice(0, 10)}</p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
+                <Button size="sm" onClick={() => navigate(`${chatPath}?card=${encodeURIComponent(selectedCard.id)}`)}>
+                  接着聊
+                </Button>
                 <Button size="sm" onClick={() => printCardHtml(selectedCard)}>
                   <Printer className="h-4 w-4" />
                   <span className="hidden sm:inline">打印 / 导出 PDF</span>
@@ -316,7 +316,7 @@ export function ExplorationArchivePage() {
                   size="sm"
                   variant="ghost"
                   className="text-rose-500 dark:text-rose-400"
-                  onClick={() => void handleDelete(selectedCard.id)}
+                  onClick={() => { if(window.confirm('要从探索册里删除这张作品吗？')) void handleDelete(selectedCard.id); }}
                 >
                   <Trash2 className="h-4 w-4" />
                   删除
@@ -338,9 +338,9 @@ export function ExplorationArchivePage() {
         {!cardId && !loading && archive && (
           <div className="space-y-6">
             {/* Saved Exploration Cards */}
-            <section className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_34px_rgb(0,0,0,0.35)] sm:p-6">
-              <h2 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-700 dark:text-slate-200">
-                <Sparkles className="h-4 w-4 text-slate-400 dark:text-slate-500" />
+            <section className="buddy-panel p-4 sm:p-6">
+              <h2 className="mb-4 flex items-center gap-2 text-base font-bold text-slate-700 dark:text-slate-200">
+                <Sparkles className="h-5 w-5 text-amber-500" />
                 探索卡片收藏（{archive.cardsTotal}）
               </h2>
               {archive.cards.length === 0 ? (
@@ -354,12 +354,12 @@ export function ExplorationArchivePage() {
                       <button
                         key={card.id}
                         type="button"
-                        onClick={() => navigate(`${archivePath}/${encodeURIComponent(card.id)}`)}
-                        className="flex w-full flex-col items-start rounded-2xl border border-slate-200/90 bg-white p-4 text-left transition-all hover:border-slate-300 hover:shadow-sm active:scale-[0.99] dark:border-slate-700/80 dark:bg-slate-800/75 dark:hover:border-slate-500 cursor-pointer"
+                        onClick={() => navigate(`${archivePath}/${encodeURIComponent(card.id)}`, { state: { fromHub } })}
+                        className="archive-tile flex w-full min-w-0 flex-col items-start p-4 text-left"
                       >
                         <div className="flex w-full items-center justify-between gap-2">
                           <span className="truncate font-bold text-slate-800 dark:text-slate-100">{card.title}</span>
-                          <span className="shrink-0 text-xs text-slate-400">
+                          <span className="shrink-0 text-xs text-[var(--muted)]">
                             {card.createdAt.slice(0, 10)}
                           </span>
                         </div>
@@ -399,7 +399,7 @@ export function ExplorationArchivePage() {
 
             {/* Shared Highlights & Promises */}
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_34px_rgb(0,0,0,0.35)] sm:p-5">
+              <div className="buddy-panel p-4 sm:p-5">
                 <h2 className="mb-2.5 text-sm font-bold text-slate-700 dark:text-slate-200">共同小回忆</h2>
                 {archive.highlights.length === 0 ? (
                   <p className="text-xs text-slate-400">多聊几次就会记下你们的精彩瞬间啦～</p>
@@ -414,7 +414,7 @@ export function ExplorationArchivePage() {
                 )}
               </div>
 
-              <div className="rounded-3xl border border-white/90 bg-white/80 p-4 shadow-[0_8px_30px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_34px_rgb(0,0,0,0.35)] sm:p-5">
+              <div className="buddy-panel p-4 sm:p-5">
                 <h2 className="mb-2.5 text-sm font-bold text-slate-700 dark:text-slate-200">
                   一起探索过的主题 & 小约定
                 </h2>

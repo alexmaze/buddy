@@ -1,3 +1,4 @@
+import { startOpeningWorker } from './services/openings/generation.js';
 import { startReviewWorker } from './services/reviewWorker.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -76,6 +77,7 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
 
   registerAuthRoutes(app, dbHandle.db, config, debugController);
   registerChildRoutes(app, dbHandle.db, config);
+  const openings = startOpeningWorker(dbHandle.db, () => modelResolver.resolve('post_session'));
   const reviews = startReviewWorker(dbHandle.db, () => modelResolver.resolve('post_session'),
     (sessionId) => app.log.warn({ sessionId }, '复盘暂未完成，请检查模型与任务状态'));
   registerParentRoutes(app, dbHandle.db, config, modelResolver, forceMockAi, debugController, reviews.wake);
@@ -122,6 +124,7 @@ export async function createApp(options: CreateAppOptions): Promise<BuddyAppCont
 
   app.addHook('preClose', async () => debugController.dispose());
   app.addHook('onClose', async () => {
+    await openings.stop();
     await reviews.stop();
     dbHandle.close();
   });

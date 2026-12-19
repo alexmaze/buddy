@@ -12,6 +12,7 @@ interface SystemSecurityTabProps {
   pinToken: string;
   childId: string;
   familyTimezone: string;
+  debugAvailable: boolean;
   debugEnabled: boolean;
   onTimezoneSaved: (nextTz: string) => Promise<void>;
   onOpenConfigTransfer: () => void;
@@ -22,6 +23,7 @@ export function SystemSecurityTab({
   pinToken,
   childId,
   familyTimezone: initialTimezone,
+  debugAvailable,
   debugEnabled,
   onTimezoneSaved,
   onOpenConfigTransfer,
@@ -294,7 +296,7 @@ export function SystemSecurityTab({
       <PwaInstallSettingsCard />
 
       {/* 5. Developer Debug Panel Toggle */}
-      <Card>
+      {debugAvailable && <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-4">
             <div className="space-y-1">
@@ -324,7 +326,7 @@ export function SystemSecurityTab({
             </div>
           </div>
         </CardHeader>
-      </Card>
+      </Card>}
     </div>
   );
 }

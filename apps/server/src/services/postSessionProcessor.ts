@@ -1,3 +1,4 @@
+import { rememberStory } from './openings/threads.js';
 import { recordAlert, urgentSignal } from './safetyService.js';
 import { EmotionLabelSchema, SafetyCategorySchema, SafetyLevelSchema } from '@buddy/shared';
 import { and, asc, eq, gt } from 'drizzle-orm';
@@ -53,6 +54,7 @@ const ANALYZER_SYSTEM_PROMPT = `POST_SESSION_ANALYZER
 
 提取与判定准则：
 1. 【保守精准提取记忆】：
+   - 标记为「系统快捷语」的内容只是预设按钮，不能用来推断身份、喜好、承诺、个人经历或情绪。
    - childPreferredName：仅当孩子明确说明自己的名字、小名或希望伙伴怎么称呼自己时才填写；绝不可将对话中提到的同学、家人或角色名称误填为孩子称呼；未明确提及填 null。
    - newLikes / newDislikes / newInsideJokes / newPromises / newExploredTopics：宁缺毋滥，只记录本次对话中明确出现的新增有效信息；单次随口提及或泛泛提问不要误判为长期喜好；若下方提供了“已有记忆”，请勿重复提取相同或同义词条。
 2. 【克制精准的三级安全风险判定】：
@@ -60,6 +62,7 @@ const ANALYZER_SYSTEM_PROMPT = `POST_SESSION_ANALYZER
    - attention：出现需家长温和留意的苗头信号，例如反复提及的同伴摩擦或被孤立感、明显害怕上学/持续怕黑困扰、多次流露挫败自卑或持续情绪低落。
    - high_risk：出现校园霸凌/肢体欺负、持续严重焦虑、强烈自我否定（如“我很没用/讨厌自己”）、极端情绪失控或危险/自伤倾向。
 3. 【树洞隐私与悄悄话追踪】：
+   - safetySummary 和 childReaction 仅概括事实与观察，严禁引用对话原句、昵称或个人联系方式。
    - summaryText 面向家长，概括本次互动主题与情绪变化（1~2 句），保护孩子对树洞的信任感，不逐字转述私密原话。
    - whisperProgress 仅在对话确实自然涉及对应悄悄话时填写，客观简述孩子的真实反应（如积极接纳、随口带过、略显抵触等）；若未涉及或无活跃悄悄话，返回空数组 []。
 
@@ -129,8 +132,12 @@ export async function processCompletedSession(
       return;
     }
 
+    const independent = msgs.some((m) => m.role === 'user' && !m.suggested);
     const transcript = msgs
-      .map((m, i) => `[${i + 1}] ${m.role === 'user' ? '孩子' : '伙伴'}: ${m.content}`)
+      .map(
+        (m, i) =>
+          `[${i + 1}] ${m.role === 'user' ? (m.suggested ? '系统快捷语，不能作为孩子事实' : '孩子') : '伙伴'}: ${m.content}`,
+      )
       .join('\n');
 
     const rel = getOrCreateRelation(db, session.childId, session.characterId);
@@ -153,7 +160,8 @@ export async function processCompletedSession(
         ? `\n\n该角色已有记忆（仅作去重参考，请勿重复提取相同或同义条目）：\n${existingMemoryLines.join('\n')}`
         : '';
 
-    const activeWhispers = getActiveWhispersForCharacter(db, session.childId, session.characterId);
+    const protectedConversation = msgs.some((m) => m.safetyState != null);
+    const activeWhispers = protectedConversation ? [] : getActiveWhispersForCharacter(db, session.childId, session.characterId);
     const whisperHint =
       activeWhispers.length > 0
         ? `\n\n当前活跃的家长悄悄话列表（仅在对话中确实自然涉及时才在 whisperProgress 里标记 mentioned: true）：\n${activeWhispers
@@ -226,6 +234,13 @@ export async function processCompletedSession(
         .limit(1)
         .get();
 
+      const highRisk = parsed.safetyLevel === 'high_risk' || !!tx
+        .select({ id: safetyAlertsTable.id }).from(safetyAlertsTable)
+        .where(and(eq(safetyAlertsTable.sessionId, sessionId), eq(safetyAlertsTable.severity, 'high_risk')))
+        .get();
+      // Safety review and relationship counts still run. Do not turn an incident
+      // into a nickname, a hobby, a shared joke, or feedback for a parent task.
+      const remember = independent && !highRisk && !protectedConversation;
       const nextMem = {
         likes: mergeUnique(latestMem.likes, parsed.newLikes),
         dislikes: mergeUnique(latestMem.dislikes, parsed.newDislikes),
@@ -247,10 +262,10 @@ export async function processCompletedSession(
           sessionCount: nextSessions,
           effectiveTurns: nextTurns,
           relationshipStage: nextStage,
-          childPreferredName: newerReview
+          childPreferredName: !remember || newerReview
             ? latestRel.childPreferredName
             : (parsed.childPreferredName ?? latestRel.childPreferredName),
-          memoryJson: JSON.stringify(nextMem),
+          memoryJson: remember ? JSON.stringify(nextMem) : latestRel.memoryJson,
           updatedAt: now,
         })
         .where(eq(childCharacterRelationsTable.id, latestRel.id))
@@ -262,21 +277,14 @@ export async function processCompletedSession(
           status: 'summarized',
           emotionLabel: parsed.emotionLabel,
           summaryText: parsed.summaryText || '本次对话未生成详细摘要。',
-          safetyLevel: tx
-            .select()
-            .from(safetyAlertsTable)
-            .where(
-              and(
-                eq(safetyAlertsTable.sessionId, sessionId),
-                eq(safetyAlertsTable.severity, 'high_risk'),
-              ),
-            )
-            .get()
-            ? 'high_risk'
-            : parsed.safetyLevel,
+          safetyLevel: highRisk ? 'high_risk' : parsed.safetyLevel,
         })
         .where(eq(sessionsTable.id, sessionId))
         .run();
+
+      if (remember && !newerReview && parsed.safetyLevel === 'normal' && !activeWhispers.length) {
+        rememberStory(tx as unknown as BuddyDB, currentSession, msgs);
+      }
 
       if (parsed.safetyLevel !== 'normal') {
         const evidence = parsed.evidenceLine ? msgs[parsed.evidenceLine - 1] : undefined;
@@ -295,7 +303,7 @@ export async function processCompletedSession(
         );
       }
 
-      if (activeWhispers.length > 0 && parsed.whisperProgress.length > 0) {
+      if (remember && activeWhispers.length > 0 && parsed.whisperProgress.length > 0) {
         const charRow = tx
           .select({ name: charactersTable.name })
           .from(charactersTable)

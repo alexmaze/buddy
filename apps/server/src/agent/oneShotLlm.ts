@@ -20,6 +20,7 @@ export interface TextCompletionResult {
    * Provider-reported output token count when available (streamed `usage` chunk or
    * final assistant message), otherwise `null` so callers can keep their estimate.
    */
+  inputTokens?: number | null;
   outputTokens: number | null;
 }
 
@@ -83,7 +84,7 @@ export async function runTextCompletion(
   }
 
   const lastMsg = agent.state.messages[agent.state.messages.length - 1] as
-    | { role?: string; stopReason?: string; errorMessage?: string; usage?: { output?: number } }
+    | { role?: string; stopReason?: string; errorMessage?: string; usage?: { output?: number; input?: number } }
     | undefined;
   if (lastMsg?.role === 'assistant' && lastMsg.stopReason === 'error') {
     throw new Error(lastMsg.errorMessage || '模型调用返回错误');
@@ -97,6 +98,7 @@ export async function runTextCompletion(
   return {
     text: output,
     thinking,
+    inputTokens: lastMsg?.usage?.input ?? null,
     outputTokens: reportedUsage && reportedUsage > 0 ? reportedUsage : null,
   };
 }

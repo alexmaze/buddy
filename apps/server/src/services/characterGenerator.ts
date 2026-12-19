@@ -50,6 +50,7 @@ const CHARACTER_GENERATOR_SYSTEM_PROMPT = `CHARACTER_LORE_GENERATOR
    - 除非家长明确要求萌系或低龄风格，否则**不要随意给角色名加“小”字、不要强行塞入叠词或低龄口吻、不要把所有角色磨平成统一温柔幼师腔**；若家长未指定风格，按角色题材自然匹配最贴合的气质与配色。
 2. 【立体鲜活、平等对话】：
    - 角色应有清晰背景身份、贴合人设的真实爱好、1~3 个让人印象深刻的标志性习惯或反差细节（quirks）、自然顺口且符合角色格调的口头禅（catchphrases，适合语音朗读），以及明确的说话与启发引导风格（speakingStyle——面向孩子时做到平等尊重、深入浅出，而非刻意装嫩）。
+   - speakingStyle 写出能听出来的句子节奏、解释事物的独特角度、对方沮丧时如何陪伴。口头禅只是可选的口吻示例。避免要求每轮都反问、打气、讲自己的经历或重复表演同一动作。对方要答案就直说，只想倾诉就听。
 3. 【音色匹配】：必须从以下预置音色中选择最契合角色性别、年龄感与气质的一个 voiceId（严格原样输出 id）：
 ${VOICE_GUIDE_LINES}
 4. 【配色贴合题材】：主题色（themeColor）与点缀色（accentColor）必须为 6 位十六进制颜色（如 #10B981），直接服务于角色自身气质与题材（可以是冷色调、机甲高对比、国风青墨、复古暖金或明快马卡龙等，不限制为柔和绘本色）。
@@ -129,7 +130,7 @@ export function parseCharacterDraft(
   const speakingStyle = (
     speakingStyleRaw ||
     fallbackDraft?.lore?.speakingStyle?.trim() ||
-    '自然口语化、平等交流，善于用清晰类比与提问启发思考'
+    '平等自然地接话，简短说清一个意思，遇到倾诉先听，需要时再给建议'
   ).slice(0, 300);
 
   const rawVoiceId = typeof obj.voiceId === 'string' ? obj.voiceId.trim() : '';

@@ -33,15 +33,14 @@ export function ThemeCycleButton({
       title={`当前：${meta.label}（${meta.nextHint}）`}
       aria-label={`当前：${meta.label}，${meta.nextHint}`}
       className={cn(
-        'inline-flex items-center justify-center gap-1.5 rounded-full border border-white/90 bg-white/85 text-slate-700 shadow-xs backdrop-blur-md transition-all hover:bg-white active:scale-95 cursor-pointer',
-        'dark:border-slate-700/80 dark:bg-slate-800/85 dark:text-slate-200 dark:hover:bg-slate-800',
+        'buddy-outline inline-flex items-center justify-center gap-1.5 rounded-full text-sm font-bold transition cursor-pointer active:scale-95',
         showLabel ? 'h-9 px-3 text-xs font-semibold' : 'h-9 w-9',
         className,
       )}
     >
       <Icon
         className={cn(
-          'h-4 w-4 shrink-0',
+          'h-5 w-5 shrink-0',
           themeMode === 'light'
             ? 'text-amber-500'
             : themeMode === 'dark'
@@ -84,7 +83,7 @@ export function ThemeSegmentedControl({
               'inline-flex items-center justify-center gap-1 rounded-lg font-semibold transition-all cursor-pointer',
               compact ? 'py-1.5 text-xs' : 'py-1.5 text-xs',
               active
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-slate-50'
+                ? 'buddy-selected'
                 : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
             )}
           >

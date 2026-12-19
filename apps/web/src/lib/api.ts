@@ -1,4 +1,6 @@
 import type {
+  OpeningReview,
+  OpeningSettings,
   AuditMessageDTO,
   AvatarGenerationPreviewDTO,
   AvatarSvgDraft,
@@ -161,6 +163,9 @@ function requestParentJson<T>(
 }
 
 export const api = {
+  openings: (pinToken: string, update?: { settings: OpeningSettings } | { id: string; status: 'approved' | 'rejected' }) =>
+    requestParentJson<OpeningReview>(pinToken, '/api/parent/openings',
+      update ? { method: 'POST', body: JSON.stringify(update) } : {}),
   getAuthStatus: () =>
     requestJson<{ authenticated: boolean; debugPanelEnabled?: boolean }>('/api/auth/me'),
 

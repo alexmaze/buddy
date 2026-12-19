@@ -1,3 +1,4 @@
+import { BuddyWelcome } from '@/components/BuddyBrand';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { PinInputDialog } from '@/components/PinInputDialog';
@@ -73,7 +74,7 @@ function ParentRouteView({
   }
 
   return (
-    <Suspense fallback={<div className="p-8 text-center">正在打开家长控制台…</div>}>
+    <Suspense fallback={<BuddyWelcome>正在打开家长控制台…</BuddyWelcome>}>
       <ParentConsolePage
         pinToken={pinToken}
         onExit={() => {
@@ -223,9 +224,7 @@ export function App() {
 
   if (!authChecked) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#FFFDF7] text-slate-500 dark:bg-[#0F1420] dark:text-slate-400">
-        正在打开小小世界...
-      </div>
+      <BuddyWelcome>正在打开小小世界…</BuddyWelcome>
     );
   }
 
@@ -250,7 +249,7 @@ export function App() {
         <Route
           path="/chat/:slug"
           element={
-            <Suspense fallback={<div className="p-8 text-center">正在连接伙伴…</div>}>
+            <Suspense fallback={<BuddyWelcome>正在连接伙伴…</BuddyWelcome>}>
               <ChildChatPage />
             </Suspense>
           }
@@ -302,7 +301,7 @@ export function App() {
             className={
               debugDock.open && showDebugPanel
                 ? `min-h-0 min-w-0 flex-1 overflow-y-auto ${
-                    debugDock.dock === 'bottom' ? '[&>*]:!min-h-full' : ''
+                    debugDock.dock === 'bottom' ? '[&>.family-console]:h-full!' : ''
                   }`
                 : 'min-w-0 w-full'
             }

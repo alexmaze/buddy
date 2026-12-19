@@ -13,7 +13,7 @@ import {
   CharacterExpressionSchema,
   CharacterModelOverrideSchema,
 } from '@buddy/shared';
-import { and, asc, eq, ne } from 'drizzle-orm';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { safeJsonParse } from '../../agent/oneShotLlm.js';
 import {
@@ -442,6 +442,8 @@ export function registerParentCharacterRoutes(ctx: ParentRouteContext): void {
       const sessionCond = targetChildId
         ? and(eq(sessionsTable.characterId, characterId), eq(sessionsTable.childId, targetChildId))
         : eq(sessionsTable.characterId, characterId);
+      tx.run(sql`DELETE FROM opening_exposures WHERE character_id=${characterId}
+        AND (${targetChildId ?? null} IS NULL OR child_id=${targetChildId ?? null})`);
       deletedSessions = tx.delete(sessionsTable).where(sessionCond).run().changes;
 
       const cardCond = targetChildId

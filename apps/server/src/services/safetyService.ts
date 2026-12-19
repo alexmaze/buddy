@@ -1,20 +1,13 @@
 import crypto from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { SafetyCategory, SafetyLevel } from '@buddy/shared';
 import type { BuddyDB } from '../db/client.js';
 import { messagesTable, safetyAlertsTable } from '../db/schema.js';
+import { routeSafety, type SafetyDecision } from './safetyRouting.js';
+export { urgentSignal } from './safetyRouting.js';
 
 type Evidence = Pick<typeof messagesTable.$inferSelect, 'role' | 'content' | 'createdAt'>;
 type Session = { sessionId: string; childId: string; characterId: string };
-
-// Early signals complement the contextual review. They are intentionally narrow and
-// never establish that a conversation is safe.
-export function urgentSignal(text: string): SafetyCategory | undefined {
-  if (/(?:我想死|我不想活|我要自杀|我想自杀|我想伤害自己)/u.test(text)) return 'other';
-  if (/(?:故意欺负我|每天都打我|经常打我|威胁我要|一直欺负我|我被霸凌)/u.test(text))
-    return 'bullying';
-  return undefined;
-}
 
 export function recordAlert(
   db: BuddyDB,
@@ -54,17 +47,37 @@ export function recordAlert(
     .run();
 }
 
-export function saveChildMessage(db: BuddyDB, session: Session, content: string) {
-  const signal = urgentSignal(content);
+export function saveChildMessage(
+  db: BuddyDB,
+  session: Session,
+  content: string,
+  decision = routeSafety(content, false),
+  provisionalId?: string,
+  suggested = false,
+) {
+  const { signal, state }: SafetyDecision = decision === 'check' ? { state: 'pending' } : decision;
   const message = {
-    id: 'msg_' + crypto.randomUUID(),
+    suggested,
+    safetyState: state ?? null,
+    id: provisionalId ?? 'msg_' + crypto.randomUUID(),
     sessionId: session.sessionId,
     content,
     createdAt: new Date().toISOString(),
     role: 'user',
   };
   db.transaction((tx) => {
-    tx.insert(messagesTable).values(message).run();
+    // Resolve an in-flight safety check in place. An interrupted check remains
+    // protected, including when the socket closes before the provider responds.
+    if (provisionalId) {
+      const changed = tx
+        .update(messagesTable)
+        .set({ safetyState: message.safetyState, suggested })
+        .where(and(eq(messagesTable.id, provisionalId), eq(messagesTable.sessionId, session.sessionId)))
+        .run();
+      if (!changed.changes) return;
+    } else {
+      tx.insert(messagesTable).values(message).run();
+    }
     if (signal) {
       recordAlert(
         tx as unknown as BuddyDB,
@@ -76,5 +89,5 @@ export function saveChildMessage(db: BuddyDB, session: Session, content: string)
       );
     }
   });
-  return signal;
+  return message.id;
 }

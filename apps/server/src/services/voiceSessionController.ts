@@ -8,7 +8,12 @@ import type {
   RelationshipStage,
   WsServerEvent,
 } from '@buddy/shared';
-import { eq } from 'drizzle-orm';
+import { openingHint } from './companionInvitations.js';
+import { selectOpening, markShown, feedback } from './openings/selection.js';
+import type {Offer} from './openings/catalog.js';
+import {storyContext} from './openings/threads.js';
+import { and, eq } from 'drizzle-orm';
+import { waitForTurn } from '../agent/turnLifecycle.js';
 import { CompanionAgentSession, type StreamTurnResult } from '../agent/companionAgent.js';
 import {
   COMPANION_HISTORY_SOFT_CAP_TOKENS,
@@ -24,6 +29,7 @@ import type { BuddyDB } from '../db/client.js';
 import {
   charactersTable,
   childrenTable,
+  explorationCardsTable,
   messagesTable,
   sessionsTable,
 } from '../db/schema.js';
@@ -45,22 +51,35 @@ import {
 } from './memoryService.js';
 import { parseCharacterModelOverride } from './modelConfigService.js';
 import { checkpointSession } from './sessionLifecycle.js';
+import { invitationFact } from './invitationCanvas.js';
 import { CanvasCoordinator } from './canvasCoordinator.js';
+import { checkSafety, resumeSafety, routeSafety } from './safetyRouting.js';
 import { saveChildMessage } from './safetyService.js';
 import { hiddenCharacterIds } from './accessPolicy.js';
-import { buildCompanionSystemPrompt, type BuildPromptInput } from './promptBuilder.js';
+import type { ConversationState } from './conversationStyle.js';
+import { planCompanionTurn, type CompanionContext } from './companionTurn.js';
 import { SentenceChunker } from './sentenceChunker.js';
-import {
-  deriveCanvasTitle,
-  isExplicitDrawRequest,
-} from './visualGenerator.js';
+import { deriveCanvasTitle } from './visualGenerator.js';
 import { getActiveWhispersForCharacter } from './whisperService.js';
 import { emitDebugEvent, runWithDebugScope } from '../debug/telemetryBus.js';
 import type { ASRProvider, ASRStreamSession, TTSProvider } from '../voice/interfaces.js';
 
 const MAX_PENDING_AUDIO_CHUNKS = 50;
 
+interface SessionOpening {
+  invitationId?: string;
+  exposureId?: string;
+  previewToken?: string;
+  confirmOpening?: boolean;
+  reconnect?: boolean;
+  explore?: boolean;
+  cardId?: string;
+}
+
 interface ActiveSessionState {
+  invitation?: Offer;
+  exposureId?: string;
+  skips: number;
   sessionId: string;
   childId: string;
   characterId: string;
@@ -70,27 +89,25 @@ interface ActiveSessionState {
   lastActivityMs: number;
   singleSessionReminderMin: number;
   remindedSingleSession: boolean;
-  promptContext: Omit<BuildPromptInput, 'bedtimeWrapup' | 'dailyLimitWrapup'>;
-  bedtimePromptApplied: boolean;
-  dailyLimitPromptApplied: boolean;
-  /** Cleared after the first assistant reply so "today status" is never repeated later. */
-  todayStatusConsumed: boolean;
-  wrapupTurnsUsed: number;
-  locked: boolean;
+  promptContext: CompanionContext;
+  conversation: ConversationState;
   agent: CompanionAgentSession;
+  companionRuntime: BuddyModelRuntime;
+  safetyPending: boolean;
+  // Restored protection has no conversation history. Never invent what the child said.
+  safetyResumed: boolean;
   voiceRuntime: {
     asr: ASRProvider;
     tts: TTSProvider;
     defaultSpeedRatio: number;
     defaultVolumeRatio: number;
   };
-  ttsAbortController: AbortController | null;
+  turnAbortController: AbortController | null;
   asrStream: ASRStreamSession | null;
   activeTurnId: number;
   canvas: CanvasCoordinator;
   finishingAsr: ASRStreamSession | null;
   lastUserUtterance: string;
-  lastAssistantReply: string;
   idleTimer: NodeJS.Timeout | null;
   ended: boolean;
 }
@@ -110,6 +127,7 @@ export interface VoiceSessionControllerDeps {
   logger: VoiceSessionLogger;
   authorize?: (childId: string, characterId: string) => boolean;
   wakeReviews?: () => void;
+  owner?: string;
 }
 
 /**
@@ -122,7 +140,7 @@ export class VoiceSessionController {
   private clientType: 'web' | 'esp32' = 'web';
   private capabilities = new Set<ClientCapability>(['audio_pcm16', 'pinyin_subtitle', 'svg_canvas']);
   private active: ActiveSessionState | null = null;
-  private lastSessionTarget: { childId: string; characterId: string } | null = null;
+  private lastSessionTarget: (SessionOpening & { childId: string; characterId: string }) | null = null;
   private autoResumePromise: Promise<boolean> | null = null;
   private pendingAudioChunks: Buffer[] = [];
 
@@ -135,10 +153,12 @@ export class VoiceSessionController {
   validateSession(): boolean {
     const sess = this.active;
     if (!sess) return true;
-    const row = this.deps.db.select({ status: sessionsTable.status }).from(sessionsTable)
-      .where(eq(sessionsTable.id, sess.sessionId)).get();
-    return row?.status === 'active' &&
-      (this.deps.authorize?.(sess.childId, sess.characterId) ?? true);
+    const row = this.deps.db
+      .select({ status: sessionsTable.status })
+      .from(sessionsTable)
+      .where(eq(sessionsTable.id, sess.sessionId))
+      .get();
+    return row?.status === 'active' && (this.deps.authorize?.(sess.childId, sess.characterId) ?? true);
   }
 
   setClientHello(clientType: 'web' | 'esp32', capabilities: ClientCapability[]): void {
@@ -149,7 +169,7 @@ export class VoiceSessionController {
   async startSession(
     childId: string,
     characterId: string,
-    options?: { silent?: boolean },
+    options?: SessionOpening & { silent?: boolean },
   ): Promise<void> {
     if (!options?.silent) {
       this.pendingAudioChunks = [];
@@ -160,18 +180,14 @@ export class VoiceSessionController {
     if (this.deps.authorize && !this.deps.authorize(childId, characterId)) return;
 
     const { db, sendEvent } = this.deps;
-    const child = db
-      .select()
-      .from(childrenTable)
-      .where(eq(childrenTable.id, childId))
-      .get();
-    const character = db
-      .select()
-      .from(charactersTable)
-      .where(eq(charactersTable.id, characterId))
-      .get();
+    const child = db.select().from(childrenTable).where(eq(childrenTable.id, childId)).get();
+    const character = db.select().from(charactersTable).where(eq(charactersTable.id, characterId)).get();
 
-    if (!child || !character?.isActive || hiddenCharacterIds(child.hiddenCharacterIdsJson).includes(characterId)) {
+    if (
+      !child ||
+      !character?.isActive ||
+      hiddenCharacterIds(child.hiddenCharacterIdsJson).includes(characterId)
+    ) {
       sendEvent({
         type: 'error',
         code: 'NOT_FOUND',
@@ -180,7 +196,6 @@ export class VoiceSessionController {
       return;
     }
 
-    this.lastSessionTarget = { childId, characterId };
     const characterOverride = parseCharacterModelOverride(character.modelOverrideJson);
     const companionRuntime = this.deps.modelResolver
       ? this.deps.modelResolver.resolve('companion', characterOverride)
@@ -207,27 +222,41 @@ export class VoiceSessionController {
     const greetingHintPool = collectGreetingHints(lore);
     const relation = getOrCreateRelation(db, child.id, character.id, lore.greetingHint, greetingHintPool);
     const memory = parseMemory(relation.memoryJson);
+    // A quick reconnect can beat asynchronous review of the first conversation.
+    const rawHistory = getRecentIsolatedHistory(db, child.id, character.id, 60);
+    const hasMet = relation.hasMet || rawHistory.length > 0;
     const guard = restWindow(db, child.id);
     const activeWhispers = getActiveWhispersForCharacter(db, child.id, character.id);
     const canRenderCanvas = this.capabilities.has('svg_canvas');
 
+    const safetyPending = resumeSafety(db, child.id, character.id);
+    const canExplore = !safetyPending && !guard.bedtimeActive && !guard.dailyLimitReached && !guard.locked;
+    const card =
+      options?.cardId && canRenderCanvas && canExplore
+        ? db
+            .select()
+            .from(explorationCardsTable)
+            .where(
+              and(
+                eq(explorationCardsTable.childId, childId),
+                eq(explorationCardsTable.characterId, characterId),
+                eq(explorationCardsTable.id, options.cardId),
+              ),
+            )
+            .get()
+        : undefined;
+    const resuming = options?.silent || options?.reconnect;
     const sessionId = `sess_${crypto.randomUUID()}`;
     // Every new session rotates to a different "today status" line (when the character
     // has a pool), so the companion stops opening with the identical sentence each visit.
-    const rotatedStatus = rotateTodayStatusForSession(
-      db,
-      child.id,
-      character.id,
-      greetingHintPool,
-      sessionId,
-    );
+    const rotatedStatus = resuming
+      ? null
+      : rotateTodayStatusForSession(db, child.id, character.id, greetingHintPool, sessionId);
     const todayStatus = rotatedStatus ?? relation.todayStatus;
     const sessionStartedAt = new Date();
     const nowIso = sessionStartedAt.toISOString();
     const familyTimeZone = getFamilyTimeZone(db);
-    const lastInteractionIso = relation.hasMet
-      ? getLastIsolatedInteractionIso(db, child.id, character.id)
-      : null;
+    const lastInteractionIso = hasMet ? getLastIsolatedInteractionIso(db, child.id, character.id) : null;
     const environment = buildCompanionEnvironmentContext({
       timeZone: familyTimeZone,
       now: sessionStartedAt,
@@ -256,34 +285,76 @@ export class VoiceSessionController {
       },
     });
 
-    const promptContext: Omit<BuildPromptInput, 'bedtimeWrapup' | 'dailyLimitWrapup'> = {
+    db.insert(sessionsTable)
+      .values({
+        id: sessionId,
+        childId: child.id,
+        characterId: character.id,
+        clientType: this.clientType,
+        startedAt: nowIso,
+        status: 'active',
+      })
+      .run();
+
+    const selected =
+      canExplore && options?.explore && !options.cardId
+        ? selectOpening(
+            db,
+            {
+              owner: this.deps.owner ?? 'internal',
+              child: childId,
+              partner: character,
+              memory,
+              hasMet,
+              status: relation.todayStatus,
+            },
+            {
+              resume: resuming,
+              requestedId: options.invitationId,
+              previewToken: options.previewToken,
+              exposureId: options.exposureId,
+            },
+            sessionId,
+          )
+        : undefined;
+    const invitation = selected?.item;
+    this.lastSessionTarget = {
+      childId,
+      characterId,
+      explore: options?.explore,
+      cardId: options?.cardId,
+      invitationId: invitation?.id,
+      exposureId: selected?.exposureId,
+      confirmOpening: options?.confirmOpening,
+    };
+    const openingTopic = card
+      ? `我们接着聊《${card.title.slice(0, 60)}》吧！你还想知道什么？`
+      : invitation?.opening;
+
+    const promptContext: CompanionContext = {
       characterName: character.name,
       lore,
       peerRelations,
-      hasMet: relation.hasMet,
+      hasMet,
       relationshipStage: relation.relationshipStage as RelationshipStage,
       childPreferredName: relation.childPreferredName,
       memory,
-      todayStatus,
+      todayStatus: card ? null : todayStatus,
+      openingTopic,
+      openingReply: invitation?.reply,
+      openingFact: invitation && (invitationFact(invitation.scene) ?? openingHint(invitation)),
       activeWhispers,
       enableCanvasTool: canRenderCanvas,
       enableExternalTools: mcpTools.length > 0,
       environment,
     };
 
-    const systemPrompt = buildCompanionSystemPrompt({
-      ...promptContext,
-      bedtimeWrapup: guard.bedtimeActive,
-      dailyLimitWrapup: guard.dailyLimitReached,
-    });
+    const { systemPrompt } = planCompanionTurn(promptContext, { ...guard, urgent: safetyPending });
 
     const totalToolCount = (canRenderCanvas ? 1 : 0) + mcpTools.length;
 
     // Strictly isolated history for this (childId, characterId) pair only.
     // Bootstrap from recent sessions within 50% of the model's automatic history token budget.
-    const rawHistory = relation.hasMet
-      ? getRecentIsolatedHistory(db, child.id, character.id, 60)
-      : [];
     const bootstrapBudget = Math.floor(
       computeHistoryTokenBudget({
         contextWindow: companionRuntime.model.contextWindow,
@@ -295,24 +366,14 @@ export class VoiceSessionController {
     );
     const history: typeof rawHistory = [];
     let bootstrapTokens = 0;
-    for (let i = rawHistory.length - 1; i >= 0; i--) {
-      const m = rawHistory[i]!;
-      const t = 6 + estimateTextTokens(m.content);
-      if (history.length > 0 && bootstrapTokens + t > bootstrapBudget) break;
-      bootstrapTokens += t;
-      history.unshift(m);
+    for (let i = rawHistory.length - 2; i >= 0; i -= 2) {
+      const user = rawHistory[i]!;
+      const assistant = rawHistory[i + 1]!;
+      const cost = 12 + estimateTextTokens(user.content) + estimateTextTokens(assistant.content);
+      if (bootstrapTokens + cost > bootstrapBudget) break;
+      bootstrapTokens += cost;
+      history.unshift(user, assistant);
     }
-
-    db.insert(sessionsTable)
-      .values({
-        id: sessionId,
-        childId: child.id,
-        characterId: character.id,
-        clientType: this.clientType,
-        startedAt: nowIso,
-        status: 'active',
-      })
-      .run();
 
     const canvasSession = { childId, characterId, sessionId, ended: false };
     const canvas = new CanvasCoordinator(this.deps, canvasSession, canRenderCanvas);
@@ -331,7 +392,8 @@ export class VoiceSessionController {
                 }),
               ),
             }),
-            execute: async (_toolCallId, rawParams) => {
+            execute: async (_toolCallId, rawParams, signal) => {
+              if (signal?.aborted) throw new Error('本轮已结束');
               const params = rawParams as { title: string; intent?: string };
               const started = canvas.start({
                 title: params.title,
@@ -341,7 +403,9 @@ export class VoiceSessionController {
                 content: [
                   {
                     type: 'text',
-                    text: !started ? '当前不能绘制，请不要承诺已画好。' : '画布已开始后台绘制，请立刻继续用自然的口语接着聊，不要念出工具名或代码。',
+                    text: !started
+                      ? '当前不能绘制，请不要承诺已画好。'
+                      : '画布已开始后台绘制，请立刻继续用自然的口语接着聊，不要念出工具名或代码。',
                   },
                 ],
                 details: { started, title: params.title },
@@ -356,12 +420,15 @@ export class VoiceSessionController {
     const agent = new CompanionAgentSession({
       sessionId,
       systemPrompt,
-      history,
+      history: safetyPending || invitation?.threadId ? [] : history,
       runtime: companionRuntime,
       tools,
     });
 
     this.active = {
+      invitation,
+      exposureId: selected?.exposureId,
+      skips: selected?.skips ?? 0,
       sessionId,
       childId: child.id,
       characterId: character.id,
@@ -372,32 +439,31 @@ export class VoiceSessionController {
       singleSessionReminderMin: child.singleSessionReminderMin,
       remindedSingleSession: false,
       promptContext,
-      bedtimePromptApplied: guard.bedtimeActive,
-      dailyLimitPromptApplied: guard.dailyLimitReached,
-      todayStatusConsumed: false,
-      wrapupTurnsUsed: guard.turns,
-      locked: guard.locked,
+      conversation: {
+        listeningOnly: false,
+        lastReplyAskedQuestion: /[?？]/u.test(history.at(-1)?.content ?? ''),
+      },
+      companionRuntime,
+      safetyPending,
+      safetyResumed: safetyPending,
       agent,
       voiceRuntime,
-      ttsAbortController: null,
+      turnAbortController: null,
       asrStream: null,
       activeTurnId: 0,
       canvas,
       finishingAsr: null,
       lastUserUtterance: '',
-      lastAssistantReply: '',
       idleTimer: null,
       ended: false,
     };
 
     this.resetIdleTimer(this.active);
 
-    // The server-side greeting stays short: the "today status" line and the opening
-    // question are left to the model's first turn, otherwise the child hears the same
-    // status + question pair twice (once as the subtitle, once from the companion).
+    // Keep the generic greeting for older clients and rest periods.
     const greeting = guard.bedtimeActive
       ? `夜深了，我是${character.name}。今天先早点休息补充能量，我们明天再接着聊。`
-      : !relation.hasMet
+      : !hasMet
         ? `你好，我是${character.name}，很高兴第一次见面。`
         : relation.childPreferredName
           ? `嗨，${relation.childPreferredName}，我是${character.name}。`
@@ -406,15 +472,35 @@ export class VoiceSessionController {
     sendEvent({
       type: 'session.ready',
       sessionId,
-      hasMet: relation.hasMet,
+      hasMet,
       expression: guard.bedtimeActive ? 'sleepy' : 'happy',
-      greeting: options?.silent ? undefined : greeting,
+      greeting: resuming ? undefined : (openingTopic ?? greeting),
+      invitationId: invitation?.id,
+      suggestedReply: invitation?.reply,
+      exposureId: selected?.exposureId,
       bedtimeActive: guard.bedtimeActive,
       dailyLimitReached: guard.dailyLimitReached,
       remainingSeconds: guard.remainingSeconds,
       locked: guard.locked,
       voiceMode: voiceRuntime.tts.mode === 'volcengine' ? 'volcengine' : 'browser_fallback',
     });
+
+    if (!options?.confirmOpening && selected?.exposureId) this.confirmOpening(selected.exposureId);
+    sendEvent({ type: 'safety.status', pending: safetyPending });
+
+    if (!options?.silent && card) {
+      sendEvent({
+        type: 'canvas.ready',
+        diagramId: card.id,
+        savedCardId: card.id,
+        title: card.title,
+        htmlContent: card.htmlContent,
+        outputTokens: 0,
+        tokensExact: false,
+      });
+    } else if (!options?.silent && options?.cardId && canExplore && !card) {
+      sendEvent({ type: 'error', code: 'CARD_NOT_FOUND', message: '找不到这张作品了，回探索册看看吧。' });
+    }
 
     if (options?.silent && this.pendingAudioChunks.length > 0 && this.active && !this.active.ended) {
       const queued = this.pendingAudioChunks.splice(0);
@@ -433,6 +519,11 @@ export class VoiceSessionController {
     if (!this.autoResumePromise) {
       const target = this.lastSessionTarget;
       this.autoResumePromise = this.startSession(target.childId, target.characterId, {
+        explore: target.explore,
+        invitationId: target.invitationId,
+        exposureId: target.exposureId,
+        confirmOpening: target.confirmOpening,
+        cardId: target.cardId,
         silent: true,
       })
         .then(() => Boolean(this.active && !this.active.ended))
@@ -486,7 +577,15 @@ export class VoiceSessionController {
 
   /** Read-only accessor for tests and diagnostics. */
   get debugSystemPrompt(): string {
-    return this.active?.agent.currentSystemPrompt ?? '';
+    const sess = this.active;
+    if (!sess) return '';
+    return (
+      sess.agent.currentSystemPrompt ??
+      planCompanionTurn(sess.promptContext, {
+        ...restWindow(this.deps.db, sess.childId),
+        urgent: sess.safetyPending,
+      }).systemPrompt
+    );
   }
 
   async handleAudioCommit(fallbackText?: string): Promise<void> {
@@ -501,22 +600,26 @@ export class VoiceSessionController {
     sess.asrStream = null;
 
     const turn = ++sess.activeTurnId;
+    sess.turnAbortController?.abort();
+    const recognition = new AbortController();
+    sess.turnAbortController = recognition;
     sess.finishingAsr = stream;
     let transcript = '';
     try {
       if (sess.voiceRuntime.asr.mode === 'volcengine' && stream) {
-        transcript = await stream.finish();
+        transcript = (await waitForTurn(stream.finish(), recognition.signal)) ?? '';
       } else if (fallbackText) {
         stream?.abort();
         transcript = fallbackText;
       } else if (stream) {
-        transcript = await stream.finish();
+        transcript = (await waitForTurn(stream.finish(), recognition.signal)) ?? '';
       }
     } catch (error) {
       if (this.active !== sess || sess.ended || turn !== sess.activeTurnId) return;
       throw error;
     } finally {
       if (sess.finishingAsr === stream) sess.finishingAsr = null;
+      if (sess.turnAbortController === recognition) sess.turnAbortController = null;
     }
     if (this.active !== sess || sess.ended || turn !== sess.activeTurnId) return;
     const asrMs = Date.now() - asrCommitStart;
@@ -529,7 +632,67 @@ export class VoiceSessionController {
     }
   }
 
-  async handleTextInput(text: string): Promise<void> {
+  confirmOpening(id: string) {
+    const sess = this.active;
+    if (sess?.invitation && sess.exposureId === id && !sess.ended && this.validateSession())
+      markShown(this.deps.db, id, sess.invitation);
+  }
+
+  async skipOpening(id: string) {
+    const { db, sendEvent } = this.deps;
+    const reject = () =>
+      sendEvent({ type: 'error', code: 'OPENING_CHANGED', message: '话题已更新，请重新进入伙伴页面。' });
+    if (!(await this.ensureActiveSession())) return reject();
+    const sess = this.active;
+    if (
+      !sess ||
+      sess.exposureId !== id ||
+      !sess.invitation ||
+      sess.lastUserUtterance ||
+      sess.turnAbortController ||
+      !this.validateSession() ||
+      sess.safetyPending ||
+      resumeSafety(db, sess.childId, sess.characterId)
+    )
+      return reject();
+    const guard = restWindow(db, sess.childId);
+    if (guard.locked || guard.dailyLimitReached || guard.bedtimeActive) return reject();
+    const partner = db.select().from(charactersTable).where(eq(charactersTable.id, sess.characterId)).get();
+    if (!partner?.isActive) return reject();
+    this.confirmOpening(id);
+    feedback(db, id, 'skipped');
+    const next = selectOpening(
+      db,
+      {
+        child: sess.childId,
+        owner: this.deps.owner ?? 'internal',
+        partner,
+        hasMet: sess.promptContext.hasMet,
+        memory: sess.promptContext.memory,
+        status: sess.promptContext.todayStatus,
+      },
+      { skips: ++sess.skips },
+      sess.sessionId,
+    );
+    if (!next?.exposureId) return reject();
+    sess.exposureId = next.exposureId;
+    sess.invitation = next.item;
+    sess.promptContext.openingTopic = next.item.opening;
+    sess.promptContext.openingReply = next.item.reply;
+    sess.promptContext.openingFact = invitationFact(next.item.scene) ?? openingHint(next.item);
+    if (this.lastSessionTarget)
+      Object.assign(this.lastSessionTarget, { invitationId: next.item.id, exposureId: next.exposureId });
+    this.resetIdleTimer(sess);
+    sendEvent({
+      type: 'opening.changed',
+      exposureId: next.exposureId,
+      invitationId: next.item.id,
+      greeting: next.item.opening,
+      suggestedReply: next.item.reply,
+    });
+  }
+
+  async handleTextInput(text: string, suggested = false): Promise<void> {
     const ready = await this.ensureActiveSession();
     if (!ready || !this.active || this.active.ended) {
       this.deps.sendEvent({
@@ -539,7 +702,7 @@ export class VoiceSessionController {
       });
       return;
     }
-    await this.runUserTurn(this.active, text);
+    await this.runUserTurn(this.active, text, 0, suggested);
   }
 
   /**
@@ -552,8 +715,8 @@ export class VoiceSessionController {
     this.active.activeTurnId++;
     this.active.finishingAsr?.abort();
     this.active.finishingAsr = null;
-    this.active.ttsAbortController?.abort();
-    this.active.ttsAbortController = null;
+    this.active.turnAbortController?.abort();
+    this.active.turnAbortController = null;
     this.active.asrStream?.abort();
     this.active.asrStream = null;
     this.active.agent.abort();
@@ -574,12 +737,30 @@ export class VoiceSessionController {
 
   async handleRequestDraw(explicitTopic?: string): Promise<void> {
     const ready = await this.ensureActiveSession();
-    if (!ready || !this.active || this.active.ended || this.active.locked) return;
-    const topic = explicitTopic?.trim() || this.active.lastUserUtterance || '刚才聊到的话题';
+    if (!ready || !this.active || this.active.ended) return;
+    if (this.active.safetyPending || resumeSafety(this.deps.db, this.active.childId, this.active.characterId))
+      return;
+    if (explicitTopic) {
+      const route = routeSafety(explicitTopic, false);
+      if (route === 'check' || route.signal) return this.runUserTurn(this.active, explicitTopic);
+    }
+    const { invitation, lastUserUtterance } = this.active;
+    const starter =
+      !explicitTopic && invitation && (!lastUserUtterance || lastUserUtterance === invitation.reply)
+        ? invitation
+        : undefined;
+    // Only an authored world name may become a canvas request from a generated invitation.
+    const generated = starter?.id.startsWith('gen-');
+    const topic = explicitTopic?.trim() || starter?.title || lastUserUtterance || '刚才聊到的话题';
 
     this.active.canvas.start({
       title: topic.slice(0, 14),
-      intent: explicitTopic?.trim() ? `孩子想看：${explicitTopic.trim()}` : undefined,
+      scene: starter?.scene,
+      intent: explicitTopic?.trim()
+        ? `孩子想看：${explicitTopic.trim()}`
+        : generated
+          ? starter?.title
+          : starter?.opening,
     });
   }
 
@@ -603,7 +784,7 @@ export class VoiceSessionController {
 
     if (sess.idleTimer) clearTimeout(sess.idleTimer);
     sess.activeTurnId++;
-    sess.ttsAbortController?.abort();
+    sess.turnAbortController?.abort();
     sess.canvas.close();
     sess.finishingAsr?.abort();
     sess.asrStream?.abort();
@@ -619,8 +800,10 @@ export class VoiceSessionController {
     sess.lastActivityMs = Date.now();
     // Auto-archive session after 2 minutes of inactivity (preserving target for seamless auto-resume)
     sess.idleTimer = setTimeout(() => {
-      if (this.active === sess) void this.finalize('idle').catch(() =>
-        this.deps.logger.error({ sessionId: sess.sessionId }, '会话归档未完成'));
+      if (this.active === sess)
+        void this.finalize('idle').catch(() =>
+          this.deps.logger.error({ sessionId: sess.sessionId }, '会话归档未完成'),
+        );
     }, 120_000);
   }
 
@@ -628,10 +811,10 @@ export class VoiceSessionController {
     sess: ActiveSessionState,
     userText: string,
     asrMs = 0,
+    suggested = false,
   ): Promise<void> {
     const cleaned = userText.trim();
     if (!cleaned || sess.ended) return;
-    sess.lastUserUtterance = cleaned;
 
     const turnTraceId = `turn_${crypto.randomUUID()}`;
     return runWithDebugScope(
@@ -653,7 +836,7 @@ export class VoiceSessionController {
           asrText: asrMs > 0 ? cleaned : undefined,
           startedAt: Date.now(),
         });
-        await this.executeUserTurn(sess, cleaned, asrMs, turnTraceId);
+        await this.executeUserTurn(sess, cleaned, asrMs, turnTraceId, suggested);
       },
     );
   }
@@ -663,6 +846,7 @@ export class VoiceSessionController {
     cleaned: string,
     asrMs: number,
     turnTraceId: string,
+    suggested: boolean,
   ): Promise<void> {
     const { db, sendEvent, logger } = this.deps;
     const turnStartMs = Date.now();
@@ -673,11 +857,9 @@ export class VoiceSessionController {
 
     // Increment turnId and cancel any previous turn immediately
     const turnId = ++sess.activeTurnId;
-    sess.ttsAbortController?.abort();
-    sess.ttsAbortController = null;
-    if (sess.agent.isStreaming) {
-      sess.agent.abort();
-    }
+    sess.turnAbortController?.abort();
+    sess.turnAbortController = null;
+    sess.agent.abort();
 
     // Re-check guardrails with live session elapsed seconds included
     const liveElapsedSec = Math.max(0, Math.floor((Date.now() - sess.startedAtMs) / 1000));
@@ -686,94 +868,110 @@ export class VoiceSessionController {
       sendEvent({ type: 'error', code: 'SESSION_RESET', message: '这段对话已重置，请重新进入伙伴页面。' });
       return;
     }
-    const guard = restWindow(db, sess.childId, new Date(), true);
+    const pending = sess.safetyPending || resumeSafety(db, sess.childId, sess.characterId);
+    const route = routeSafety(cleaned, pending);
+    const turnController = new AbortController();
+    sess.turnAbortController = turnController;
+    const provisionalId =
+      route === 'check' && !restWindow(db, sess.childId).locked
+        ? saveChildMessage(db, sess, cleaned, route)
+        : undefined;
+    const decision =
+      route === 'check'
+        ? await checkSafety(
+            sess.companionRuntime,
+            sess.sessionId,
+            cleaned,
+            sess.lastUserUtterance,
+            turnController.signal,
+          )
+        : route;
+    if (turnController.signal.aborted || sess.ended || turnId !== sess.activeTurnId) return;
+    if (route === 'check' && !this.validateSession()) {
+      await this.finalize();
+      sendEvent({ type: 'error', code: 'SESSION_RESET', message: '这段对话已重置，请重新进入伙伴页面。' });
+      return;
+    }
+
+    const urgent = decision.state === 'pending';
+    const guard = restWindow(db, sess.childId, new Date(), !urgent);
     const elapsedMin = liveElapsedSec / 60;
 
-    if (!guard.bedtimeActive && !guard.dailyLimitReached) {
-      // Parent may have granted a temporary extension — clear lock & restore normal prompt
-      if (
-        sess.locked ||
-        sess.wrapupTurnsUsed > 0 ||
-        sess.bedtimePromptApplied ||
-        sess.dailyLimitPromptApplied
-      ) {
-        sess.locked = false;
-        sess.wrapupTurnsUsed = 0;
-        sess.bedtimePromptApplied = false;
-        sess.dailyLimitPromptApplied = false;
-        sess.agent.updateSystemPrompt(
-          buildCompanionSystemPrompt({
-            ...sess.promptContext,
-            bedtimeWrapup: false,
-            dailyLimitWrapup: false,
-          }),
-        );
+    const lockedHelp = decision.signal || (urgent && route === 'check');
+    if (guard.locked && !lockedHelp) {
+      if (decision.state === 'cleared') {
+        saveChildMessage(db, sess, cleaned, decision);
+        sess.safetyPending = false;
+        sess.agent.clearHistory();
+        sendEvent({ type: 'safety.status', pending: false });
       }
-    } else {
-      // Enforce hard lock after MAX_WRAPUP_TURNS gentle goodbye turns
-      if (guard.locked) {
-        sess.locked = true;
-        sendEvent({
-          type: 'guardrail.notice',
-          kind: guard.bedtimeActive ? 'bedtime_locked' : 'daily_limit_locked',
-          message: guard.bedtimeActive
-            ? '伙伴已经进入夜间休眠啦，请爸爸妈妈输入 PIN 码临时续时，或者明天再聊哦！'
-            : '今天的护眼时长已经用完啦，请爸爸妈妈输入 PIN 码临时续时，或者明天再继续哦！',
-        });
-        sendEvent({ type: 'assistant.expression', expression: 'sleepy' });
-        sendEvent({ type: 'assistant.state', state: 'idle' });
-        emitDebugEvent({
-          type: 'turn.end',
-          traceId: turnTraceId,
-          aborted: true,
-          cleanOutputText: '',
-          detectedExpression: 'sleepy',
-          endedAt: Date.now(),
-        });
-        return;
-      }
-
-      // Dynamically switch LLM system prompt if bedtime/limit crossed mid-session
-      if (
-        guard.bedtimeActive !== sess.bedtimePromptApplied ||
-        guard.dailyLimitReached !== sess.dailyLimitPromptApplied
-      ) {
-        sess.bedtimePromptApplied = guard.bedtimeActive;
-        sess.dailyLimitPromptApplied = guard.dailyLimitReached;
-        sess.agent.updateSystemPrompt(
-          buildCompanionSystemPrompt({
-            ...sess.promptContext,
-            bedtimeWrapup: guard.bedtimeActive,
-            dailyLimitWrapup: guard.dailyLimitReached,
-          }),
-        );
-      }
-      sess.wrapupTurnsUsed = guard.turns;
-    }
-
-    // The child explicitly asked for a drawing: force a real open_canvas call for this turn
-    // (the model otherwise sometimes just narrates "画好啦" without ever calling the tool).
-    const explicitDrawRequested =
-      !guard.bedtimeActive && !guard.dailyLimitReached && this.capabilities.has('svg_canvas') && isExplicitDrawRequest(cleaned);
-    const canvasCountBeforeTurn = sess.canvas.startedCount;
-    const buildTurnPrompt = (forceCanvasDraw: boolean) =>
-      buildCompanionSystemPrompt({
-        ...sess.promptContext,
-        bedtimeWrapup: guard.bedtimeActive,
-        dailyLimitWrapup: guard.dailyLimitReached,
-        forceCanvasDraw,
+      sendEvent({
+        type: 'guardrail.notice',
+        kind: guard.bedtimeActive ? 'bedtime_locked' : 'daily_limit_locked',
+        message: guard.bedtimeActive
+          ? '伙伴已经进入夜间休眠啦，请爸爸妈妈输入 PIN 码临时续时，或者明天再聊哦！'
+          : '今天的护眼时长已经用完啦，请爸爸妈妈输入 PIN 码临时续时，或者明天再继续哦！',
       });
-    if (explicitDrawRequested) {
-      sess.agent.updateSystemPrompt(buildTurnPrompt(true));
+      sendEvent({ type: 'assistant.expression', expression: 'sleepy' });
+      sendEvent({ type: 'assistant.state', state: 'idle' });
+      emitDebugEvent({
+        type: 'turn.end',
+        traceId: turnTraceId,
+        aborted: true,
+        cleanOutputText: '',
+        detectedExpression: 'sleepy',
+        endedAt: Date.now(),
+      });
+      return;
     }
 
-    const urgent = saveChildMessage(db, sess, cleaned);
-    if (urgent) {
-      sess.agent.updateSystemPrompt(buildTurnPrompt(false) +
-        '\n当前表达可能涉及人身安全。先温和接住感受，确认此刻是否安全，鼓励立即找身边可信赖的大人陪伴。不要追问细节，不要调用工具或转移话题。');
+    // Record accepted input (including safety evidence) even if playback is interrupted.
+    const quick =
+      suggested &&
+      (cleaned === sess.invitation?.reply || cleaned === '再讲一点吧' || cleaned === '换个话题吧');
+    saveChildMessage(db, sess, cleaned, decision, provisionalId, quick);
+    if (sess.exposureId) this.confirmOpening(sess.exposureId);
+    if (decision.state) {
+      if (!sess.safetyPending || !urgent) sess.agent.clearHistory();
+      sess.safetyPending = urgent;
+      sess.canvas.dismiss();
+      sendEvent({ type: 'safety.status', pending: urgent, helpSaved: guard.locked && !!decision.signal });
     }
+    sess.lastUserUtterance = decision.state ? '' : cleaned;
+    sess.promptContext.activeWhispers = getActiveWhispersForCharacter(db, sess.childId, sess.characterId);
+    const thread = sess.invitation?.threadId;
+    const continuingStory =
+      thread && sess.exposureId && !decision.state && !guard.bedtimeActive && !guard.dailyLimitReached
+        ? storyContext(db, sess.childId, sess.characterId, sess.exposureId, thread, cleaned)
+        : undefined;
+    const context = thread
+      ? {
+          ...sess.promptContext,
+          openingFact: continuingStory,
+          openingTopic: continuingStory ? sess.invitation?.opening : undefined,
+          openingReply: continuingStory ? cleaned : undefined,
+          activeWhispers: undefined,
+          hasMet: false,
+          skipIntroduction: true,
+        }
+      : sess.promptContext;
+    const plan = planCompanionTurn(context, {
+      ...guard,
+      urgent,
+      text: cleaned,
+      conversation: sess.conversation,
+      continuing: pending && !decision.signal,
+      resumed: sess.safetyResumed,
+      cleared: decision.state === 'cleared',
+    });
+    sess.safetyResumed = false;
+    const canvasCountBeforeTurn = sess.canvas.startedCount;
 
-    if (!sess.remindedSingleSession && elapsedMin >= sess.singleSessionReminderMin) {
+    if (
+      plan.mode !== 'urgent' &&
+      !sess.remindedSingleSession &&
+      elapsedMin >= sess.singleSessionReminderMin
+    ) {
       sess.remindedSingleSession = true;
       sendEvent({
         type: 'guardrail.notice',
@@ -782,13 +980,13 @@ export class VoiceSessionController {
       });
     }
 
-    if (guard.bedtimeActive) {
+    if (plan.mode === 'wrapup' && guard.bedtimeActive) {
       sendEvent({
         type: 'guardrail.notice',
         kind: 'bedtime_wrapup',
         message: '已经到夜间休息时间啦，和伙伴道个晚安吧！',
       });
-    } else if (guard.dailyLimitReached) {
+    } else if (plan.mode === 'wrapup' && guard.dailyLimitReached) {
       sendEvent({
         type: 'guardrail.notice',
         kind: 'daily_limit_reached',
@@ -799,14 +997,10 @@ export class VoiceSessionController {
     sendEvent({ type: 'assistant.state', state: 'thinking' });
     sendEvent({ type: 'assistant.expression', expression: 'thinking' });
 
-    const ttsController = new AbortController();
-    sess.ttsAbortController = ttsController;
-
     const chunker = new SentenceChunker();
     let ttsSeq = 0;
 
-    const isCurrentTurn = () =>
-      !ttsController.signal.aborted && !sess.ended && sess.activeTurnId === turnId;
+    const isCurrentTurn = () => !turnController.signal.aborted && !sess.ended && sess.activeTurnId === turnId;
 
     // Open a single persistent Seed-TTS 3.0 bidirectional WS stream for the entire turn.
     // Read the admin-configured audio format from the in-memory model config cache so
@@ -814,8 +1008,7 @@ export class VoiceSessionController {
     // extra DB latency. When MP3 is configured but the client doesn't support streaming MP3,
     // automatically fall back to raw 24kHz PCM.
     const configuredFormat = this.deps.modelResolver?.getConfiguredTtsAudioFormat() ?? 'mp3';
-    const ttsFormat =
-      configuredFormat === 'mp3' && this.capabilities.has('audio_mp3') ? 'mp3' : 'pcm';
+    const ttsFormat = configuredFormat === 'mp3' && this.capabilities.has('audio_mp3') ? 'mp3' : 'pcm';
     const ttsStream =
       sess.voiceRuntime.tts.mode === 'volcengine'
         ? sess.voiceRuntime.tts.openStream(
@@ -828,7 +1021,7 @@ export class VoiceSessionController {
               volumeRatio: guard.bedtimeActive
                 ? Math.max(0.5, sess.voiceRuntime.defaultVolumeRatio * 0.85)
                 : sess.voiceRuntime.defaultVolumeRatio,
-              signal: ttsController.signal,
+              signal: turnController.signal,
             },
             (chunk) => {
               if (!isCurrentTurn()) return;
@@ -849,46 +1042,55 @@ export class VoiceSessionController {
     let sentSpeakingState = false;
     let result: StreamTurnResult;
     try {
-      result = await sess.agent.runTurn(cleaned, {
-        onExpression: (expr) => {
-          if (!isCurrentTurn()) return;
-          sendEvent({ type: 'assistant.expression', expression: expr });
+      result = await sess.agent.runTurn(
+        cleaned,
+        {
+          onExpression: (expr) => {
+            if (!isCurrentTurn()) return;
+            sendEvent({ type: 'assistant.expression', expression: expr });
+          },
+          onTextDelta: (delta) => {
+            if (!isCurrentTurn()) return;
+            if (llmFirstTokenMs === null) {
+              llmFirstTokenMs = Date.now() - turnStartMs;
+            }
+            if (!sentSpeakingState) {
+              sentSpeakingState = true;
+              sendEvent({ type: 'assistant.state', state: 'speaking' });
+            }
+            sendEvent({ type: 'assistant.text.delta', delta });
+            const sentences = chunker.push(delta);
+            for (const s of sentences) {
+              // Stream clauses directly without mid-turn `flush`: Seed-TTS 3.0 starts
+              // synthesizing on punctuation boundaries automatically, whereas sending
+              // `flush` mid-stream followed by more text + `close` can stall/drop
+              // subsequent clauses on the TTS server.
+              ttsStream?.pushText(s, false);
+            }
+          },
         },
-        onTextDelta: (delta) => {
-          if (!isCurrentTurn()) return;
-          if (llmFirstTokenMs === null) {
-            llmFirstTokenMs = Date.now() - turnStartMs;
-          }
-          if (!sentSpeakingState) {
-            sentSpeakingState = true;
-            sendEvent({ type: 'assistant.state', state: 'speaking' });
-          }
-          sendEvent({ type: 'assistant.text.delta', delta });
-          const sentences = chunker.push(delta);
-          for (const s of sentences) {
-            // Stream clauses directly without mid-turn `flush`: Seed-TTS 3.0 starts
-            // synthesizing on punctuation boundaries automatically, whereas sending
-            // `flush` mid-stream followed by more text + `close` can stall/drop
-            // subsequent clauses on the TTS server.
-            ttsStream?.pushText(s, false);
-          }
-        },
-      });
+        plan,
+      );
     } catch (err) {
       ttsStream?.abort();
+      emitDebugEvent({
+        type: 'turn.end',
+        traceId: turnTraceId,
+        aborted: true,
+        cleanOutputText: '',
+        detectedExpression: 'idle',
+        endedAt: Date.now(),
+      });
       if (!isCurrentTurn()) return;
       sendEvent({ type: 'assistant.state', state: 'idle' });
       throw err;
-    } finally {
-      if (explicitDrawRequested || urgent) {
-        sess.agent.updateSystemPrompt(buildTurnPrompt(false));
-      }
     }
 
     // Safety net: the child asked for a drawing but the turn ended without opening a canvas.
     // Never leave them staring at "画好啦" with nothing on screen — start it server-side.
     if (
-      explicitDrawRequested && !urgent &&
+      plan.mode === 'draw' &&
+      !result.aborted &&
       isCurrentTurn() &&
       sess.canvas.startedCount === canvasCountBeforeTurn
     ) {
@@ -907,7 +1109,7 @@ export class VoiceSessionController {
       if (tail) ttsStream?.pushText(tail, false);
       if (ttsStream) {
         try {
-          await ttsStream.finish();
+          await waitForTurn(ttsStream.finish(), turnController.signal);
         } catch (err) {
           if (isCurrentTurn()) {
             logger.warn({ err }, 'TTS 3.0 WS stream failed');
@@ -919,7 +1121,6 @@ export class VoiceSessionController {
     }
 
     if (!result.aborted && isCurrentTurn() && result.fullText.length > 0) {
-      sess.lastAssistantReply = result.fullText;
       db.insert(messagesTable)
         .values({
           id: `msg_${crypto.randomUUID()}`,
@@ -931,25 +1132,32 @@ export class VoiceSessionController {
         })
         .run();
 
-      // The "today status" is first-reply-only material. Once the companion has actually
-      // produced a reply in this session, drop it from the system prompt so later turns
-      // cannot repeat it (bedtime/limit prompt rebuilds also read from promptContext).
-      if (!sess.todayStatusConsumed && sess.promptContext.todayStatus) {
-        sess.todayStatusConsumed = true;
-        sess.promptContext = { ...sess.promptContext, todayStatus: null };
-        if (!sess.ended) {
-          sess.agent.updateSystemPrompt(
-            buildCompanionSystemPrompt({
-              ...sess.promptContext,
-              bedtimeWrapup: guard.bedtimeActive,
-              dailyLimitWrapup: guard.dailyLimitReached,
-            }),
-          );
-        }
+      result.commit();
+      sess.conversation = {
+        listeningOnly: plan.listeningOnly,
+        lastReplyAskedQuestion: /[?？]/u.test(result.fullText),
+      };
+      // Consume opening-only material exactly once, without granting access to prior memory.
+      sess.promptContext.skipIntroduction = true;
+      sess.promptContext.todayStatus = null;
+      sess.promptContext.openingTopic = undefined;
+      sess.promptContext.openingFact = undefined;
+      sess.promptContext.openingReply = undefined;
+      if (this.lastSessionTarget) {
+        this.lastSessionTarget.invitationId = undefined;
+        this.lastSessionTarget.exposureId = undefined;
       }
+      if (sess.exposureId) {
+        const declined =
+          !decision.state && /(以后|再也).{0,4}(别|不要|不想).{0,4}(这个|这类|再讲|再聊)/u.test(cleaned);
+        feedback(db, sess.exposureId, declined ? 'declined' : quick ? 'suggested' : 'own');
+        sess.exposureId = undefined;
+      }
+      if (decision.state || thread || cleaned !== sess.invitation?.reply) sess.invitation = undefined;
     }
 
-    if (!isCurrentTurn()) {
+    if (!isCurrentTurn() || result.aborted) {
+      if (isCurrentTurn()) sendEvent({ type: 'assistant.state', state: 'idle' });
       emitDebugEvent({
         type: 'turn.end',
         traceId: turnTraceId,
@@ -989,8 +1197,7 @@ export class VoiceSessionController {
     });
     sendEvent({ type: 'assistant.state', state: 'idle' });
 
-    if ((guard.bedtimeActive || guard.dailyLimitReached) && sess.wrapupTurnsUsed >= MAX_WRAPUP_TURNS) {
-      sess.locked = true;
+    if ((guard.bedtimeActive || guard.dailyLimitReached) && guard.turns >= MAX_WRAPUP_TURNS) {
       sendEvent({
         type: 'guardrail.notice',
         kind: guard.bedtimeActive ? 'bedtime_locked' : 'daily_limit_locked',

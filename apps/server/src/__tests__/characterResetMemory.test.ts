@@ -1,3 +1,4 @@
+import { catalog, version } from '../services/openings/catalog.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -90,6 +91,32 @@ describe('Character Memory Reset (First-Meet Mode)', () => {
       headers: { cookie, 'x-parent-pin-token': pinToken },
     };
   }
+
+  it('keeps generated questions private until PIN review, supports withdrawal and independent switches', async () => {
+    const { ctx, headers } = await bootApp();
+    const { db, sqlite } = ctx.dbHandle;
+    const ch = db.select().from(charactersTable).get()!;
+    const url = '/api/parent/openings';
+    const update = (payload: object) => ctx.app.inject({ method: 'POST', url, headers, payload });
+    const visible = () => catalog(db, ch, Date.now()).some(item => item.id === 'gen-trial');
+    sqlite.prepare(`INSERT INTO opening_candidates(id,character_id,version,direction,topic,activity,question,
+      opening,reply,fingerprint,created_at,expires_at) VALUES('gen-trial',?,?,'book/idea-4','book','接一句',
+      '月亮图书馆','一本书里藏着一轮小月亮。','打开看看！','test',?,?)`)
+      .run(ch.id, version(ch), Date.now(), Date.now() + 60_000);
+    expect((await ctx.app.inject({ url, headers: { cookie: headers.cookie } })).statusCode).toBe(403);
+    expect(visible()).toBe(false);
+    const initial = (await ctx.app.inject({ url, headers })).json();
+    expect(initial.settings.generation).toBe(false);
+    expect(initial.drafts[0].status).toBe('pending');
+    expect((await update({ id: 'gen-trial', status: 'approved', opening: 'new' })).statusCode).toBe(400);
+    expect((await update({ id: 'gen-trial', status: 'approved' })).statusCode).toBe(200);
+    expect(visible()).toBe(true);
+    expect((await update({ id: 'gen-trial', status: 'rejected' })).statusCode).toBe(200);
+    expect(visible()).toBe(false);
+    expect((await update({ id: 'gen-trial', status: 'approved' })).statusCode).toBe(409);
+    const settings = { generation: false, rotation: true, continuation: false };
+    expect((await update({ settings })).json().settings).toEqual(settings);
+  });
 
   it('rejects unauthenticated reset and returns 404 for unknown character', async () => {
     const { ctx, headers } = await bootApp();

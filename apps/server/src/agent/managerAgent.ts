@@ -1,14 +1,14 @@
+import { boundedToolLoop } from './toolLoop.js';
 import crypto from 'node:crypto';
 import { Agent, type AgentTool } from '@mariozechner/pi-agent-core';
 import { Type } from '@mariozechner/pi-ai';
 import type {
   CharacterLore,
-  CharacterMemory,
   ManagerMessageDTO,
   ManagerToolActionDTO,
   PeerRelation,
 } from '@buddy/shared';
-import { and, asc, desc, eq, gt, lt, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, lt, ne, or, count, inArray } from 'drizzle-orm';
 import {
   clearManagerCompactionCheckpoint,
   getManagerCompactionCheckpoint,
@@ -41,7 +41,7 @@ const MANAGER_SYSTEM_PROMPT = `你是「角色管理者 AI」——面向家长�
 
 核心职责与行为准则：
 1. 【数据核实优先】：当家长询问孩子近期情绪变化、科普兴趣、各角色互动与人设、悄悄话进展、安全告警或防沉迷时长状态时，按需调用对应只读工具（get_child_overview、list_characters、get_character_detail、list_whispers、list_safety_alerts、get_child_settings）查询真实数据后再作答，绝不凭空编造。
-2. 【严守树洞隐私边界】：默认不向家长复述或编造未触发告警的原始逐字聊天记录。若家长直接追问“孩子具体和某个角色说了什么原话”，请温和说明为保护孩子对树洞的信任默认不展示逐字对话，先提供宏观摘要与情绪洞察；同时告知若因排查 AI 质量/科普幻觉需要，可在家长控制台的会话记录中通过二次确认进入「原始记录质检」查看。
+2. 【隐私与数据范围】只提供概括性的主题、情绪趋势与安全提醒，不复述或推测孩子原话，不提供逐字记录、调试入口或查看方法。只使用工具返回的事实。sessionCount 和 effectiveTurns 仅表示已复盘部分。unreviewedSessions 表示已有互动尚无摘要，不推断未互动，不猜测未复盘内容。
 3. 【悄悄话自动软化润色】：
    - 当家长表达引导诉求（例如“让奥特曼催他赶紧写作业别磨蹭”“大家这周多提醒他早点睡”）时，若涉及指定角色且不确定准确名称，可先调用 list_characters 核对。
    - 调用 create_whisper 前，请自动将家长直白或偏说教的指令**润色转化为非说教、正向、孩子易接受的软性引导目标**（例如把“催他写作业别磨蹭”润色为“在聊到学习或时间安排时，自然鼓励孩子体验专注完成任务后的成就感，建立先完成再痛快玩的节奏”），然后直接创建使其立刻生效。
@@ -140,6 +140,14 @@ function safeJsonParse<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
+function unreviewedCounts(db: BuddyDB, childId: string) {
+  const rows = db.select({ id: sessionsTable.characterId, n: count() }).from(sessionsTable)
+    .where(and(eq(sessionsTable.childId, childId),
+      inArray(sessionsTable.status, ['pending', 'summarizing', 'failed'])))
+    .groupBy(sessionsTable.characterId).all();
+  return new Map(rows.map((row) => [row.id, row.n]));
+}
+
 function buildCharactersListSnapshot(db: BuddyDB, childId: string) {
   const characters = db
     .select()
@@ -151,6 +159,7 @@ function buildCharactersListSnapshot(db: BuddyDB, childId: string) {
     .from(childCharacterRelationsTable)
     .where(eq(childCharacterRelationsTable.childId, childId))
     .all();
+  const unreviewed = unreviewedCounts(db, childId);
   const relMap = new Map(relations.map((r) => [r.characterId, r]));
 
   return characters.map((c) => {
@@ -166,6 +175,7 @@ function buildCharactersListSnapshot(db: BuddyDB, childId: string) {
       favoriteTopics: lore.favoriteTopics ?? [],
       voiceProvider: c.voiceProvider,
       voiceId: c.voiceId,
+      unreviewedSessions: unreviewed.get(c.id) ?? 0,
       relation: rel
         ? {
             hasMet: rel.hasMet,
@@ -219,7 +229,6 @@ function buildCharacterDetailSnapshot(db: BuddyDB, childId: string, characterQue
     )
     .get();
 
-  const memory = safeJsonParse<Partial<CharacterMemory>>(rel?.memoryJson, {});
   const cards = db
     .select({
       id: explorationCardsTable.id,
@@ -249,23 +258,13 @@ function buildCharacterDetailSnapshot(db: BuddyDB, childId: string, characterQue
       voiceId: found.voiceId,
       lore,
       peerRelations,
+      unreviewedSessions: unreviewedCounts(db, childId).get(found.id) ?? 0,
       relation: rel
         ? {
             hasMet: rel.hasMet,
             relationshipStage: rel.relationshipStage,
             sessionCount: rel.sessionCount,
             effectiveTurns: rel.effectiveTurns,
-            childPreferredName: rel.childPreferredName,
-            todayStatus: rel.todayStatus,
-            todayStatusDate: rel.todayStatusDate,
-            memory: {
-              likes: memory.likes ?? [],
-              dislikes: memory.dislikes ?? [],
-              insideJokes: memory.insideJokes ?? [],
-              promises: memory.promises ?? [],
-              exploredTopics: memory.exploredTopics ?? [],
-              recentHighlights: memory.recentHighlights ?? [],
-            },
           }
         : null,
       recentExplorationCards: cards.map((c) => ({
@@ -300,7 +299,6 @@ function buildSafetyAlertsSnapshot(db: BuddyDB, childId: string, onlyUnresolved 
     summary: r.summary,
     isResolved: r.isResolved,
     createdAt: r.createdAt,
-    excerpts: safeJsonParse<Array<{ role: string; content: string }>>(r.excerptJson, []),
   }));
 }
 
@@ -329,6 +327,7 @@ function buildChildOverviewSnapshot(db: BuddyDB, childId: string) {
   const characters = db.select().from(charactersTable).all();
   const charMap = new Map(characters.map((c) => [c.id, c.name]));
 
+  const unreviewed = unreviewedCounts(db, childId);
   const relations = db
     .select()
     .from(childCharacterRelationsTable)
@@ -337,7 +336,8 @@ function buildChildOverviewSnapshot(db: BuddyDB, childId: string) {
     .map((r) => ({
       characterId: r.characterId,
       characterName: charMap.get(r.characterId) ?? r.characterId,
-      hasMet: r.hasMet,
+      hasMet: r.hasMet || unreviewed.has(r.characterId),
+      unreviewedSessions: unreviewed.get(r.characterId) ?? 0,
       relationshipStage: r.relationshipStage,
       sessionCount: r.sessionCount,
       effectiveTurns: r.effectiveTurns,
@@ -557,7 +557,7 @@ export async function runManagerChatTurn(
       name: 'get_child_overview',
       label: '获取孩子近期成长概览',
       description:
-        '查询孩子近期的情绪摘要、各角色关系阶段、探索卡片和可用角色列表（不含未告警原始原话）。',
+        '查询孩子近期的情绪摘要、各角色关系阶段、探索卡片和可用角色列表（不含原始对话）。',
       parameters: Type.Object({}),
       execute: async () => {
         const overview = buildChildOverviewSnapshot(db, childId);
@@ -689,7 +689,7 @@ export async function runManagerChatTurn(
       name: 'get_character_detail',
       label: '查询角色详情',
       description:
-        '查询指定角色的完整设定（身份、性格、爱好、小习惯、口头禅、说话风格、擅长话题、语音配置、伙伴间关系）以及该角色与孩子的专属互动记忆与探索卡片。',
+        '查询指定角色的完整设定（身份、性格、爱好、小习惯、口头禅、说话风格、擅长话题、语音配置、伙伴间关系）以及该角色与孩子的互动统计与探索卡片。',
       parameters: Type.Object({
         characterQuery: Type.String({
           description: '角色名称、slug 或 ID（支持模糊匹配，例如 奥特曼、doraemon）',
@@ -714,7 +714,7 @@ export async function runManagerChatTurn(
       name: 'list_safety_alerts',
       label: '查询安全告警',
       description:
-        '查询孩子近期的高敏心理与安全告警记录（含未处理/已处理状态、摘要与触发上下文片段）。',
+        '查询孩子近期的高敏心理与安全告警记录（含未处理/已处理状态与摘要）。',
       parameters: Type.Object({
         onlyUnresolved: Type.Optional(
           Type.Boolean({ description: '是否仅查询未处理告警，默认 false' }),
@@ -911,7 +911,8 @@ export async function runManagerChatTurn(
       tools,
       messages: initialMessages,
     },
-    streamFn: runtime.streamFn,
+    ...boundedToolLoop(runtime.streamFn, 'manager'),
+    toolExecution: 'sequential',
     getApiKey: runtime.getApiKey,
     transformContext: createTokenBudgetTransformContext({
       contextWindow: runtime.model.contextWindow,

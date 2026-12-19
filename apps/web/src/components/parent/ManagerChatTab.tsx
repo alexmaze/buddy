@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { useTheme } from '@/contexts/ThemeContext';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
@@ -219,7 +218,6 @@ export function ManagerChatTab({
   childName,
   onWhispersChanged,
 }: ManagerChatTabProps) {
-  const { isDark } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
   const [messages, setMessages] = useState<ManagerMessageDTO[]>([]);
@@ -388,23 +386,14 @@ export function ManagerChatTab({
       className={cn(
         'flex min-h-0 flex-1 flex-col overflow-hidden backdrop-blur-md',
         isFullscreen
-          ? 'fixed inset-0 z-50 rounded-none border-0 shadow-none'
-          : 'rounded-3xl border border-white/90 bg-white/80 shadow-[0_10px_35px_rgb(15,23,42,0.055)] dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_35px_rgb(0,0,0,0.3)]',
+          ? 'fixed inset-0 z-50 bg-[var(--paper)]'
+          : 'buddy-panel',
       )}
-      style={
-        isFullscreen
-          ? {
-              background: isDark
-                ? 'radial-gradient(circle at 18% 6%, rgba(245,158,11,0.12) 0%, transparent 45%), radial-gradient(circle at 86% 12%, rgba(56,189,248,0.12) 0%, transparent 45%), #0F1420'
-                : 'radial-gradient(circle at 18% 6%, #FEF3C755 0%, transparent 45%), radial-gradient(circle at 86% 12%, #E0F2FE66 0%, transparent 45%), #FDFBF7',
-            }
-          : undefined
-      }
     >
       {/* Agent Chat Header */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/60 bg-white/75 px-4 py-3 backdrop-blur-md sm:px-5 dark:border-slate-800 dark:bg-slate-900/75">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-sky-400 to-sky-500 text-white shadow-sm shadow-sky-400/30 ring-2 ring-white dark:ring-slate-800">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full buddy-selected shadow-sm shadow-amber-400/30 ring-2 ring-white dark:ring-slate-800">
             <Bot className="h-5 w-5" />
           </div>
           <div className="min-w-0">
@@ -455,7 +444,7 @@ export function ManagerChatTab({
 
       {/* Scrollable Message Viewport powered by use-stick-to-bottom */}
       <StickToBottom
-        className="relative flex min-h-0 flex-1 flex-col overflow-y-auto bg-gradient-to-b from-amber-50/25 via-transparent to-sky-50/20 dark:from-amber-500/5 dark:via-transparent dark:to-sky-500/5"
+        className="relative flex min-h-0 flex-1 flex-col overflow-y-auto family-chat-log"
         resize="smooth"
         initial="instant"
       >
@@ -475,7 +464,7 @@ export function ManagerChatTab({
                   aria-hidden="true"
                   className="pointer-events-none absolute -inset-3 rounded-full bg-sky-300/25 blur-xl dark:bg-sky-500/20"
                 />
-                <div className="relative flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-b from-sky-400 to-sky-500 text-white shadow-lg shadow-sky-400/30 ring-4 ring-white dark:ring-slate-800">
+                <div className="relative flex h-16 w-16 items-center justify-center rounded-full buddy-selected shadow-lg shadow-amber-400/30 ring-4 ring-white dark:ring-slate-800">
                   <Bot className="h-8 w-8" />
                 </div>
               </div>
@@ -515,7 +504,7 @@ export function ManagerChatTab({
                       'mt-0.5 hidden h-8 w-8 shrink-0 items-center justify-center rounded-full shadow-xs ring-2 ring-white sm:flex dark:ring-slate-800',
                       isParent
                         ? 'bg-slate-900 text-white dark:bg-slate-700 dark:text-slate-100'
-                        : 'bg-gradient-to-b from-sky-400 to-sky-500 text-white',
+                        : 'buddy-selected',
                     )}
                   >
                     {isParent ? <User className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
@@ -546,7 +535,7 @@ export function ManagerChatTab({
                       className={cn(
                         'w-full px-4 py-3 sm:px-4.5',
                         isParent
-                          ? 'rounded-3xl rounded-tr-lg bg-slate-900 text-sm leading-relaxed whitespace-pre-wrap break-words text-white shadow-sm dark:border dark:border-slate-600/50 dark:bg-slate-700/90 dark:text-slate-50'
+                          ? 'rounded-3xl rounded-tr-lg bg-[var(--sky)] text-sm leading-relaxed whitespace-pre-wrap break-words shadow-sm'
                           : 'rounded-3xl rounded-tl-lg border border-white/90 bg-white/90 shadow-xs backdrop-blur-sm dark:border-slate-700/70 dark:bg-slate-800/85',
                       )}
                     >
@@ -566,7 +555,7 @@ export function ManagerChatTab({
 
           {sending && (
             <div className="flex items-center gap-2.5">
-              <div className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-b from-sky-400 to-sky-500 text-white shadow-xs ring-2 ring-white sm:flex dark:ring-slate-800">
+              <div className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-full buddy-selected shadow-xs ring-2 ring-white sm:flex dark:ring-slate-800">
                 <Bot className="h-4 w-4" />
               </div>
               <div className="inline-flex items-center gap-2 rounded-full border border-white/90 bg-white/90 px-4 py-2 text-xs font-semibold text-slate-600 shadow-xs backdrop-blur-sm dark:border-slate-700/70 dark:bg-slate-800/85 dark:text-slate-300">

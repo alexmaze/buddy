@@ -1,3 +1,4 @@
+import { OpeningLibrary } from './OpeningLibrary';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CHARACTER_VOICE_PRESETS,
@@ -71,7 +72,7 @@ const AI_REFINE_PRESETS = [
   '把外貌说明改成科幻机甲或硬朗动漫画风',
 ];
 
-function splitList(raw: string, pattern = /[、,，]/): string[] {
+function splitList(raw: string, pattern = /、/): string[] {
   return raw
     .split(pattern)
     .map((s) => s.trim())
@@ -351,7 +352,7 @@ export function CharacterWorkshopTab({
       personality: splitList(personality),
       hobbies: splitList(hobbies),
       quirks: splitList(quirks),
-      catchphrases: splitList(catchphrases, /[/、,，]/),
+      catchphrases: splitList(catchphrases, /[/／]/),
       speakingStyle: speakingStyle.trim() || '平等自然、口语化表达',
       favoriteTopics: splitList(favoriteTopics),
       themeColor,
@@ -421,7 +422,7 @@ export function CharacterWorkshopTab({
         personality: splitList(personality),
         hobbies: splitList(hobbies),
         quirks: splitList(quirks),
-        catchphrases: splitList(catchphrases, /[/、,，]/),
+        catchphrases: splitList(catchphrases, /[/／]/),
         speakingStyle: speakingStyle.trim() || '平等自然、口语化表达',
         favoriteTopics: favoriteTopicsList.length > 0 ? favoriteTopicsList : ['日常生活', '趣味科普'],
         themeColor,
@@ -569,6 +570,7 @@ export function CharacterWorkshopTab({
         </Button>
       </div>
 
+      <OpeningLibrary pinToken={pinToken} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {characters.map((ch) => (
           <Card key={ch.id} className={!ch.isActive ? 'opacity-60' : ''}>

@@ -12,7 +12,6 @@ import type {
 } from '@buddy/shared';
 import { and, asc, count, inArray, desc, eq, gt, gte, lt, ne, or } from 'drizzle-orm';
 import { z } from 'zod';
-import { safeJsonParse } from '../../agent/oneShotLlm.js';
 import type { BuddyDB } from '../../db/client.js';
 import {
   charactersTable,
@@ -87,6 +86,8 @@ function querySessionSummariesPage(
 
 export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
   const { app, db, modelResolver, debugController, pinGuard } = ctx;
+
+  const debugPanelAvailable = ctx.config.nodeEnv !== 'production' || ctx.config.allowParentDebug === true;
 
   app.get('/api/parent/dashboard', pinGuard, async (request, reply) => {
     const { childId } = (request.query as { childId?: string }) ?? {};
@@ -210,7 +211,8 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
       recentSummariesNextCursor: firstSummaryPage.nextCursor,
       unresolvedAlertCount: unresolvedAlertsByChild[childRow.id] ?? 0,
       unresolvedAlertsByChild,
-      debugPanelEnabled: Boolean(debugController?.isEnabled()),
+      debugPanelAvailable,
+      debugPanelEnabled: debugPanelAvailable && Boolean(debugController?.isEnabled()),
       aiMode: {
         llmMode: companionRuntime.mode,
         asrMode: voiceRuntime.asr.mode,
@@ -240,6 +242,7 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
   });
 
   app.put('/api/parent/debug-panel', pinGuard, async (request, reply) => {
+    if (!debugPanelAvailable) return reply.status(404).send({ error: 'NOT_FOUND' });
     const body = z.object({ enabled: z.boolean() }).safeParse(request.body);
     if (!body.success) {
       return reply.status(400).send({ error: 'INVALID_PAYLOAD' });
@@ -300,7 +303,7 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
       severity: r.severity as 'attention' | 'high_risk',
       category: r.category as SafetyCategory,
       summary: r.summary,
-      excerpts: r.severity === 'high_risk' ? safeJsonParse(r.excerptJson, []) : [],
+      excerpts: [],
       isResolved: r.isResolved,
       createdAt: r.createdAt,
     }));
@@ -321,7 +324,11 @@ export function registerParentDashboardRoutes(ctx: ParentRouteContext): void {
    * 2-step confirmed Audit Mode endpoint: allows parent to inspect raw session transcript
    * for AI quality auditing / hallucination debugging.
    */
-  app.get('/api/parent/audit/sessions/:sessionId/messages', pinGuard, async (request) => {
+  app.get('/api/parent/audit/sessions/:sessionId/messages', pinGuard, async (request, reply) => {
+    if (!debugPanelAvailable || !debugController?.isEnabled()) {
+      return reply.status(404).send({ error: 'NOT_FOUND' });
+    }
+    reply.header('Cache-Control', 'no-store');
     const { sessionId } = request.params as { sessionId: string };
     const query = (request.query as { limit?: string; cursor?: string }) ?? {};
     const limit = parseLimit(query.limit, 50, 200);

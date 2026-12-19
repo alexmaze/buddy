@@ -92,16 +92,16 @@ export function DialogContent({
         }}
         className={cn(
           isScoped
-            ? 'pointer-events-auto absolute left-1/2 top-1/2 w-[92%] max-w-lg max-h-[92%] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-white/90 bg-white/95 p-6 text-slate-900 shadow-2xl shadow-slate-900/12 backdrop-blur-lg focus:outline-none dark:border-slate-700/80 dark:bg-slate-900/95 dark:text-slate-100 dark:shadow-black/50'
-            : 'fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-lg max-h-[92vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-3xl border border-white/90 bg-white/95 p-6 text-slate-900 shadow-2xl shadow-slate-900/12 backdrop-blur-lg focus:outline-none dark:border-slate-700/80 dark:bg-slate-900/95 dark:text-slate-100 dark:shadow-black/50',
+            ? 'pointer-events-auto absolute left-1/2 top-1/2 w-[92%] max-w-lg max-h-[92%] overflow-y-auto -translate-x-1/2 -translate-y-1/2 buddy-panel buddy-dialog p-6 focus:outline-none'
+            : 'fixed left-1/2 top-1/2 z-50 w-[92vw] max-w-lg max-h-[92vh] overflow-y-auto -translate-x-1/2 -translate-y-1/2 buddy-panel buddy-dialog p-6 focus:outline-none',
           className,
         )}
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute right-4 top-4 rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer">
+        <DialogPrimitive.Close className="absolute right-3 top-3 rounded-full bg-slate-100 p-2.5 text-slate-600 dark:bg-slate-800 dark:text-slate-200 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-700 cursor-pointer">
           <X className="h-4 w-4" />
-          <span className="sr-only">Close</span>
+          <span className="sr-only">关闭</span>
         </DialogPrimitive.Close>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
@@ -109,7 +109,7 @@ export function DialogContent({
 }
 
 export function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('mb-4 flex flex-col gap-1', className)} {...props} />;
+  return <div className={cn('mb-4 flex flex-col gap-1 pr-8', className)} {...props} />;
 }
 
 export function DialogTitle({

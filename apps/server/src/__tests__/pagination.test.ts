@@ -286,6 +286,10 @@ describe('Cursor Pagination across Child & Parent APIs', () => {
         .run();
     }
 
+    await ctx.app.inject({
+      method: 'PUT', url: '/api/parent/debug-panel', payload: { enabled: true },
+      headers: { cookie, 'x-parent-pin-token': pinToken },
+    });
     const m1Res = await ctx.app.inject({
       method: 'GET',
       url: '/api/parent/audit/sessions/sess_audit/messages?limit=5',

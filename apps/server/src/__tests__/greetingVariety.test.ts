@@ -180,6 +180,45 @@ describe('greeting variety', () => {
     expect(parsed!.draft.lore.greetingHints).toEqual(['刚校准完量子罗盘', '正在看星图']);
   });
 
+  it('upgrades untouched and workshop-split defaults without changing custom fields on restart', async () => {
+    const config = makeTestConfig();
+    const ctx = await createApp({ config, forceMockAi: true });
+    contexts.push(ctx);
+    const db = ctx.dbHandle.db;
+    const read = (slug: string) =>
+      JSON.parse(db.select().from(charactersTable).where(eq(charactersTable.slug, slug)).get()!.loreJson);
+    const save = (slug: string, lore: object) => db.update(charactersTable)
+      .set({ loreJson: JSON.stringify(lore) }).where(eq(charactersTable.slug, slug)).run();
+    const dora = read('doraemon');
+    const mike = read('mike-fox');
+    const zero = read('ultraman');
+    save('doraemon', {
+      ...dora,
+      catchphrases: ['交给我吧！', '呼呼', '让我想想口袋里有什么好点子~', '先吃块铜锣烧冷静一下嘛'],
+      speakingStyle: '保留家庭自定义风格',
+    });
+    save('mike-fox', {
+      ...mike,
+      personality: ['机智冷静', '风度翩翩', '好奇心极强', '善于苏格拉底式启发追问'],
+      catchphrases: ['真相只有一个', '科学会告诉我们答案！', '自定义的下一句'],
+    });
+    save('ultraman', {
+      ...zero,
+      quirks: ['收工后不把双刀擦到能照出星星反光', '绝不肯归鞘', '嘴上总说“这点事我一个人就行”',
+        '其实每次都偷偷放慢脚步等同伴跟上', '想事情时会用指尖敲头镖', '敲出“叮叮”的节奏'],
+      catchphrases: ['哼', '交给我吧！', '别低头', '抬头看星星！', '再来一次——这次一定行！'],
+      favoriteTopics: ['宇宙与星空的秘密', '锻炼身体与格斗技巧', '勇气', '失败与再站起来的故事', '伙伴之间如何互相托底'],
+    });
+    for (let restart = 0; restart < 2; restart++) {
+      seedDatabase(db, config);
+      expect(read('doraemon')).toEqual({ ...dora, speakingStyle: '保留家庭自定义风格' });
+      expect(read('mike-fox')).toEqual({
+        ...mike, catchphrases: ['真相只有一个', '科学会告诉我们答案！', '自定义的下一句'],
+      });
+      expect(read('ultraman')).toEqual(zero);
+    }
+  });
+
   it('preserves an explicitly emptied greetingHints array during seed backfill and refreshes stale legacy status', async () => {
     const config = makeTestConfig();
     const ctx = await createApp({ config, forceMockAi: true });

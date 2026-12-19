@@ -43,7 +43,7 @@ export interface CanvasGenerationResult {
 }
 
 const EXPLICIT_DRAW_REQUEST_RE =
-  /(帮我|给我|替我|请你?|麻烦你?|想让你|想看你)?画(给我|出来|一下|一[个只张条幅朵颗台辆艘座顶间片把份群]|个|张|只|条|幅)|做个图|做张图/;
+  /(帮我|给我|替我|请你?|麻烦你?|想让你|想看你)?画(给我|出来|一下|一[个只张条幅朵颗台辆艘座顶间片把份群]|个|张|只|条|幅)|做个图|做张图|(?:帮我|给我|请|顺便|再|也|并|故事)配(?:一?张|个)?图/;
 
 /**
  * Conservative detector for "the child explicitly asked for a drawing". Only used to nudge

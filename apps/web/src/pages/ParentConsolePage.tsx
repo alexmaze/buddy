@@ -1,4 +1,5 @@
-import { lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { BuddyBrand, BuddyWelcome } from '@/components/BuddyBrand';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   CHILD_AVATAR_PRESETS,
@@ -561,7 +562,7 @@ export function ParentConsolePage({
     setLoadingMoreAudit(false);
     setAuditError(null);
   }, []);
-  useEffect(clearAudit, [selectedChildId, clearAudit]);
+  useEffect(clearAudit, [selectedChildId, debugEnabled, clearAudit]);
 
   const handleConfirmAudit = async () => {
     if (!auditConfirmSessionId) return;
@@ -610,16 +611,12 @@ export function ParentConsolePage({
   };
 
   if (loading && !dashboard) {
-    return (
-      <div className="bg-buddy-console flex min-h-dvh items-center justify-center text-sm font-medium text-slate-500 dark:text-slate-400">
-        正在加载家长控制台...
-      </div>
-    );
+    return <BuddyWelcome>正在加载家长控制台…</BuddyWelcome>;
   }
 
   if (!dashboard) {
     return (
-      <div className="bg-buddy-console flex min-h-dvh flex-col items-center justify-center gap-3 px-4 text-center text-slate-600 dark:text-slate-300">
+      <div className="buddy-hub buddy-surface flex flex-col items-center justify-center gap-3 px-4 text-center text-slate-600 dark:text-slate-300">
         <p className="text-sm">{loadError || '家长控制台数据暂未加载'}</p>
         <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={() => void loadAll()}>
           重新加载
@@ -631,6 +628,8 @@ export function ParentConsolePage({
   const usedMin = Math.round(dashboard.child.todayUsedSeconds / 60);
   const totalSessions7d = dashboard.emotionBarometer.reduce((s, d) => s + d.sessionCount, 0);
   const totalMinutes7d = dashboard.emotionBarometer.reduce((s, d) => s + d.totalMinutes, 0);
+  // Very short sessions can round to zero minutes. Show the count in that case.
+  const showSessionCount = totalSessions7d > 0 && totalMinutes7d === 0;
   const otherChildrenWithAlerts = dashboard.children.filter(
     (c) => c.id !== dashboard.child.id && (dashboard.unresolvedAlertsByChild?.[c.id] ?? 0) > 0,
   );
@@ -673,20 +672,22 @@ export function ParentConsolePage({
     { id: 'system', label: '系统与安全', icon: Settings },
   ];
 
+  const tabLoading = (
+    <div className="buddy-panel flex items-center justify-center gap-2 py-12 text-sm" role="status">
+      <Loader2 className="size-5 animate-spin text-amber-500" />
+      正在打开{TAB_META[activeTab].title}…
+    </div>
+  );
+
   const renderSidebarContent = () => (
-    <div className="flex h-full flex-col bg-white/80 backdrop-blur-lg dark:bg-slate-900/85">
+    <div className="family-sidebar flex h-full flex-col">
       {/* Sidebar Brand Header */}
       <div className="flex h-15 shrink-0 items-center justify-between border-b border-slate-200/60 px-4 dark:border-slate-800">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-900 shadow-sm shadow-amber-400/30 ring-2 ring-white dark:ring-slate-800">
-            <Sparkles className="h-4 w-4" />
-          </div>
-          <span className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-slate-100">家长控制台</span>
-        </div>
+        <BuddyBrand label="家长控制台" />
         <button
           type="button"
           onClick={() => setMobileNavOpen(false)}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100/80 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 md:hidden cursor-pointer"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100/80 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200 family-mobile cursor-pointer"
           aria-label="关闭导航菜单"
         >
           <X className="h-4 w-4" />
@@ -694,10 +695,10 @@ export function ParentConsolePage({
       </div>
 
       {/* Scrollable Navigation Groups */}
-      <div className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+      <div className="family-nav flex-1 space-y-5 overflow-y-auto px-3 py-4">
         {/* Group 1: Child Management */}
         <div className="space-y-2">
-          <div className="px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          <div className="px-2.5 text-xs font-bold tracking-wider text-[var(--muted)]">
             孩子管理
           </div>
 
@@ -804,17 +805,10 @@ export function ParentConsolePage({
                   key={item.id}
                   type="button"
                   onClick={() => handleNavigateTab(item.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-2xl px-3 py-2.5 text-sm font-medium transition-all cursor-pointer ${
-                    active
-                      ? 'bg-slate-900 font-semibold text-white shadow-sm dark:bg-amber-400 dark:text-slate-950'
-                      : 'text-slate-600 hover:bg-white/90 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-slate-100'
-                  }`}
+                  aria-current={active ? 'page' : undefined}
+                  className="family-nav-item"
                 >
-                  <Icon
-                    className={`h-4 w-4 shrink-0 ${
-                      active ? 'text-amber-300 dark:text-slate-950' : 'text-slate-400'
-                    }`}
-                  />
+                  <Icon size={18} />
                   <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
                   {item.badge !== undefined && (
                     <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[11px] font-bold text-white">
@@ -825,7 +819,7 @@ export function ParentConsolePage({
                     <span
                       className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
                         active
-                          ? 'bg-rose-500/25 text-rose-200 dark:bg-slate-950/15 dark:text-slate-900'
+                          ? 'bg-rose-500/20 text-rose-900'
                           : 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300'
                       }`}
                     >
@@ -843,7 +837,7 @@ export function ParentConsolePage({
 
         {/* Group 2: Family & System (Global) */}
         <div className="space-y-1.5">
-          <div className="px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+          <div className="px-2.5 text-xs font-bold tracking-wider text-[var(--muted)]">
             家庭与系统
           </div>
           <nav className="space-y-1" aria-label="家庭与系统导航">
@@ -855,17 +849,10 @@ export function ParentConsolePage({
                   key={item.id}
                   type="button"
                   onClick={() => handleNavigateTab(item.id)}
-                  className={`flex w-full items-center gap-2.5 rounded-2xl px-3 py-2.5 text-sm font-medium transition-all cursor-pointer ${
-                    active
-                      ? 'bg-slate-900 font-semibold text-white shadow-sm dark:bg-amber-400 dark:text-slate-950'
-                      : 'text-slate-600 hover:bg-white/90 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-slate-100'
-                  }`}
+                  aria-current={active ? 'page' : undefined}
+                  className="family-nav-item"
                 >
-                  <Icon
-                    className={`h-4 w-4 shrink-0 ${
-                      active ? 'text-amber-300 dark:text-slate-950' : 'text-slate-400'
-                    }`}
-                  />
+                  <Icon size={18} />
                   <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>
                 </button>
               );
@@ -880,7 +867,7 @@ export function ParentConsolePage({
         <button
           type="button"
           onClick={onExit}
-          className="flex h-9 w-full items-center justify-center gap-2 rounded-full border border-white/90 bg-white/90 px-3 text-xs font-semibold text-slate-700 shadow-xs transition-all hover:bg-white active:scale-[0.98] dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+          className="buddy-outline flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-full text-sm font-bold"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           返回孩子界面
@@ -890,15 +877,15 @@ export function ParentConsolePage({
   );
 
   return (
-    <div className="bg-buddy-console flex h-dvh w-full max-w-full overflow-hidden">
+    <div className="family-console flex w-full max-w-full overflow-hidden">
       {/* Desktop / iPad Left Sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-white/80 shadow-[4px_0_24px_rgba(15,23,42,0.03)] dark:border-slate-800 dark:shadow-[4px_0_24px_rgba(0,0,0,0.35)] md:block">
+      <aside className="family-rail buddy-panel shrink-0 overflow-hidden">
         {renderSidebarContent()}
       </aside>
 
       {/* Mobile Slide-Over Drawer */}
       {mobileNavOpen && (
-        <div className="fixed inset-0 z-40 flex md:hidden">
+        <div className="fixed inset-0 z-40 flex family-mobile">
           <div
             className="fixed inset-0 bg-slate-900/35 dark:bg-slate-950/70 backdrop-blur-xs"
             onClick={() => setMobileNavOpen(false)}
@@ -912,12 +899,12 @@ export function ParentConsolePage({
       {/* Right Main Column */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {/* Mobile Top Bar */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-white/80 bg-white/75 px-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/80 md:hidden">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-2 px-3 family-mobile">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/90 bg-white/90 text-slate-700 shadow-xs transition-all hover:bg-white active:scale-95 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+              className="buddy-outline relative grid size-10 shrink-0 cursor-pointer place-items-center rounded-full"
               aria-label="打开导航菜单"
             >
               <Menu className="h-4 w-4" />
@@ -925,9 +912,7 @@ export function ParentConsolePage({
                 <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-rose-500" />
               )}
             </button>
-            <h1 className="truncate text-base font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
-              {TAB_META[activeTab].title}
-            </h1>
+            <BuddyBrand label="家长控制台" />
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
@@ -952,24 +937,27 @@ export function ParentConsolePage({
         {isFullHeightTab ? (
           <main className="flex min-h-0 flex-1 flex-col overflow-hidden p-3 sm:p-5">
             <div className="mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col">
-              <ManagerChatTab
-                pinToken={pinToken}
-                childId={dashboard.child.id}
-                childName={dashboard.child.name}
-                onWhispersChanged={() => setWhispersRefreshTick((t) => t + 1)}
-              />
+              <Suspense fallback={tabLoading}>
+                <ManagerChatTab
+                  pinToken={pinToken}
+                  childId={dashboard.child.id}
+                  childName={dashboard.child.name}
+                  onWhispersChanged={() => setWhispersRefreshTick((t) => t + 1)}
+                />
+              </Suspense>
             </div>
           </main>
         ) : (
-          <main className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-6">
+          <main key={activeTab} className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-8 sm:px-6 md:pt-7 lg:px-8">
             <div className="mx-auto max-w-5xl space-y-5">
               {/* Clean Page Title Header */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                    <h1 className="family-heading">
                       {TAB_META[activeTab].title}
-                    </h2>
+                      <Sparkles size={23} aria-hidden="true" />
+                    </h1>
                     {isChildScopedTab ? (
                       <span
                         className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold text-slate-700 dark:text-slate-200"
@@ -992,7 +980,7 @@ export function ParentConsolePage({
                       </Badge>
                     )}
                   </div>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{TAB_META[activeTab].subtitle}</p>
+                  <p className="mt-2 text-sm text-[var(--muted)]">{TAB_META[activeTab].subtitle}</p>
                 </div>
               </div>
 
@@ -1000,71 +988,53 @@ export function ParentConsolePage({
               {activeTab === 'overview' && (
                 <div className="space-y-5">
                   {/* Top KPI Summary Cards */}
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <Card>
-                      <CardContent className="flex items-center justify-between gap-2 p-4">
-                        <div className="space-y-1">
-                          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">今日陪伴时长</p>
-                          <p className="text-lg font-extrabold text-slate-900 dark:text-slate-100">
-                            {usedMin}{' '}
-                            <span className="text-xs font-normal text-slate-400">
-                              / {dashboard.child.dailyLimitMin} 分钟
-                            </span>
-                          </p>
-                        </div>
+                  <div className="family-metrics">
+                    <div className="family-metric metric-time">
+                      <div className="metric-label">
+                        <Clock />
+                        今日陪伴时长
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          <strong>{usedMin}</strong> / {dashboard.child.dailyLimitMin} 分钟
+                        </span>
                         <Button
                           size="sm"
                           variant="outline"
                           disabled={extendingTime}
                           onClick={() => void handleQuickExtend()}
-                          className="shrink-0 rounded-full text-xs"
+                          className="rounded-full text-xs"
                         >
-                          <Clock className="h-3.5 w-3.5" />
                           +15分
                         </Button>
-                      </CardContent>
-                    </Card>
-
-                    <Card>
-                      <CardContent className="p-4">
-                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">近 7 日互动</p>
-                        <p className="mt-1 text-lg font-extrabold text-slate-900 dark:text-slate-100">
-                          {totalSessions7d}{' '}
-                          <span className="text-xs font-normal text-slate-400">
-                            次对话 · 共 {totalMinutes7d} 分钟
-                          </span>
-                        </p>
-                      </CardContent>
-                    </Card>
-
-                    <Card
+                      </div>
+                    </div>
+                    <div className="family-metric metric-week">
+                      <div className="metric-label">
+                        <MessageCircleHeart />近 7 日互动
+                      </div>
+                      <span>
+                        <strong>{totalSessions7d}</strong> 次对话
+                        {!showSessionCount && <> · 共 {totalMinutes7d} 分钟</>}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
                       className={
-                        dashboard.unresolvedAlertCount > 0
-                          ? 'cursor-pointer border-rose-200 bg-rose-50/40 transition hover:bg-rose-50/70 dark:border-rose-500/35 dark:bg-rose-950/35 dark:hover:bg-rose-950/55'
-                          : 'cursor-pointer transition hover:border-slate-300 dark:hover:border-slate-600'
+                        dashboard.unresolvedAlertCount
+                          ? 'family-metric metric-alert'
+                          : 'family-metric metric-safe'
                       }
                       onClick={() => handleNavigateTab('alerts')}
                     >
-                      <CardContent className="flex items-center justify-between p-4">
-                        <div className="space-y-1">
-                          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">待关注安全告警</p>
-                          <p
-                            className={`text-lg font-extrabold ${
-                              dashboard.unresolvedAlertCount > 0
-                                ? 'text-rose-600 dark:text-rose-400'
-                                : 'text-emerald-600 dark:text-emerald-400'
-                            }`}
-                          >
-                            {dashboard.unresolvedAlertCount} 条
-                          </p>
-                        </div>
-                        {dashboard.unresolvedAlertCount > 0 ? (
-                          <AlertTriangle className="h-5 w-5 text-rose-500" />
-                        ) : (
-                          <CheckCircle2 className="h-5 w-5 text-emerald-500" />
-                        )}
-                      </CardContent>
-                    </Card>
+                      <span className="metric-label">
+                        {dashboard.unresolvedAlertCount ? <AlertTriangle /> : <CheckCircle2 />}
+                        待关注安全告警
+                      </span>
+                      <span>
+                        <strong>{dashboard.unresolvedAlertCount}</strong> 条
+                      </span>
+                    </button>
                   </div>
 
                   {(dashboard.reviewQueue.pending > 0 || dashboard.reviewQueue.failed > 0) && (
@@ -1086,65 +1056,82 @@ export function ParentConsolePage({
                   {/* 7-Day Emotion Barometer */}
                   <Card>
                     <CardHeader>
-                      <CardTitle className="text-base">近 7 日情绪晴雨表与互动时长</CardTitle>
-                      <CardDescription>
-                        保护孩子对树洞的信任，默认仅展示宏观情绪趋势与成长摘要。
-                      </CardDescription>
+                      <CardTitle className="text-base">
+                        近 7 日情绪晴雨表与{showSessionCount ? '对话次数' : '互动时长'}
+                      </CardTitle>
+                      <CardDescription>保护孩子对树洞的信任，默认仅展示宏观情绪趋势与成长摘要。</CardDescription>
                     </CardHeader>
                     <CardContent>
-                      <div className="h-56 w-full">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={dashboard.emotionBarometer}>
-                            <CartesianGrid
-                              strokeDasharray="3 3"
-                              stroke={isDark ? '#334155' : '#e2e8f0'}
-                            />
-                            <XAxis
-                              dataKey="date"
-                              tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#64748b' }}
-                              stroke={isDark ? '#475569' : '#cbd5e1'}
-                            />
-                            <YAxis
-                              tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#64748b' }}
-                              stroke={isDark ? '#475569' : '#cbd5e1'}
-                              unit="分"
-                            />
-                            <Tooltip
-                              contentStyle={
-                                isDark
-                                  ? {
-                                      backgroundColor: '#1e293b',
-                                      borderColor: '#334155',
-                                      borderRadius: '12px',
-                                      color: '#f1f5f9',
-                                    }
-                                  : { borderRadius: '12px' }
-                              }
-                              itemStyle={isDark ? { color: '#fbbf24' } : undefined}
-                              labelStyle={isDark ? { color: '#e2e8f0' } : undefined}
-                              formatter={(value: number) => [`${value} 分钟`, '陪伴时长']}
-                              labelFormatter={(label) => `日期：${label}`}
-                            />
-                            <Bar dataKey="totalMinutes" fill="#f59e0b" radius={[8, 8, 0, 0]} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        {dashboard.emotionBarometer.map((day) => (
-                          <div
-                            key={day.date}
-                            className="rounded-full border border-white/90 bg-white/85 px-3 py-1 text-xs shadow-2xs dark:border-slate-700/80 dark:bg-slate-800/80"
-                          >
-                            <span className="font-semibold text-slate-700 dark:text-slate-200">
-                              {day.date.slice(5)}
-                            </span>
-                            <span className="mx-1.5 text-slate-300 dark:text-slate-600">|</span>
-                            <span className="text-slate-600 dark:text-slate-300">
-                              {day.sessionCount > 0 ? EMOTION_LABELS[day.dominantEmotion] : '无互动'}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
+                      {totalSessions7d === 0 && totalMinutes7d === 0 ? (
+                        <div className="family-empty">
+                          <MessageCircleHeart size={32} />近 7 天还没有已完成评估的对话
+                        </div>
+                      ) : (
+                        <div className="h-56 w-full">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={dashboard.emotionBarometer}>
+                              <CartesianGrid
+                                vertical={false}
+                                strokeDasharray="3 3"
+                                stroke={isDark ? '#334155' : '#e2e8f0'}
+                              />
+                              <XAxis
+                                dataKey="date"
+                                tickFormatter={(date: string) => date.slice(5)}
+                                tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#64748b' }}
+                                stroke={isDark ? '#475569' : '#cbd5e1'}
+                              />
+                              <YAxis
+                                width={42}
+                                tick={{ fontSize: 12, fill: isDark ? '#94a3b8' : '#64748b' }}
+                                stroke={isDark ? '#475569' : '#cbd5e1'}
+                                allowDecimals={false}
+                                unit={showSessionCount ? '次' : '分'}
+                              />
+                              <Tooltip
+                                cursor={{ fill: '#ffcb4c24' }}
+                                contentStyle={
+                                  isDark
+                                    ? {
+                                        backgroundColor: '#1e293b',
+                                        borderColor: '#334155',
+                                        borderRadius: '12px',
+                                        color: '#f1f5f9',
+                                      }
+                                    : { borderRadius: '12px' }
+                                }
+                                itemStyle={isDark ? { color: '#fbbf24' } : undefined}
+                                labelStyle={isDark ? { color: '#e2e8f0' } : undefined}
+                                formatter={(value: number) =>
+                                  showSessionCount ? [`${value} 次`, '对话次数'] : [`${value} 分钟`, '陪伴时长']
+                                }
+                                labelFormatter={(label) => `日期：${label}`}
+                              />
+                              <Bar
+                                dataKey={showSessionCount ? 'sessionCount' : 'totalMinutes'}
+                                maxBarSize={44}
+                                fill="#ffbd3e"
+                                radius={[8, 8, 0, 0]}
+                              />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      )}
+                      {totalSessions7d > 0 && (
+                        <div className="family-days">
+                          {dashboard.emotionBarometer.map((day) => (
+                            <div key={day.date} className={day.sessionCount ? 'buddy-secondary' : undefined}>
+                              <span className="font-semibold text-slate-700 dark:text-slate-200">
+                                {day.date.slice(5)}
+                              </span>
+                              <span className="mx-1.5 text-slate-300 dark:text-slate-600">|</span>
+                              <span className="text-slate-600 dark:text-slate-300">
+                                {day.sessionCount > 0 ? EMOTION_LABELS[day.dominantEmotion] : '无互动'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </CardContent>
                   </Card>
 
@@ -1153,7 +1140,7 @@ export function ParentConsolePage({
                     <CardHeader>
                       <CardTitle className="text-base">最近互动摘要</CardTitle>
                       <CardDescription>
-                        按角色自动生成的会话复盘摘要；如需排查 AI 回复质量，可点击单条记录右侧「质检原话」（需二次确认）。
+                        按角色整理近期话题和情绪变化。
                       </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3">
@@ -1180,7 +1167,7 @@ export function ParentConsolePage({
                                     {Math.max(1, Math.round(s.durationSeconds / 60))} 分钟
                                   </span>
                                 </div>
-                                <Button
+                                {debugEnabled && dashboard.debugPanelAvailable && <Button
                                   size="sm"
                                   variant="ghost"
                                   className="h-7 px-2.5 text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100"
@@ -1188,7 +1175,7 @@ export function ParentConsolePage({
                                 >
                                   <Eye className="h-3.5 w-3.5" />
                                   质检原话
-                                </Button>
+                                </Button>}
                               </div>
                               <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-200">
                                 {s.summaryText}
@@ -1224,12 +1211,14 @@ export function ParentConsolePage({
 
               {/* View: Whispers Board */}
               {activeTab === 'whispers' && (
-                <WhispersTab
-                  pinToken={pinToken}
-                  childId={dashboard.child.id}
-                  characters={characters}
-                  refreshTrigger={whispersRefreshTick}
-                />
+                <Suspense fallback={tabLoading}>
+                  <WhispersTab
+                    pinToken={pinToken}
+                    childId={dashboard.child.id}
+                    characters={characters}
+                    refreshTrigger={whispersRefreshTick}
+                  />
+                </Suspense>
               )}
 
               {/* View: Safety Alerts */}
@@ -1282,7 +1271,7 @@ export function ParentConsolePage({
                               onClick={() => setAlertStatusFilter(opt.id)}
                               className={`rounded-full px-3 py-1 text-xs font-semibold transition-all cursor-pointer ${
                                 alertStatusFilter === opt.id
-                                  ? 'bg-slate-900 text-white shadow-xs dark:bg-amber-400 dark:text-slate-950'
+                                  ? 'buddy-selected'
                                   : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
                               }`}
                             >
@@ -1394,55 +1383,61 @@ export function ParentConsolePage({
 
               {/* View: Child Profile, PIN, Guardrails & Character Visibility */}
               {activeTab === 'profile' && (
-                <ChildProfileTab
-                  pinToken={pinToken}
-                  child={dashboard.child}
-                  totalChildren={dashboard.children.length}
-                  characters={characters}
-                  onRefresh={loadAll}
-                  onChildDeleted={handleChildDeleted}
-                />
+                <Suspense fallback={tabLoading}>
+                  <ChildProfileTab
+                    pinToken={pinToken}
+                    child={dashboard.child}
+                    totalChildren={dashboard.children.length}
+                    characters={characters}
+                    onRefresh={loadAll}
+                    onChildDeleted={handleChildDeleted}
+                  />
+                </Suspense>
               )}
 
               {/* View: Global Character Workshop */}
               {activeTab === 'workshop' && (
-                <CharacterWorkshopTab
-                  pinToken={pinToken}
-                  characters={characters}
-                  modelSettings={modelSettings}
-                  onRefresh={async () => {
-                    const res = await api.getParentCharacters(pinToken, dashboard.child.id);
-                    setCharacters(res.characters);
-                  }}
-                  onDeleted={async () => {
-                    await loadAll();
-                    setWhispersRefreshTick((t) => t + 1);
-                  }}
-                />
+                <Suspense fallback={tabLoading}>
+                  <CharacterWorkshopTab
+                    pinToken={pinToken}
+                    characters={characters}
+                    modelSettings={modelSettings}
+                    onRefresh={async () => {
+                      const res = await api.getParentCharacters(pinToken, dashboard.child.id);
+                      setCharacters(res.characters);
+                    }}
+                    onDeleted={async () => {
+                      await loadAll();
+                      setWhispersRefreshTick((t) => t + 1);
+                    }}
+                  />
+                </Suspense>
               )}
 
               {/* View: Global Model & Voice Settings */}
               {activeTab === 'models' &&
                 (modelSettings ? (
-                  <ModelConfigTab
-                    pinToken={pinToken}
-                    settings={modelSettings}
-                    onUpdated={(next) => {
-                      setModelSettings(next);
-                      setDashboard((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              aiMode: {
-                                llmMode: next.effectiveModes.slots.companion,
-                                asrMode: next.effectiveModes.asrMode,
-                                ttsMode: next.effectiveModes.ttsMode,
-                              },
-                            }
-                          : prev,
-                      );
-                    }}
-                  />
+                  <Suspense fallback={tabLoading}>
+                    <ModelConfigTab
+                      pinToken={pinToken}
+                      settings={modelSettings}
+                      onUpdated={(next) => {
+                        setModelSettings(next);
+                        setDashboard((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                aiMode: {
+                                  llmMode: next.effectiveModes.slots.companion,
+                                  asrMode: next.effectiveModes.asrMode,
+                                  ttsMode: next.effectiveModes.ttsMode,
+                                },
+                              }
+                            : prev,
+                        );
+                      }}
+                    />
+                  </Suspense>
                 ) : modelSettingsError ? (
                   <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/35 dark:bg-rose-950/50 dark:text-rose-300">
                     <span>{modelSettingsError}</span>
@@ -1465,11 +1460,13 @@ export function ParentConsolePage({
               {/* View: Global MCP Tools */}
               {activeTab === 'mcp' &&
                 (mcpSettings ? (
-                  <McpConfigTab
-                    pinToken={pinToken}
-                    settings={mcpSettings}
-                    onUpdated={(next) => setMcpSettings(next)}
-                  />
+                  <Suspense fallback={tabLoading}>
+                    <McpConfigTab
+                      pinToken={pinToken}
+                      settings={mcpSettings}
+                      onUpdated={(next) => setMcpSettings(next)}
+                    />
+                  </Suspense>
                 ) : mcpSettingsError ? (
                   <div className="flex items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/35 dark:bg-rose-950/50 dark:text-rose-300">
                     <span>{mcpSettingsError}</span>
@@ -1491,17 +1488,20 @@ export function ParentConsolePage({
 
               {/* View: Global System & Security */}
               {activeTab === 'system' && (
-                <SystemSecurityTab
-                  pinToken={pinToken}
-                  childId={dashboard.child.id}
-                  familyTimezone={dashboard.familyTimezone}
-                  debugEnabled={debugEnabled}
-                  onTimezoneSaved={async () => {
-                    await loadAll(dashboard.child.id);
-                  }}
-                  onOpenConfigTransfer={() => setConfigTransferOpen(true)}
-                  onToggleDebugPanel={handleToggleDebugPanel}
-                />
+                <Suspense fallback={tabLoading}>
+                  <SystemSecurityTab
+                    pinToken={pinToken}
+                    childId={dashboard.child.id}
+                    familyTimezone={dashboard.familyTimezone}
+                    debugAvailable={dashboard.debugPanelAvailable}
+                    debugEnabled={debugEnabled}
+                    onTimezoneSaved={async () => {
+                      await loadAll(dashboard.child.id);
+                    }}
+                    onOpenConfigTransfer={() => setConfigTransferOpen(true)}
+                    onToggleDebugPanel={handleToggleDebugPanel}
+                  />
+                </Suspense>
               )}
             </div>
           </main>
@@ -1510,7 +1510,7 @@ export function ParentConsolePage({
 
       {/* Step 2 Audit Confirmation Dialog */}
       <Dialog
-        open={auditConfirmSessionId !== null}
+        open={debugEnabled && auditConfirmSessionId !== null}
         onOpenChange={(open) => {
           if (!open) {
             clearAudit();
@@ -1538,7 +1538,7 @@ export function ParentConsolePage({
 
       {/* Audit Messages Modal */}
       <Dialog
-        open={auditMessages !== null}
+        open={debugEnabled && auditMessages !== null}
         onOpenChange={(open) => {
           if (!open) {
             clearAudit();

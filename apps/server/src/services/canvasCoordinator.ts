@@ -1,6 +1,10 @@
+import type { Scene } from '@buddy/shared';
+import { isBasicMoonDiagram, moonPhaseCanvas } from './moonCanvas.js';
+import { invitationCanvas } from './invitationCanvas.js';
 import crypto from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import { explorationCardsTable, messagesTable } from '../db/schema.js';
+import { resumeSafety } from './safetyRouting.js';
 import { restWindow } from './guardrailService.js';
 import { generateInteractiveCanvas, type CanvasConversationTurn } from './visualGenerator.js';
 import type { VoiceSessionControllerDeps } from './voiceSessionController.js';
@@ -10,6 +14,7 @@ interface ActiveCanvasDraft {
   diagramId: string;
   title: string;
   htmlContent: string | null;
+  savedCardId?: string;
 }
 
 /** Recent conversation turns handed to the canvas model (6 turns = 3 exchanges). */
@@ -45,6 +50,10 @@ export class CanvasCoordinator {
       return;
     }
 
+    if (canvas.savedCardId) {
+      this.deps.sendEvent({ type: 'card.saved', diagramId, cardId: canvas.savedCardId, title: canvas.title });
+      return;
+    }
     const cardId = `card_${crypto.randomUUID()}`;
     this.deps.db
       .insert(explorationCardsTable)
@@ -61,6 +70,7 @@ export class CanvasCoordinator {
       })
       .run();
 
+    canvas.savedCardId = cardId;
     this.deps.sendEvent({
       type: 'card.saved',
       diagramId: canvas.diagramId,
@@ -84,16 +94,20 @@ export class CanvasCoordinator {
   /** Collects the most recent conversation turns (oldest → newest) for the canvas model. */
   private collectCanvasConversation(sess: CanvasSession): CanvasConversationTurn[] {
     const rows = this.deps.db
-      .select({ role: messagesTable.role, content: messagesTable.content })
+      .select({ role: messagesTable.role, content: messagesTable.content, safetyState: messagesTable.safetyState })
       .from(messagesTable)
       .where(eq(messagesTable.sessionId, sess.sessionId))
-      .orderBy(desc(messagesTable.createdAt))
+      .orderBy(desc(messagesTable.createdAt), sql`rowid desc`)
       .limit(CANVAS_CONTEXT_TURNS)
       .all();
 
-    return rows
+    // Drop both sides of a protected exchange, including the answer to a
+    // confirmation of safety. Never pass it to the visual provider.
+    const boundary = rows.findIndex((row) => row.safetyState != null);
+    const recent = boundary < 0 ? rows : rows.slice(0, Math.max(0, boundary - 1));
+    return recent
       .reverse()
-      .filter((r): r is CanvasConversationTurn => r.role === 'user' || r.role === 'assistant')
+      .filter((r): r is typeof r & CanvasConversationTurn => r.role === 'user' || r.role === 'assistant')
       .map((r) => ({
         role: r.role,
         content: r.content.replace(/^\[expr:[a-z]+\]\s*/, '').slice(0, CANVAS_CONTEXT_CHAR_LIMIT),
@@ -101,12 +115,13 @@ export class CanvasCoordinator {
       .filter((r) => r.content.trim().length > 0);
   }
 
-  start(params: { title: string; intent?: string }): boolean {
+  start(params: { title: string; intent?: string; scene?: Scene }): boolean {
     const sess = this.session;
     if (sess.ended || !this.enabled) return false;
     if (this.deps.authorize && !this.deps.authorize(sess.childId, sess.characterId)) return false;
     const guard = restWindow(this.deps.db, sess.childId);
     if (guard.bedtimeActive || guard.dailyLimitReached) return false;
+    if (resumeSafety(this.deps.db, sess.childId, sess.characterId)) return false;
     this.dismiss();
     this.startedCount++;
 
@@ -124,6 +139,18 @@ export class CanvasCoordinator {
       diagramId,
       title: params.title,
     });
+
+    const template = params.scene && params.scene !== 'custom'
+      ? invitationCanvas(params.scene, params.title)
+      : isBasicMoonDiagram(params.title + ' ' + (params.intent ?? '')) ? moonPhaseCanvas() : null;
+    if (template) {
+      draft.htmlContent = template;
+      this.deps.sendEvent({
+        type: 'canvas.ready', diagramId, title: draft.title,
+        htmlContent: draft.htmlContent, outputTokens: 0, tokensExact: false,
+      });
+      return true;
+    }
 
     // Generate the HTML/CSS/JS canvas asynchronously with live streaming previews
     const canvasRuntime = this.deps.modelResolver

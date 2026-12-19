@@ -336,6 +336,7 @@ export function buildCompanionMcpTools(
         description,
         parameters: normalizeJsonSchema(tool.inputSchema) as unknown as TSchema,
         execute: async (_toolCallId, rawParams, signal) => {
+          if (signal?.aborted) throw new Error('本轮已结束');
           const meta = { serverName: server.name, toolName: tool.name };
           callbacks?.onToolStart?.(statusMessage, meta);
           try {
@@ -378,7 +379,7 @@ export function buildCompanionMcpTools(
               },
             };
           } finally {
-            callbacks?.onToolEnd?.(meta);
+            if (!signal?.aborted) callbacks?.onToolEnd?.(meta);
           }
         },
       });

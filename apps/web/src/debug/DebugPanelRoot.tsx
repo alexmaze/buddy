@@ -130,11 +130,10 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
         data-debug-panel="true"
         onClick={() => setOpen(true)}
         title="打开 Debug 面板 (Ctrl+Shift+D)"
-        className="fixed right-3 bottom-3 z-[60] flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-900/90 px-3 py-1.5 font-mono text-xs text-slate-200 shadow-lg backdrop-blur transition hover:border-sky-500/60 hover:bg-slate-900"
+        className="buddy-outline fixed right-3 bottom-3 z-[60] flex cursor-pointer items-center gap-2 rounded-full px-4 py-2 text-sm font-bold"
       >
-        <span className="h-2 w-2 rounded-full bg-slate-400" />
-        <Bug className="h-3.5 w-3.5 text-sky-400" />
-        <span>Debug</span>
+        <Bug className="size-4 text-amber-600" />
+        <span>开发调试</span>
       </button>
     );
   }
@@ -148,10 +147,10 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
     <aside
       data-debug-panel="true"
       style={drawerStyle}
-      className={`relative z-30 flex shrink-0 flex-col border-slate-800 bg-slate-950 text-slate-100 shadow-2xl ${
+      className={`debug-workspace relative z-30 flex shrink-0 flex-col overflow-hidden border-slate-800 bg-slate-950 text-slate-100 shadow-xl ${
         dock === 'right'
-          ? 'h-full border-l'
-          : 'w-full border-t'
+          ? 'h-full max-w-[calc(100%-340px)] rounded-l-3xl border-l'
+          : 'w-full max-h-[75dvh] rounded-t-3xl border-t'
       }`}
     >
       {/* Drag Resize Handle */}
@@ -170,13 +169,13 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
 
       {/* Top Toolbar */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-800 bg-slate-900 px-3 py-2">
-        <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-slate-100">
+        <div className="flex items-center gap-1.5 text-sm font-bold text-slate-100">
           <span
             className={`h-2 w-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-rose-400'}`}
             title={connected ? 'SSE 已连接' : 'SSE 重连中'}
           />
-          <Bug className="h-4 w-4 text-sky-400" />
-          <span>Buddy Debug</span>
+          <Bug className="h-5 w-5 text-amber-500" />
+          <span>开发调试</span>
           <span className="text-[10px] font-normal text-slate-400">
             {traces.length}/{maxCapacity}
           </span>
@@ -185,7 +184,7 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
         <select
           value={slotFilter}
           onChange={(e) => setSlotFilter(e.target.value as 'all' | ModelSlotId)}
-          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 focus:border-sky-500 focus:outline-none"
+          className="rounded-xl border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 focus:border-sky-500 focus:outline-none"
         >
           <option value="all">全部槽位</option>
           {(Object.keys(SLOT_META) as ModelSlotId[]).map((slotId) => (
@@ -198,7 +197,7 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as 'all' | DebugTraceStatus)}
-          className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 focus:border-sky-500 focus:outline-none"
+          className="rounded-xl border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200 focus:border-sky-500 focus:outline-none"
         >
           <option value="all">全部状态</option>
           <option value="running">运行中</option>
@@ -214,7 +213,7 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="搜索模型 / 角色 / 文本 / 工具..."
-            className="w-full rounded border border-slate-700 bg-slate-950/80 py-1 pr-2 pl-6 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+            className="w-full rounded-xl border border-slate-700 bg-slate-950/80 py-1 pr-2 pl-6 text-[11px] text-slate-200 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
           />
         </div>
 
@@ -232,7 +231,7 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
           type="button"
           onClick={() => downloadJson(`buddy-debug-traces-${Date.now()}.json`, filteredTraces)}
           title="导出当前列表 JSON"
-          className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+          className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
         >
           <Download className="h-3.5 w-3.5" />
         </button>
@@ -241,7 +240,7 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
           type="button"
           onClick={() => void clearTraces()}
           title="清空全部记录"
-          className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+          className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-rose-300"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>
@@ -250,7 +249,7 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
           type="button"
           onClick={() => setDock((d) => (d === 'right' ? 'bottom' : 'right'))}
           title={dock === 'right' ? '切换到底部停靠' : '切换到右侧停靠'}
-          className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+          className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
         >
           {dock === 'right' ? (
             <PanelBottom className="h-3.5 w-3.5" />
@@ -263,7 +262,7 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
           type="button"
           onClick={() => setOpen(false)}
           title="收起 (Ctrl+Shift+D)"
-          className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+          className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
         >
           <X className="h-4 w-4" />
         </button>
@@ -273,7 +272,7 @@ export default function DebugPanelRoot({ onDockStateChange }: DebugPanelRootProp
       <div className="flex min-h-0 flex-1">
         <div
           className={`shrink-0 overflow-y-auto border-r border-slate-800 bg-slate-950/60 ${
-            dock === 'right' ? 'w-56' : 'w-72'
+            dock === 'right' ? 'w-2/5 max-w-56' : 'w-72'
           }`}
         >
           <TraceList

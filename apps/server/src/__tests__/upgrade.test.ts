@@ -329,15 +329,17 @@ it('upgrades pre-versioned data once and cascades removal of derived manager his
       PRAGMA foreign_keys=ON;
       CREATE TABLE app_config (key TEXT PRIMARY KEY,value TEXT,updated_at TEXT);
       CREATE TABLE children (id TEXT PRIMARY KEY,pin_hash TEXT);
-      CREATE TABLE sessions (id TEXT PRIMARY KEY, child_id TEXT, status TEXT, summary_text TEXT,started_at TEXT);
-      CREATE TABLE messages (session_id TEXT, role TEXT);
+      CREATE TABLE sessions (id TEXT PRIMARY KEY, child_id TEXT, status TEXT, summary_text TEXT,started_at TEXT, character_id TEXT);
+      CREATE TABLE characters (id TEXT PRIMARY KEY);
+      CREATE TABLE messages (id TEXT PRIMARY KEY, session_id TEXT, role TEXT);
       INSERT INTO children VALUES ('child1', NULL);
       INSERT INTO app_config VALUES ('manager_compaction_child1','memory','2026-01-01'),('manager_compaction_deleted','orphan','2026-01-02'),('debug_panel_enabled','true','2026-01-03'),('family_timezone','UTC','2026-01-04');
-      INSERT INTO sessions VALUES ('s1','child1','summarized','','2026-01-01');
+      INSERT INTO sessions VALUES ('s1','child1','summarized','','2026-01-01','char1');
     `);
     migrate(sqlite);
     migrate(sqlite);
-    expect(sqlite.pragma('user_version', { simple: true })).toBe(1);
+    expect(sqlite.pragma('user_version', { simple: true })).toBe(4);
+    expect(sqlite.prepare('SELECT invitation_id FROM sessions').get()).toEqual({ invitation_id: null });
     expect(sqlite.prepare('SELECT key FROM app_config').all()).toEqual([
       { key: 'family_timezone' },
     ]);

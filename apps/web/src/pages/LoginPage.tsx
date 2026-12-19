@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Sparkles, Lock } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Lock } from 'lucide-react';
 import { PwaInstallBanner } from '@/components/PwaInstallPrompt';
-import { ThemeCycleButton } from '@/components/ThemeToggle';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { EntryPage } from '@/components/BuddyBrand';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
 
@@ -11,6 +11,7 @@ interface LoginPageProps {
 }
 
 export function LoginPage({ onSuccess }: LoginPageProps) {
+  const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -30,47 +31,43 @@ export function LoginPage({ onSuccess }: LoginPageProps) {
   };
 
   return (
-    <div className="bg-buddy-hub relative flex min-h-dvh flex-col items-center justify-center gap-4 px-4 py-8 sm:p-6">
-      <div className="fixed right-4 top-4 z-20 sm:right-6 sm:top-6">
-        <ThemeCycleButton />
-      </div>
-      <Card className="w-full max-w-md rounded-3xl border border-white/90 bg-white/85 shadow-[0_12px_40px_rgb(15,23,42,0.06)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_14px_44px_rgb(0,0,0,0.45)]">
-        <CardHeader className="items-center text-center pb-4">
-          <div className="mb-2 flex h-15 w-15 items-center justify-center rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-900 shadow-lg shadow-amber-400/30 ring-4 ring-white dark:ring-slate-800">
-            <Sparkles className="h-7 w-7" />
-          </div>
-          <CardTitle className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
-            小小世界
-          </CardTitle>
-          <CardDescription className="text-slate-500 dark:text-slate-400">
-            家庭专属空间 · 一次登录后持久保持
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="relative">
-              <Lock className="pointer-events-none absolute left-4 top-3.5 h-4 w-4 text-slate-400" />
-              <Input
-                type="password"
-                placeholder="输入家庭访问密码"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="h-11 rounded-full pl-10 pr-4"
-                autoFocus
-              />
-            </div>
-            {error && <p className="text-center text-sm font-medium text-rose-500">{error}</p>}
-            <button
-              type="submit"
-              disabled={loading || !password}
-              className="flex h-12 w-full items-center justify-center rounded-full bg-gradient-to-b from-amber-400 to-amber-500 px-6 text-base font-bold text-slate-900 shadow-lg shadow-amber-400/30 transition-all hover:from-amber-400 hover:to-amber-500/95 active:scale-[0.98] cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {loading ? '正在进入...' : '进入小小世界'}
-            </button>
-          </form>
-        </CardContent>
-      </Card>
-      <PwaInstallBanner className="w-full max-w-md" />
-    </div>
+    <EntryPage title="欢迎来到小小世界" footer={<PwaInstallBanner className="w-full max-w-md" />}>
+      <p className="entry-note">输入家庭密码，去见你的好朋友吧！</p>
+      <form onSubmit={handleSubmit} className="grid gap-5">
+        <div className="relative">
+          <Lock className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-slate-500 dark:text-slate-300" />
+          <Input
+            type={visible ? 'text' : 'password'}
+            autoComplete="current-password"
+            placeholder="输入家庭访问密码"
+            aria-label="家庭访问密码"
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              setError(null);
+            }}
+            className="h-13 pr-13 pl-12 text-base"
+            autoFocus
+          />
+          <button
+            type="button"
+            className="absolute inset-y-0 right-1 grid w-11 place-items-center rounded-full text-slate-500 dark:text-slate-300"
+            aria-label={visible ? '隐藏密码' : '显示密码'}
+            onClick={() => setVisible((v) => !v)}
+          >
+            {visible ? <EyeOff size={20} /> : <Eye size={20} />}
+          </button>
+        </div>
+        {error && (
+          <p role="alert" className="text-center text-sm font-semibold text-rose-700 dark:text-rose-300">
+            {error}
+          </p>
+        )}
+        <Button type="submit" size="lg" disabled={loading || !password} className="h-13 text-base">
+          {loading ? '正在进入…' : '进入小小世界'}
+          <ArrowRight size={20} />
+        </Button>
+      </form>
+    </EntryPage>
   );
 }

@@ -75,6 +75,7 @@ export interface CharacterMemory {
 }
 
 export interface CharacterPublicDTO {
+  invitation?: { previewToken?: string; id: string; question: string; action: string };
   id: string;
   slug: string;
   name: string;

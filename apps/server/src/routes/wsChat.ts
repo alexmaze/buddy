@@ -44,7 +44,8 @@ export function registerWsChatRoute(
       socket.close(4003, 'Origin rejected');
       return;
     }
-    if (!familySession(db, config, request)) {
+    const family = familySession(db, config, request);
+    if (!family) {
       sendEvent(socket, {
         type: 'error',
         code: 'FAMILY_AUTH_REQUIRED',
@@ -60,6 +61,7 @@ export function registerWsChatRoute(
     let audioBytes = 0;
     const controller = new VoiceSessionController({
       wakeReviews,
+      owner: family.id,
       authorize: (childId, characterId) => {
         if (closed) return false;
         const reason = childAccess(db, config, request, childId, characterId);
@@ -214,14 +216,28 @@ export function registerWsChatRoute(
       enqueue(
         async () => {
           switch (event.type) {
+            case 'opening.shown':
+              controller.confirmOpening(event.exposureId);
+              break;
+            case 'opening.skip':
+              await controller.skipOpening(event.exposureId);
+              break;
             case 'session.start':
-              await controller.startSession(event.childId, event.characterId);
+              await controller.startSession(event.childId, event.characterId, {
+                explore: event.explore,
+                invitationId: event.invitationId,
+                reconnect: event.reconnect,
+                confirmOpening: event.confirmOpening,
+                exposureId: event.exposureId,
+                previewToken: event.previewToken,
+                cardId: event.cardId,
+              });
               break;
             case 'audio.commit':
               await controller.handleAudioCommit(event.fallbackText);
               break;
             case 'text.input':
-              await controller.handleTextInput(event.text);
+              await controller.handleTextInput(event.text, event.suggested);
               break;
             case 'canvas.request_draw':
               await controller.handleRequestDraw(event.topic);
@@ -237,7 +253,8 @@ export function registerWsChatRoute(
               break;
           }
         },
-        event.type !== 'session.start' && event.type !== 'session.end',
+        // Interrupting speech must not silently drop a pending save or dismissal.
+        event.type === 'audio.commit' || event.type === 'text.input' || event.type === 'canvas.request_draw',
       );
     });
 

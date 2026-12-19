@@ -171,7 +171,7 @@ export function PwaInstallBanner({ className = '' }: PwaInstallBannerProps) {
   return (
     <>
       <div
-        className={`flex items-center justify-between gap-3 rounded-3xl border border-white/90 bg-white/85 px-4 py-3 shadow-[0_8px_24px_rgb(15,23,42,0.05)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80 dark:shadow-[0_10px_28px_rgb(0,0,0,0.35)] ${className}`}
+        className={`buddy-panel flex items-center justify-between gap-3 px-4 py-3 ${className}`}
       >
         <div className="flex min-w-0 items-center gap-2.5">
           <img

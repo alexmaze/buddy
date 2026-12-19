@@ -752,7 +752,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
   return (
     <div className="space-y-4">
       {/* Top action header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-white/90 bg-white/85 px-5 py-4 shadow-[0_8px_30px_rgb(15,23,42,0.045)] backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/80">
+      <div className="flex flex-wrap items-center justify-between gap-3 buddy-panel px-5 py-4">
         <div>
           <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">大模型与语音配置中心</h3>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -805,7 +805,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
             <span
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl transition-colors ${
                 sectionTab === 'slots'
-                  ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-900 shadow-xs'
+                  ? 'buddy-selected'
                   : 'bg-white/90 text-slate-500 shadow-2xs dark:bg-slate-800 dark:text-slate-400'
               }`}
             >
@@ -836,7 +836,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
             <span
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl transition-colors ${
                 sectionTab === 'providers'
-                  ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-900 shadow-xs'
+                  ? 'buddy-selected'
                   : 'bg-white/90 text-slate-500 shadow-2xs dark:bg-slate-800 dark:text-slate-400'
               }`}
             >
@@ -867,7 +867,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
             <span
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl transition-colors ${
                 sectionTab === 'voice'
-                  ? 'bg-gradient-to-b from-amber-400 to-amber-500 text-slate-900 shadow-xs'
+                  ? 'buddy-selected'
                   : 'bg-white/90 text-slate-500 shadow-2xs dark:bg-slate-800 dark:text-slate-400'
               }`}
             >
@@ -944,7 +944,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           </div>
 
           {/* Right detail panel */}
-          <div className="min-w-0 flex-1 rounded-3xl border border-white/90 bg-white/85 p-5 shadow-[0_8px_30px_rgb(15,23,42,0.045)] backdrop-blur-md space-y-5 dark:border-slate-700/70 dark:bg-slate-900/80">
+          <div className="min-w-0 flex-1 buddy-panel p-5 space-y-5">
             {/* Slot header */}
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
               <div className="flex items-start gap-3">
@@ -1005,7 +1005,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                   onClick={() => updateSlot(activeSlotMeta.id, { enabled: false })}
                   className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                     !activeSlot.enabled
-                      ? 'bg-slate-900 text-white shadow-xs dark:bg-amber-500 dark:text-slate-950'
+                      ? 'buddy-selected'
                       : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
                   }`}
                 >
@@ -1016,7 +1016,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
                   onClick={() => updateSlot(activeSlotMeta.id, { enabled: true })}
                   className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                     activeSlot.enabled
-                      ? 'bg-slate-900 text-white shadow-xs dark:bg-amber-500 dark:text-slate-950'
+                      ? 'buddy-selected'
                       : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100'
                   }`}
                 >
@@ -1327,7 +1327,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
 
           {/* Right detail panel for selected provider */}
           {activeProvider && (
-            <div className="min-w-0 flex-1 rounded-3xl border border-white/90 bg-white/85 p-5 shadow-[0_8px_30px_rgb(15,23,42,0.045)] backdrop-blur-md space-y-5 dark:border-slate-700/70 dark:bg-slate-900/80">
+            <div className="min-w-0 flex-1 buddy-panel p-5 space-y-5">
               {/* Provider header */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
                 <div className="space-y-1">
@@ -1524,7 +1524,7 @@ export function ModelConfigTab({ pinToken, settings, onUpdated }: ModelConfigTab
           TAB 3: 语音模型 (ASR / TTS)
          ============================================================ */}
       {sectionTab === 'voice' && (
-        <div className="rounded-3xl border border-white/90 bg-white/85 p-5 shadow-[0_8px_30px_rgb(15,23,42,0.045)] backdrop-blur-md space-y-5 dark:border-slate-700/70 dark:bg-slate-900/80">
+        <div className="buddy-panel p-5 space-y-5">
           {/* Header & master switch */}
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
             <div className="space-y-1.5">

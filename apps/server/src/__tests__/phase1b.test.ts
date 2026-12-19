@@ -6,7 +6,7 @@ import { createAssistantMessageEventStream, type AssistantMessage } from '@mario
 import { afterEach, describe, expect, it } from 'vitest';
 import type { BuddyModelRuntime } from '../agent/modelFactory.js';
 import { listManagerMessages, runManagerChatTurn } from '../agent/managerAgent.js';
-import { childrenTable } from '../db/schema.js';
+import { childrenTable, explorationCardsTable } from '../db/schema.js';
 import { createApp, type BuddyAppContext } from '../app.js';
 import type { AppConfig } from '../config.js';
 import { getOrCreateRelation, parseMemory } from '../services/memoryService.js';
@@ -256,6 +256,50 @@ describe('Phase 1b Feature Invariants', () => {
     expect(result.outputTokens).toBe(42);
     expect(result.tokensExact).toBe(true);
     expect(result.htmlContent).toContain('<div class="a">');
+  });
+
+  it('keeps an invitation, its interactive drawing and the saved card with the same partner', async () => {
+    const config = makeTestConfig(createTempUploads());
+    const ctx = await createApp({ config, forceMockAi: true });
+    contexts.push(ctx);
+    const db = ctx.dbHandle.db;
+    db.update(childrenTable).set({ bedtimeStart: '00:00', bedtimeEnd: '00:00' }).run();
+    const events: WsServerEvent[] = [];
+    const controller = new VoiceSessionController({
+      db, runtime: ctx.aiRuntime, voiceProviders: createVoiceProviders(config, true),
+      sendEvent: (ev) => events.push(ev),
+      logger: { info() {}, warn() {}, error() {} },
+    });
+    try {
+      await controller.startSession('child_dabao', 'char_mike_fox', { explore: true });
+      expect(events.find(e => e.type === 'session.ready')?.greeting).toContain('脚印');
+      expect(controller.debugSystemPrompt).toContain('脚印');
+      await controller.handleTextInput('是小猫吗？');
+      expect(events.find(e => e.type === 'assistant.done')?.fullText).toContain('肉垫');
+      await controller.handleRequestDraw();
+      const drawing = events.find(e => e.type === 'canvas.ready')!;
+      expect(drawing.htmlContent).toContain('哪一个是小猫的脚印');
+      expect(drawing.htmlContent).toContain("connect-src 'none'");
+      controller.handleSaveCard(drawing.diagramId);
+      controller.handleSaveCard(drawing.diagramId);
+      expect(db.select().from(explorationCardsTable).all()).toHaveLength(1);
+      const cardId = events.find(e => e.type === 'card.saved')!.cardId;
+      events.length = 0;
+      await controller.startSession('child_dabao', 'char_doraemon', { explore: true, cardId });
+      expect(events.some(e => e.type === 'canvas.ready')).toBe(false);
+      expect(events.some(e => e.type === 'error' && e.code === 'CARD_NOT_FOUND')).toBe(true);
+      expect(controller.debugSystemPrompt).not.toContain(drawing.title);
+
+      events.length = 0;
+      await controller.startSession('child_dabao', 'char_mike_fox', { explore: true, cardId });
+      expect(events.find(e => e.type === 'canvas.ready')).toMatchObject({
+        savedCardId: cardId, htmlContent: drawing.htmlContent,
+      });
+      expect(controller.debugSystemPrompt).toContain(drawing.title);
+      expect(controller.debugSystemPrompt).not.toContain('<script>');
+    } finally {
+      await controller.finalize();
+    }
   });
 
   it('streams canvas phase/token progress, saves cards, and isolates archives per character', async () => {

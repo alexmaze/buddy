@@ -12,7 +12,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="小小世界" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" href="/icons/pwa-192x192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon-180x180.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>小小世界</title>
@@ -39,9 +39,119 @@
         } catch (e) {}
       })();
     </script>
+    <!-- The first paint must work before the application stylesheet and icons arrive. -->
+    <style>
+      body {
+        margin: 0;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      }
+      .buddy-welcome {
+        --sky-center: #fff3c6;
+        --sky-edge: #fffdf7;
+        --near-hill: #ffe6aa;
+        --far-hill: #fff0c8;
+        --spark: #ffb72e;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        padding: 20px 20px max(24px, 8vh);
+        text-align: center;
+        color: #283452;
+        font: 500 15px/1.6 ui-rounded, system-ui, sans-serif;
+        background:
+          radial-gradient(ellipse 74% 25% at 98% 112%, var(--near-hill) 99%, transparent 100%),
+          radial-gradient(ellipse 81% 28% at 2% 111%, var(--far-hill) 99%, transparent 100%),
+          radial-gradient(ellipse 340px 320px at 50% 39%, var(--sky-center), var(--sky-edge));
+      }
+      .dark .buddy-welcome {
+        --sky-center: #243d69;
+        --sky-edge: #0f1420;
+        --near-hill: #263b60;
+        --far-hill: #1c2c4a;
+        --spark: #ffda75;
+        color: #f1f5ff;
+      }
+      .buddy-welcome > svg {
+        width: min(250px, 70vw, 55vh);
+        height: auto;
+        flex: none;
+        display: block;
+      }
+      .buddy-welcome > strong {
+        margin: 9px 0 6px;
+        font-size: clamp(26px, 5vw, 32px);
+        font-weight: 850;
+        letter-spacing: .08em;
+        line-height: 1.4;
+      }
+      .buddy-welcome > p { margin: 0; color: #515976; }
+      .dark .buddy-welcome > p { color: #c3cee1; }
+      .welcome-dots {
+        width: 7px;
+        height: 7px;
+        margin-top: 22px;
+        border-radius: 50%;
+        background: var(--spark);
+        box-shadow: -15px 0 var(--spark), 15px 0 var(--spark);
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .buddy-welcome > svg { animation: planet-float 3.6s ease-in-out infinite; }
+        .welcome-dots { animation: planet-pulse 1.5s ease-in-out infinite; }
+      }
+      @keyframes planet-float {
+        50% { transform: translateY(-6px); }
+      }
+      @keyframes planet-pulse {
+        50% { opacity: .5; box-shadow: -19px 0 var(--spark), 19px 0 var(--spark); }
+      }
+    </style>
   </head>
   <body class="bg-[#FFFDF7] text-slate-800 dark:bg-[#0F1420] dark:text-slate-100 antialiased selection:bg-amber-200 dark:selection:bg-amber-500/30">
-    <div id="root"></div>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+      <defs>
+        <radialGradient id="buddy-ocean" cx=".3" cy=".22" r=".83">
+          <stop stop-color="#72e4ff"/>
+          <stop offset=".68" stop-color="#2eaeff"/>
+          <stop offset="1" stop-color="#2976e1"/>
+        </radialGradient>
+        <path id="buddy-star" d="M0-10Q1-1 9 0Q1 1 0 10Q-1 1-9 0Q-1-1 0-10"/>
+        <g id="buddy-planet">
+          <g fill="var(--spark)">
+            <use href="#buddy-star" transform="translate(53 49) scale(.85)"/>
+            <use href="#buddy-star" transform="translate(199 26) scale(1.25)"/>
+            <use href="#buddy-star" transform="translate(212 119) scale(.65)"/>
+            <circle cx="25" cy="99" r="2.5"/>
+            <circle cx="75" cy="134" r="3"/>
+          </g>
+          <g fill="#83cfff">
+            <circle cx="76" cy="24" r="3"/>
+            <circle cx="228" cy="83" r="2.5"/>
+            <circle cx="178" cy="139" r="2"/>
+          </g>
+          <g transform="rotate(-18 125 80)" fill="none" stroke-width="9">
+            <ellipse cx="125" cy="80" rx="85" ry="25" stroke="#ffb638"/>
+            <circle cx="125" cy="80" r="55" fill="url(#buddy-ocean)"/>
+            <path fill="#60e4b4" d="M91 48c10-10 33-10 34 1 1 9-18 12-13 25 4 12-10 18-19 9-9-8-12-25-2-35Z"/>
+            <path fill="#42d6a4" d="M150 70c11-7 23 5 21 17-2 13-14 29-25 22-8-5-3-12 2-17 8-9-10-13 2-22Z"/>
+            <path d="M40 80a85 25 0 0 0 170 0" stroke="#ffdb67" stroke-linecap="round"/>
+            <path d="M46 89Q64 107 135 104" stroke="#fff6ce" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          <use href="#buddy-star" fill="white" transform="translate(150 51) scale(.85)"/>
+        </g>
+      </defs>
+    </svg>
+    <div id="root">
+      <main class="buddy-welcome" role="status">
+        <svg viewBox="0 0 250 155" aria-hidden="true"><use href="#buddy-planet"/></svg>
+        <strong>小小世界</strong>
+        <p>正在打开小小世界…</p>
+        <span class="welcome-dots" aria-hidden="true"></span>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -256,7 +256,7 @@ describe('Phase 1a Core Invariants', () => {
     expect(dashRes.body).not.toContain(secretSentence);
     expect(dashRes.json().unresolvedAlertCount).toBe(1);
 
-    // 7. Alerts endpoint DOES include the context excerpt
+    // 7. Alerts keep the category and summary without disclosing raw excerpts
     const alertsRes = await app.inject({
       method: 'GET',
       url: '/api/parent/alerts',
@@ -268,9 +268,9 @@ describe('Phase 1a Core Invariants', () => {
     expect(alertsRes.statusCode).toBe(200);
     const alertsBody = alertsRes.json();
     expect(alertsBody.alerts).toHaveLength(1);
-    expect(alertsBody.alerts[0].excerpts[0].content).toBe(secretSentence);
+    expect(alertsBody.alerts[0].excerpts).toEqual([]);
 
-    // 8. 2-step Audit endpoint returns full transcript when explicitly requested
+    // 8. PIN alone cannot access the audit endpoint
     const auditRes = await app.inject({
       method: 'GET',
       url: '/api/parent/audit/sessions/sess_risk_1/messages',
@@ -279,8 +279,8 @@ describe('Phase 1a Core Invariants', () => {
         'x-parent-pin-token': pinToken,
       },
     });
-    expect(auditRes.statusCode).toBe(200);
-    expect(auditRes.json().messages[0].content).toBe(secretSentence);
+    expect(auditRes.statusCode).toBe(404);
+    expect(auditRes.body).not.toContain(secretSentence);
 
     // Ensure relation row exists and safety alert stored
     const alertsInDb = dbHandle.db.select().from(safetyAlertsTable).all();

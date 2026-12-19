@@ -17,6 +17,7 @@ export interface AppConfig {
   port: number;
   host: string;
   nodeEnv: string;
+  allowParentDebug?: boolean;
   databasePath: string;
   uploadsDir: string;
   familyAccessPassword: string;
@@ -39,6 +40,7 @@ export function loadConfig(): AppConfig {
     port: Number(process.env.PORT ?? 3001),
     host: process.env.HOST ?? '0.0.0.0',
     nodeEnv,
+    allowParentDebug: process.env.BUDDY_ALLOW_DEBUG === 'true',
     databasePath: process.env.DATABASE_PATH ?? path.resolve(process.cwd(), 'data/buddy.db'),
     uploadsDir: process.env.UPLOADS_DIR ?? path.resolve(process.cwd(), 'data/uploads'),
     familyAccessPassword: process.env.FAMILY_ACCESS_PASSWORD ?? 'buddy1234',

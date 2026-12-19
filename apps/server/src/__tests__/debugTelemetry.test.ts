@@ -54,6 +54,22 @@ describe('Debug Telemetry Isolation & Parent Toggle', () => {
     }
   });
 
+  it('keeps production audit and capture off even with a parent PIN', async () => {
+    const config = { ...makeTestConfig(), nodeEnv: 'production' };
+    const ctx = await createApp({ config, forceMockAi: true });
+    contexts.push(ctx);
+    const { cookie, pinToken } = await loginAndGetPinToken(ctx);
+    const headers = { cookie, 'x-parent-pin-token': pinToken };
+    const dash = await ctx.app.inject({ url: '/api/parent/dashboard', headers });
+    expect(dash.json().debugPanelAvailable).toBe(false);
+    const toggle = await ctx.app.inject({
+      method: 'PUT', url: '/api/parent/debug-panel', headers, payload: { enabled: true },
+    });
+    expect(toggle.statusCode).toBe(404);
+    const audit = await ctx.app.inject({ url: '/api/parent/audit/sessions/test/messages', headers });
+    expect(audit.statusCode).toBe(404);
+  });
+
   it('defaults to disabled and returns 404 on debug routes until enabled by parent', async () => {
     const ctx = await createApp({ config: makeTestConfig(), forceMockAi: true });
     contexts.push(ctx);

@@ -91,7 +91,7 @@ export function PinNumpad({
   }, [active, appendDigit, handleBackspace, handleClear]);
 
   return (
-    <div className="flex flex-col items-center gap-5 select-none">
+    <div className="pin-pad flex flex-col items-center select-none">
       {/* 4-digit PIN Indicators */}
       <div className="flex items-center justify-center gap-3.5" aria-label="4位PIN码输入状态">
         {Array.from({ length: PIN_LENGTH }).map((_, idx) => {
@@ -132,19 +132,19 @@ export function PinNumpad({
         ) : error ? (
           <span className="text-rose-500">{error}</span>
         ) : (
-          <span className="text-slate-400">请输入 4 位数字 PIN 码</span>
+          <span className="text-sm text-slate-500 dark:text-slate-300">请输入 4 位数字 PIN 码</span>
         )}
       </div>
 
       {/* 3x4 Virtual Numeric Keypad */}
-      <div className="grid w-full max-w-[264px] grid-cols-3 gap-2.5">
+      <div className="pin-keys grid w-full max-w-[284px] grid-cols-3 gap-2.5">
         {DIGITS.map((digit) => (
           <button
             key={digit}
             type="button"
             disabled={loading}
             onClick={() => appendDigit(digit)}
-            className="flex h-14 items-center justify-center rounded-2xl border border-slate-200/90 bg-white text-xl font-bold text-slate-800 shadow-2xs transition-all hover:bg-amber-50 active:scale-95 active:bg-amber-100 dark:border-slate-700/80 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:bg-slate-700/90 dark:active:bg-amber-500/20 cursor-pointer disabled:opacity-50"
+            className="pin-key"
           >
             {digit}
           </button>
@@ -154,7 +154,7 @@ export function PinNumpad({
           type="button"
           disabled={loading || digits.length === 0}
           onClick={handleClear}
-          className="flex h-14 items-center justify-center rounded-2xl border border-slate-200/70 bg-slate-50 text-xs font-semibold text-slate-500 transition-all hover:bg-slate-100 active:scale-95 dark:border-slate-700/70 dark:bg-slate-800/50 dark:text-slate-400 dark:hover:bg-slate-700/70 cursor-pointer disabled:opacity-40"
+          className="pin-key pin-key-alt"
         >
           清空
         </button>
@@ -163,7 +163,7 @@ export function PinNumpad({
           type="button"
           disabled={loading}
           onClick={() => appendDigit('0')}
-          className="flex h-14 items-center justify-center rounded-2xl border border-slate-200/90 bg-white text-xl font-bold text-slate-800 shadow-2xs transition-all hover:bg-amber-50 active:scale-95 active:bg-amber-100 cursor-pointer disabled:opacity-50"
+          className="pin-key"
         >
           0
         </button>
@@ -173,7 +173,7 @@ export function PinNumpad({
           disabled={loading || digits.length === 0}
           onClick={handleBackspace}
           aria-label="删除一位"
-          className="flex h-14 items-center justify-center rounded-2xl border border-slate-200/70 bg-slate-50 text-slate-600 transition-all hover:bg-slate-100 active:scale-95 dark:border-slate-700/70 dark:bg-slate-800/50 dark:text-slate-300 dark:hover:bg-slate-700/70 cursor-pointer disabled:opacity-40"
+          className="pin-key pin-key-alt"
         >
           <Delete className="h-5 w-5" />
         </button>

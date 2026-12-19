@@ -19,6 +19,8 @@ import { charactersTable, childrenTable, explorationCardsTable } from '../db/sch
 import { verifySecret } from '../db/seed.js';
 import { childAccess, hiddenCharacterIds, selectProfile } from '../services/accessPolicy.js';
 import { requireFamilyAuth, attemptLimit, familySession } from '../services/authService.js';
+import { selectOpening } from '../services/openings/selection.js';
+import { resumeSafety } from '../services/safetyRouting.js';
 import { getGuardrailStatus } from '../services/guardrailService.js';
 import {
   collectGreetingHints,
@@ -128,7 +130,8 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
       return reply.status(404).send({ error: 'CHILD_NOT_FOUND' });
     }
     // Switching to an unprotected profile also revokes the previous grant.
-    selectProfile(db, familySession(db, config, request)!.id, childId);
+    const owner = familySession(db, config, request)!.id;
+    selectProfile(db, owner, childId);
     const hiddenSet = new Set(hiddenCharacterIds(childRow.hiddenCharacterIdsJson));
 
     const chars = db
@@ -139,6 +142,7 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
       .all()
       .filter((ch) => !hiddenSet.has(ch.id));
 
+    const guardrails = getGuardrailStatus(db, childId);
     const result: CharacterPublicDTO[] = chars.map((ch) => {
       const lore = JSON.parse(ch.loreJson) as CharacterLore;
       const expressions = JSON.parse(ch.expressionsJson) as Record<CharacterExpression, string>;
@@ -150,6 +154,18 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
         collectGreetingHints(lore),
       );
       const mem = parseMemory(rel.memoryJson);
+      const resting = guardrails.bedtimeActive || guardrails.dailyLimitReached;
+      const preview =
+        resting || resumeSafety(db, childId, ch.id)
+          ? undefined
+          : selectOpening(db, {
+              owner,
+              child: childId,
+              partner: ch,
+              hasMet: rel.hasMet,
+              memory: mem,
+              status: rel.todayStatus,
+            });
 
       return {
         id: ch.id,
@@ -161,12 +177,19 @@ export function registerChildRoutes(app: FastifyInstance, db: BuddyDB, config: A
         expressions,
         hasMet: rel.hasMet,
         todayStatus: rel.todayStatus,
+        invitation: preview
+          ? {
+              id: preview.item.id,
+              question: preview.item.question,
+              action: preview.item.action,
+              previewToken: preview.previewToken,
+            }
+          : { id: '', question: resting ? '到休息时间啦' : '我在这里', action: '去看看' },
         recentHighlights: mem.recentHighlights,
         exploredTopics: mem.exploredTopics,
       };
     });
 
-    const guardrails = getGuardrailStatus(db, childId);
     return { characters: result, guardrails };
   });
 
